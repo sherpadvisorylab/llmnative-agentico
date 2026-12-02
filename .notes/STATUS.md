@@ -1,7 +1,7 @@
 # Project status
 
 > Snapshot verified against the real codebase.
-> Last reviewed: 2026-11-27
+> Last reviewed: 2026-12-02
 
 ## General state
 
@@ -51,4 +51,5 @@
 | CR | Real state | What is missing |
 |----|-----------|-----------------|
 | CR-023 | Done | Routing: paths and tools per subagent, tools used everywhere, context per page; settings tabs Subagents, Tools, Pages. Tests: 122 green. Released in 0.22.0, settings polish in 0.22.1. Issue #23. |
+| CR-031 | ⬜ | Three levels (app, organization, project) and the namespace `organization/project`; phase 1 of `docs/piano-riordino.md`. Issue #31. |
 | CR-002 | ⬜ | Replace hand-rolled `<button>`, `<input>` and switch with framework components. Issue #2. |

@@ -1,0 +1,97 @@
+# Registro di parità: CRM
+
+Fase 0 di `../piano-riordino.md` (§4 e §6.1). Ogni funzionalità agentica del CRM, con come si verifica e lo stato
+prima e dopo la migrazione al nuovo Agentico. La migrazione del CRM si chiude solo con tutte le righe verdi e le misure
+entro il 10% della base.
+
+- **Repository**: quello del CRM (Firebase: Functions Node 22 `.mjs`, Firestore, web React/Vite).
+- **Test**: `npm test` dalla radice. Avvia gli emulatori auth, firestore e storage, poi `node --test` su `scripts/*.test.mjs` e `tests/*.test.mjs`; il modello è finto (`tests/helpers/modello-finto.mjs`).
+- **Misure**: `node scripts/misure-agenti.mjs 7` dal repository del CRM. Legge solo il Registro degli agenti, che non contiene dati personali.
+
+Legenda stato: ✅ verificato · ⬜ da verificare · ❌ rotto · — non applicabile.
+
+## Base
+
+| Data | Test (`npm test`) | Misure (7 giorni) |
+|---|---|---|
+| 2026-12-02 | `npm test`: 981 test, 974 verdi, 7 rotti già prima della migrazione e fuori dagli agenti: *header passati a Resend*, *header passati a Brevo* (Posta in uscita), *ogni mail del CRM ha la sua voce*, *la build con gli emulatori ce l'ha*, *la build di produzione non ha la strada*, due test della pagina pratica (Promemoria, commento nella Timeline). Tutti i test elencati in questo registro sono verdi | vedi sotto |
+
+Misure di produzione, 7 giorni fino al 2026-12-02 (52 righe del registro):
+
+| Agente | Lanci/giorno | Tentativi | Esiti | Ripieghi | Token in / out | €/giorno |
+|---|---|---|---|---|---|---|
+| `classificatoreLead` | 6,3 | 44 | 42 ok, 2 sotto soglia | 2 | 103.952 / 11.636 | 0,0084 |
+| `classificatoreMail` | 0,6 | 4 | 4 ok | 0 | 4.397 / 487 | 0,0003 |
+| `profilatore` | 0,4 | 3 | 3 ok | 0 | 2.615 / 275 | 0,0002 |
+| `agentico` (chat) | 0,1 | 1 | 1 ok | 0 | 193 / 534 | 0,0003 |
+
+Su 30 giorni (73 righe): `classificatoreLead` 65 tentativi (63 ok, 2 sotto soglia, 2 ripieghi), `classificatoreMail` 4,
+`profilatore` 3, `agentico` 1; nessun lancio di `smistatoreMail`, `lettorePratica` e `revisorePosta` in un mese. Per
+questi tre la parità si prova con i test, non con le misure.
+
+## Agenti
+
+| # | Funzionalità | Dove oggi | Verifica | Prima | Dopo |
+|---|---|---|---|---|---|
+| A1 | `classificatoreMail`: categoria di una mail (6 categorie), `praticaId`, indizi | `functions/src/agenti/definizioni.mjs`, `posta.mjs` (`classifica`) | `tests/agenti.test.mjs`, `tests/posta.test.mjs` | ✅ | |
+| A2 | `smistatoreMail`: sceglie la pratica tra quelle aperte del cliente | `posta.mjs` (`scegli`) | `tests/posta.test.mjs` | ✅ | |
+| A3 | `classificatoreLead`: lead, candidatura o scarto, con richieste, settore e zona | `mail-lead.mjs` (`creaDecisoreLead`) | `tests/mail-lead.test.mjs`, `tests/candidature.test.mjs` | ✅ | |
+| A4 | `lettorePratica`: cliente, servizio, dati chiave, cosa verificare da testo e documenti | `agenti-porte.mjs` → `upload-pratica.mjs` (comando `uploadPratica`) | `tests/agenti.test.mjs`, `tests/pratiche.test.mjs`, `tests/documenti.test.mjs` | ✅ | |
+| A5 | `profilatore`: frase → etichette di servizi, settori, zone | `commands/profilo.mjs` (`proposeProfile`) | `tests/profilo.test.mjs` | ✅ | |
+| A6 | `revisorePosta`: propone linee guida migliori dalle correzioni, provate prima e dopo sui casi decisi | `revisore.mjs` (cron 04:00, `avviaRevisore`) | `tests/revisore.test.mjs` | ✅ | |
+| A7 | `registaCoda`, `suggeritoreFornitori`: definiti, non chiamati | `definizioni.mjs` | `tests/agenti.test.mjs` (`deepEqual` della lista) | ✅ | |
+| A8 | Assistente in chat (Admin), `agenticoTurno` | `commands/agentico.mjs`, `web/src/agentico.mjs` | `tests/agentico.test.mjs`, `tests/agentico-server.test.mjs` | ✅ | |
+
+## Comportamento comune degli agenti (`eseguiAgente`)
+
+| # | Funzionalità | Verifica | Prima | Dopo |
+|---|---|---|---|---|
+| C1 | Un solo ingresso `eseguiAgente(nome, contesto, opzioni)`, una chiamata con uscita strutturata `{confidenza, motivo, dati}` | `tests/agenti.test.mjs` | ✅ | |
+| C2 | Idempotenza (`idempotenzeAgenti`) | `tests/agenti.test.mjs` | ✅ | |
+| C3 | Soglia, tentativi con backoff, ripiego sotto soglia (`impostazioni/agenti`) | `tests/agenti.test.mjs`, `tests/impostazioni.test.mjs` | ✅ | |
+| C4 | Modello per agente e modello di ripiego scelti nelle impostazioni | `tests/agenti-prodotto.test.mjs`, `tests/impostazioni.test.mjs` | ✅ | |
+| C5 | Linee guida approvate nel prompt (`lineeGuidaAgenti`) | `tests/revisore.test.mjs` | ✅ | |
+| C6 | Fino a 5 correzioni simili come esempi | `tests/correzioni.test.mjs` | ✅ | |
+| C7 | Contesto filtrato sui campi dello schema d'ingresso; validazione con `schema.mjs` | `tests/agenti.test.mjs` | ✅ | |
+| C8 | Esiti `ok` / `sotto-soglia` / `errore` | `tests/agenti.test.mjs` | ✅ | |
+| C9 | Opzione `prova` (usata dal Revisore) | `tests/revisore.test.mjs` | ✅ | |
+
+## Trigger
+
+| # | Funzionalità | Verifica | Prima | Dopo |
+|---|---|---|---|---|
+| T1 | Notifica Gmail (Pub/Sub `notificaGmail`) → classificazione e smistamento | `tests/posta.test.mjs`, `tests/sincronizzazione.test.mjs` | ✅ | |
+| T2 | Lettura IMAP ogni 5 minuti (`leggiCaselleImap`) | `tests/caselle-imap.test.mjs` | ✅ | |
+| T3 | Trigger su documento `passoSincronizzazione` | `tests/sincronizzazione.test.mjs` | ✅ | |
+| T4 | Casella o categoria lead → decisore lead | `tests/mail-lead.test.mjs`, `tests/mail-segreteria.test.mjs` | ✅ | |
+| T5 | Cron del Revisore alle 04:00 | `tests/revisore.test.mjs` | ✅ | |
+
+## Registro, costi, avvisi, revisione
+
+| # | Funzionalità | Verifica | Prima | Dopo |
+|---|---|---|---|---|
+| R1 | Registro degli agenti: una riga per tentativo (agente, modello, confidenza, ripiego, tentativo, token, esito, at), chiuso ai client | `tests/registro-agenti.test.mjs`, `tests/agenti.rules.test.mjs` | ✅ | |
+| R2 | Lettura del registro per l'Admin (`listRegistroAgenti`), pagina Impostazioni → Registro degli agenti, riquadro nella dashboard | `tests/registro-agenti.test.mjs` | ✅ | |
+| R3 | Costi in euro da tabella prezzi (`prezzi.mjs`) | `tests/avvisi-spesa.test.mjs` | ✅ | |
+| R4 | Avviso di spesa ogni ora contro il tetto (`impostazioni/spesa`) | `tests/avvisi-spesa.test.mjs` | ✅ | |
+| R5 | Avviso giornaliero dei ripieghi per agente | `tests/avvisi-agenti.test.mjs` | ✅ | |
+| R6 | Correzioni solo in aggiunta, da `aggiornaPosta` e `spostaContatto`, chiuse ai client | `tests/correzioni.test.mjs`, `tests/correzioni.rules.test.mjs` | ✅ | |
+| R7 | Proposte del Revisore e decisione dell'Admin (`proposteRevisore`, `decidiPropostaRevisore`) | `tests/revisore.test.mjs` | ✅ | |
+| R8 | Posta da verificare (`posta.stato = daVerificare`) e correzione dalla pagina Posta | `tests/posta.test.mjs` | ✅ | |
+| R9 | Regole imparate per mittente, che evitano il modello | `tests/posta.test.mjs` | ✅ | |
+| R10 | Anonimizzazione (diritto all'oblio) che tocca registro e correzioni | `tests/anonimizzazione.test.mjs` | ✅ | |
+
+## Connessioni e Agentico
+
+| # | Funzionalità | Verifica | Prima | Dopo |
+|---|---|---|---|---|
+| K1 | Connessioni AI: Vertex del progetto (zona eu) e chiavi di anthropic, openai, gemini, mistral; segreti in `caselleSegreti` | `tests/connessioni-ai.test.mjs` | ✅ | |
+| K2 | Runner per gli abbonamenti, preso da Agentico (`runnerDelCrm`) | `tests/connessioni-ai.test.mjs`, `tests/agentico-server.test.mjs` | ✅ | |
+| K3 | Server di Agentico come funzione HTTP `agentico` (identità da ID token, Admin = platform), namespace `crm-<azienda>` | `tests/agentico-server.test.mjs` | ✅ | |
+| K4 | Pannello di Agentico solo per l'Admin, modello in `impostazioni/agenti.modelloAgentico` | `tests/agentico.test.mjs` | ✅ | |
+
+## Note per la migrazione
+- I test fanno `deepEqual` sulla lista degli agenti e sui modelli predefiniti: vanno aggiornati insieme alle schede, non tolti.
+- Il formato del registro e delle correzioni è letto da avvisi, dashboard, Revisore e anonimizzazione. Va tenuto un adattatore di lettura finché non si spostano.
+- Il CRM non anonimizza i dati prima del modello: è una nuova funzionalità da valutare, non una regressione.
+- `codaCasi` e l'opzione `casoCoda` esistono ma nessun agente li usa. Il ramo "proposte" di `lettorePratica` non ha chiamanti.

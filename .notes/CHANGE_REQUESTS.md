@@ -37,6 +37,52 @@
 | [CR-026](#cr-026--impostazioni-connessioni-memoria-progetti) | Impostazioni: Connessioni, Memoria, Progetti sul backend dell'host | Alta | CR-025 | ✅ |
 | [CR-027](#cr-027--memorie-di-proprietà-dei-namespace) | Memorie di proprietà dei namespace: ogni tenant amministra le sue | Alta | CR-025 | ✅ |
 | [CR-028](#cr-028--runner-di-proprietà-dei-namespace) | Runner di proprietà dei namespace, e `tenantOwned` dell'host | Alta | CR-027 | ✅ |
+| [CR-031](#cr-031--tre-livelli-app-organizzazione-progetto-namespace-organizzazioneprogetto) | Tre livelli: app, organizzazione, progetto; namespace `organizzazione/progetto` | Alta | CR-025, CR-027, CR-028, runner | ⬜ |
+
+---
+
+## CR-031 — Tre livelli: app, organizzazione, progetto; namespace `organizzazione/progetto`
+
+**Stato:** ⬜ todo
+**Issue:** [#31](https://github.com/sherpadvisorylab/llmnative-agentico/issues/31)
+**Priorità:** Alta
+**Dipende da:** CR-025, CR-027, CR-028; runner [#1](https://github.com/sherpadvisorylab/llmnative-runner/issues/1) (tenant = organizzazione)
+**Piano:** `docs/piano-riordino.md`, fase 1; disegno `docs/architettura-agentico.md` §1
+
+### Motivazione
+
+Oggi i livelli sono due: nel server `project` è l'app (`crm`, `cms`, `playbook`) e `tenant` è l'organizzazione; il
+namespace `<project>-<tenant>` è insieme il tenant sul runner e il contenitore della memoria. Il disegno ne ha tre:
+l'app (fisica), l'organizzazione e i suoi progetti (logici). Le app sono una suite: un'organizzazione usa più app e,
+sullo stesso server di memoria, tutte leggono e scrivono la stessa porzione perché seguono lo stesso schema di
+namespace. Le app non si parlano tra loro.
+
+### Scope
+
+- Identità: `AgenticoIdentity { user, role, app, organization?, project? }` (oggi `project` = app, `tenant` =
+  organizzazione). Il progetto è quello in cui si trova chi scrive: lo dice l'app.
+- Progetti passati dall'app: elenco dei progetti dell'organizzazione (id, nome) e progetto corrente, lato server
+  (porta dell'host) e lato browser (`<AgenticoProvider>`); `/me` li restituisce.
+- Namespace della memoria `organizzazione/progetto` (solo `progetto` per un'app senza organizzazioni), senza l'app;
+  regole dei nomi e funzioni (`namespaceOf`, `inOrganization`, …) al posto di `<project>-<tenant>`.
+- Record del server per organizzazione e progetto (connessioni, runner, memorie, impostazioni): le connessioni e i
+  runner sono dell'organizzazione, le scelte (dove gira, modelli, memorie in lettura) del progetto.
+- Tenant sul runner = organizzazione (CR gemella sul runner); il progetto viaggia come etichetta.
+- Transizione: lettura dei nomi vecchi `<app>-<org>` finché i dati non sono migrati; script di migrazione dei record
+  `agentico_*`, dei contenitori della memoria e dei tenant sul runner, con prova a secco.
+- Fuori scope: nuovo pannello (fase 7), registro e contratto (fase 3), cascata dei modelli (fase 5).
+
+### Checklist
+
+- [ ] Issue aperta e collegata
+- [ ] Identità a tre livelli e progetti passati dall'app (server e browser)
+- [ ] Namespace `organizzazione/progetto` con test sulle regole dei nomi
+- [ ] Record per organizzazione e progetto
+- [ ] Compatibilità con i nomi `<app>-<org>` e script di migrazione con prova a secco
+- [ ] Allineamento con la CR del runner (tenant = organizzazione)
+- [ ] Typecheck, test, build, pack
+- [ ] Verifica sulle tre app contro la build locale (CRM, CMS, Playbook): typecheck, test, build
+- [ ] README, llms.txt, CHANGELOG, STATUS
 
 ---
 

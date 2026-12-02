@@ -1,0 +1,102 @@
+# Registro di parità: Playbook
+
+Fase 0 di `../piano-riordino.md` (§4 e §6.3). Ogni funzionalità agentica di Playbook, con come si verifica e lo stato
+prima e dopo la migrazione al nuovo Agentico. La migrazione di Playbook si chiude solo con tutte le righe verdi e le
+misure entro il 10% della base.
+
+- **Repository**: `llmnative/playbook` (studio web e server Hono, dispatcher come modulo del runner).
+- **Test**: `npm test` (Vitest, avviato da `scripts/vitest.mjs`, che su Windows fa partire vitest dalla cartella con l.unità maiuscola: con `c:…` minuscolo vitest 5 caricava due copie di sé e ogni suite falliva al caricamento) e `npm run typecheck` (web, server, runner).
+- **Organizzazione e progetti (D2)**: la company è l'organizzazione, i repository sono i progetti.
+- **Agenti (D3)**: dinamici; Playbook li crea e li registrerà in Agentico, e Agentico farà da orchestrator di ogni progetto secondo il suo workflow.
+
+Legenda stato: ✅ verificato · ⬜ da verificare · ❌ rotto · ➕ test da aggiungere.
+
+## Base
+
+| Data | Test | Misure |
+|---|---|---|
+| 2026-12-02 | `vitest run --pool=vmThreads`: 92 file, 698 test, tutti verdi | vedi sotto |
+
+
+Misure dei turni, 7 giorni fino al 2 dicembre 2026 (`node scripts/misure-turni.mjs <repo>... --days 7`, dalle issue):
+
+| Progetto | Agente | Turni | Uscite | Token letti dalla cache / scritti | Costo | Tempo |
+|---|---|---|---|---|---|---|
+| CRM | architect | 11 | 7 ready, 2 ui-ready, 2 blocked | 4,93 M / 102.782 | 3,34 $ | 21 min |
+| CRM | developer | 14 | 12 developed, 1 blocked, 1 limite | 12,11 M / 177.400 | 5,18 $ | 2 h 42 min |
+| CRM | reviewer | 11 | 9 reviewed, 1 ui-changes-requested, 1 blocked | 2,28 M / 26.701 | 1,70 $ | 17 min |
+| CRM | frontend | 3 | 3 ui-developed | 4,24 M / 32.034 | 1,29 $ | 31 min |
+| CRM | tester | 1 | 1 blocked | 0,35 M / 3.774 | 0,25 $ | 61 min |
+| testt | analyst | 1 | 1 feature | 0,06 M / 933 | 0,06 $ | 1 min |
+| testt | architect | 2 | 1 ready, 1 turno fallito | 0,53 M / 5.981 | 1,19 $ | 12 min |
+| crm.voltab.energy | — | 0 | — | — | — | — |
+
+In totale 43 turni e 13,01 $ in una settimana. Il CRM porta quasi tutto il lavoro: 40 turni e 11,77 $. Il confronto dopo la
+migrazione si fa sugli stessi repository e sulla stessa finestra.
+## Workflow e agenti
+
+| # | Funzionalità | Verifica | Prima | Dopo |
+|---|---|---|---|---|
+| W1 | Editor del workflow su canvas, con validazione e migrazioni | `domain/playbookEditing`, `playbookValidation`, `playbookMigration`, `presentation/playbookGraph`, `domain/routeDirection` | ✅ | |
+| W2 | Catalogo di skill e preset con impronta (modificato, aggiornabile, ripristino) | `domain/skills`, `domain/workflowPresets`, `server/presets` | ✅ | |
+| W3 | Generatori: skill degli agenti e dell'orchestrator, AGENTS.md, `dispatch.json`, modelli del runtime, CI | `domain/generators` | ✅ | |
+| W4 | Pacchetto per l'IDE (claude-code, cursor, opencode, antigravity) con ledger o issue, chiave della memoria nel `.env` | `domain/githubPackage`, `infrastructure/packageArchive` | ✅ | |
+| W5 | CLI `transition` (claim, rotte, limiti, fallback, gate, merge, release, ci, deploy) | `domain/transitionScript` | ✅ | |
+| W6 | Pubblicazione su GitHub (issue types, Project, label, PR del pacchetto) | `domain/publishPlan`, `domain/githubMapping`, `server/publish`, `server/github` | ✅ | |
+| W7 | Regole di sistema (claim, fallback, limiti, autore unico, dispatch per `needs`) | `domain/transitionScript`, `domain/crRule`, `runner/dispatcher` | ✅ | |
+
+## Esecuzione
+
+| # | Funzionalità | Verifica | Prima | Dopo |
+|---|---|---|---|---|
+| E1 | Dispatcher dei turni: priorità, parallelismo, failure → blocked, Interrupted, ripresa, risposte alle domande | `runner/dispatcher`, `domain/runnerTurns`, `domain/openQuestions`, `domain/waitingQuestions`, `server/dispatcher` | ✅ | |
+| E2 | Dispatcher come modulo del runner (`/v1/modules/playbook/*`, webhook `/hooks/playbook/<company>/webhook`) | `runner/module`, `server/runnerSync` | ✅ | |
+| E3 | Provider e modelli per agente, ordine e cambio account a credito finito; abbonamento Claude Code; effort | `domain/claudeCode`, `runner/claudeCode`, `runner/copyClaudeAccounts`, `server/ai` | ✅ | |
+| E4 | Gate CI e crediti CI | `domain/ciGate`, `domain/ciCredits`, `runner/ciGate`, `server/ci`, `server/ciCredits`, `server/ciStatus`, `domain/projectCi` | ✅ | |
+| E5 | Ciclo di release con QA, release watch e rollout watch (CD) | `server/release`, `server/releaseWatch`, `server/rolloutWatch`, `server/deploy` | ✅ | |
+| E6 | Local run | `server/localRuns` | ✅ | |
+| E7 | Installer, auto-update, Coolify del runner (passano nel pacchetto runner, D7) | `server/installer`, `server/autoUpdate`, `server/coolify`, `presentation/serverAutoUpdate`, `runner/docker` | ✅ | |
+| E8 | Un turno vero su un'issue di prova, dall'etichetta `needs:` al commento con l'uso | prova manuale P1 | ⬜ | |
+
+## Sapere, memoria, progettazione
+
+| # | Funzionalità | Verifica | Prima | Dopo |
+|---|---|---|---|---|
+| M1 | Memoria della company e dei progetti (tag `org:repo`, company, tag fissi, lettura di altri progetti), su `createMemories` di Agentico | `server/memory`, `runner/companyFiles` | ✅ | |
+| M2 | Spostamento della memoria (*Sposta qui una memoria*) | `server/memoryMove` | ✅ | |
+| M3 | Backup della memoria | `runner/backup` | ✅ | |
+| M4 | Memoria via MCP per l'IDE (`memory.mjs`, `memory-mcp.mjs`) | `domain/githubPackage` | ✅ | |
+| M5 | Sapere (proposte che seguono le CR) e journal | `domain/knowledge`, `runner/knowledge`, `server/knowledge`, `server/journal` | ✅ | |
+| M6 | Fonti e canale source | `domain/source` | ✅ | |
+| M7 | Sessioni di progettazione con kit (Matt, BMAD, Galileo) e memoria in sola lettura | `domain/design`, `runner/designs`, `runner/designMemory` | ✅ | |
+| M8 | Standard con `check.mjs` | `domain/standard` | ✅ | |
+
+## Agentico, chat, statistiche
+
+| # | Funzionalità | Verifica | Prima | Dopo |
+|---|---|---|---|---|
+| G1 | Jonny (`project-chat`): 20 tools (sapere, CR, CI, journal, attività, turni, impostazioni, bozze e apertura di CR, priorità, pausa, rilasci, deploy), 5 con approvazione | `application/projectChat`, `presentation/projectThreadEvents`, `server/chatSources` | ✅ | |
+| G2 | Sotto agente `design` nel pannello | `domain/design` | ✅ | |
+| G3 | Server di Agentico nello studio (`/api/agentico/<company>`, `tenantOwned`, abbinamento dei runner, chiavi dei tenant), chat in `.data/chats` | `server/agentico`, `server/api` | ✅ | |
+| G4 | Statistiche e KPI, uso di GitHub, log dei turni, valutazione ESLOC/COCOMO con le tariffe umane | `domain/stats`, `domain/statsContext`, `domain/githubUsageStats`, `domain/humanRates`, `runner/usage`, `runner/turnLogs`, `runner/githubUsage`, `runner/valuation`, `server/usage` | ✅ | |
+| G5 | Attività di un progetto e azioni sulle issue | `domain/activity`, `domain/issueActions`, `server/issueActions`, `domain/turnSteps` | ✅ | |
+| G6 | Notifiche | `server/notifications` | ✅ | |
+
+## Accessi e vincoli (da `AGENTS.md`)
+
+| # | Funzionalità | Verifica | Prima | Dopo |
+|---|---|---|---|---|
+| V1 | Accesso unico con GitHub, appartenenza all'organizzazione ricontrollata, filtro sul server (snapshot, scritture, eventi, route, proxy AI) | `server/access`, `server/studioAuth` | ✅ | |
+| V2 | Segreti solo in `server/.data`, eccezioni approvate ("Copia la chiave", accessi per altri progetti mostrati una volta, chiave della memoria nel `.env` del pacchetto); pacchetti che non nominano lo studio | `server/access`, `domain/githubPackage` | ✅ | |
+| V3 | Company isolate: GitHub App per company, nessun uso incrociato di credenziali | `server/github`, `server/access` | ✅ | |
+
+## Prove manuali
+
+- **P1 Turno vero**: su un repository di prova, apri una CR. Il dispatcher deve far partire l'agente giusto, che fa claim, lavora ed esce con `transition`. Controlla il commento con l'uso e la riga nelle statistiche dello studio.
+- **P2 Pacchetto per l'IDE**: scarica il pacchetto di un progetto per Claude Code e verifica skill, `.playbook/*`, memoria via MCP e chiave nel `.env`.
+- **P3 Jonny**: in chat apri una bozza di CR e approvala, consulta CI e attività, avvia e chiudi un rilascio di prova.
+
+## Note per la migrazione
+- `docs/playbook-model.md` §8.7 e la parte di `AGENTS.md` sugli accessi `pa_` sono superate: il dispatcher non fa più chat per altri progetti. Vanno aggiornate.
+- Il modulo del runner è `FROM llmnative-runner:1.4.0`, mentre il runner è alla 1.5.0: si allinea in fase 0.
+- Il namespace di oggi è `playbook-<company>`. Il nuovo è `organizzazione/progetto` (D1), con lo spostamento della memoria come strumento.
