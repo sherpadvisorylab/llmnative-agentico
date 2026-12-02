@@ -62,8 +62,8 @@ Legenda stato: ✅ verificato · ⬜ da verificare · ❌ rotto · ➕ test da a
 |---|---|---|---|---|
 | K1 | Chiavi AI del tenant per provider (11), in Secret Manager, mostrate nelle impostazioni di Agentico (`AiIntegrationsHydrator`, `tenantAIConnections`) e in `IntegrationsSettingsPage` | `tests/integration/integrations/tenantAIConnections.test.ts`, `tests/unit/integrations/buildAIConfig.test.ts` | ✅ | |
 | K2 | Ripiego sulle chiavi personali (`TenantPolicy.allowPersonalKeyFallback`) e chiavi da env in sviluppo | `tests/unit/integrations/buildAIConfig.test.ts` | ✅ | |
-| K3 | Server di Agentico (funzione `agentico`): identità da `x-session` e `x-tenant`, superadmin = platform, owner/admin = admin; segreti `agentico--…`; migrazione dei vecchi runner | `tests/unit/agentico/agenticoServer.test.ts` | ✅ | |
-| K4 | Runner e memoria per tenant (`cms-<tenant>`), pagina di piattaforma `RunnersSettingsPage` | `tests/unit/agentico/agenticoServer.test.ts`; prova manuale P5 | ✅ test · ⬜ prova | |
+| K3 | Server di Agentico (funzione `agentico`): identità da `x-session` e `x-tenant`, superadmin = platform, owner/admin = admin; segreti `agentico--…`; migrazione dei vecchi runner | `tests/unit/agentico/agenticoServer.test.ts` | ✅ | ✅ fase 1: app `cms`, organizzazione = tenant, progetto = sito aperto (`x-site`), siti come progetti; test 576/576 |
+| K4 | Runner e memoria per tenant (`cms-<tenant>`), pagina di piattaforma `RunnersSettingsPage` | `tests/unit/agentico/agenticoServer.test.ts`; prova manuale P5 | ✅ test · ⬜ prova | ✅ fase 1: tenant `demo` sul runner 2.0.0, raggiunto dal control plane con i nomi nuovi · ⬜ prova P5 |
 | K5 | Ruoli owner, admin (legacy), crafter, creator, viewer, più superadmin; `tenant.settings.edit` governa routing e connessioni | `tests/application/rbac/permissions.test.ts` | ✅ | |
 | K6 | Tool calling con un modello vero | `tests/integration/aiToolCalling.test.ts` (con `TEST_AI_*`) | ⬜ da lanciare con una chiave di prova | |
 
@@ -76,6 +76,13 @@ Si fanno sul CMS in locale, prima e dopo la migrazione, con lo stesso tenant e l
 - **P3 Redirects**: con un CSV di URL vecchi e una sitemap, genera i redirects. Salvali sull'host aperto, e verifica che il salvataggio su un altro host venga rifiutato. Esporta CSV e `.htaccess`.
 - **P4 Pannello**: apri Agentico dall'header e dalle pagine strumento. Controlla che lo storico per entità sia quello di prima e che il routing per pagina offra i sotto agenti giusti.
 - **P5 Runner e memoria**: dalle impostazioni di Agentico, controlla connessioni, runner e memoria del tenant, e fai un turno con un abbonamento del runner.
+
+## Fase 1 (2 dicembre 2026)
+Fatta in produzione: runner `161-97-140-94.sslip.io` (runner semplice) alla 2.0.0 (backup di `.env` e `compose.yaml`
+in `/opt/llmnative-runner`); `migrate-tenants --apply cms-demo=demo` (backup `/data/backup-pre-2.0-migration.tgz`; le
+sue chiavi di piattaforma, di prima della 1.2, vedono ancora tutti i tenant); commit `b364f18` su `master`, deploy della
+sola function `agentico` su `llmnative-cms`; `functions/scripts/migra-agentico.mjs --apply` (`cms-demo` → `demo`, stessa
+chiave del tenant). Restano le prove manuali P1–P5 con la web in locale.
 
 ## Note per la migrazione
 - Le destinazioni dipendono dal browser (`DataProviderAdapter`, Blob): restano nel CMS. Gli agenti invocabili da trigger o da MCP scrivono tramite tools.
