@@ -20,10 +20,10 @@ Legenda stato: ✅ verificato · ⬜ da verificare · ❌ rotto · ➕ test da a
 | # | Funzionalità | Dove oggi | Verifica | Prima | Dopo |
 |---|---|---|---|---|---|
 | A1 | **Theme extractor**: da un URL palette, font, logo, favicon, og:image; alimenta Library › Temi e Site › Branding | `src/domain/subagents/theme/`, UI `src/presentation/subagents/theme` | `tests/unit/theme/agent.test.ts`, `tests/domain/prompts/themeExtract.test.ts`; prova manuale P1 | ✅ test · ⬜ prova | |
-| A2 | **HTML/JSX → Liquid**: crea un componente in libreria o riempie il form dell'editor componente | `src/domain/subagents/htmlToLiquid/` | `tests/unit/htmlToLiquid/{agent,looksLikeJsx,parseHtmlToLiquid}.test.ts`, `tests/domain/prompts/htmlToLiquid.test.ts`; prova manuale P2 | ✅ test · ⬜ prova | |
-| A3 | **Redirects manager**: matching deterministico con rifinitura AI, classificazione per categoria e intento; tools propri (`redirects/tools.ts`) | `src/domain/subagents/redirects/` | `tests/domain/subagents/redirects/logic/{matchRedirects,classifyPageCategory,classifySearchIntent}.test.ts`; prova manuale P3 | ✅ test · ⬜ prova | |
+| A2 | **HTML/JSX → Liquid**: crea un componente in libreria o riempie il form dell'editor componente | `src/domain/subagents/htmlToLiquid/` | `tests/unit/htmlToLiquid/{agent,looksLikeJsx,parseHtmlToLiquid}.test.ts`, `tests/domain/prompts/htmlToLiquid.test.ts`; prova manuale P2 | ✅ test · ✅ prova P2 | Prova P2 (2 dic): libreria, editor e ingresso senza AI. Corretti nel CMS il componente nuovo che non nasceva (`80fd513`) e il nome generico (`5f8c0c6`) |
+| A3 | **Redirects manager**: matching deterministico con rifinitura AI, classificazione per categoria e intento; tools propri (`redirects/tools.ts`) | `src/domain/subagents/redirects/` | `tests/domain/subagents/redirects/logic/{matchRedirects,classifyPageCategory,classifySearchIntent}.test.ts`; prova manuale P3 | ✅ test · ✅ prova P3 | Prova P3 (2 dic) su `voltab.energy` con un CSV di 27 righe e la sitemap: righe 2xx scartate, matching e rifinitura giusti |
 | A4 | **Chat dell'orchestratore** con prompt e regole del CMS (`configureAgenticoPrompts`, italiano) | `src/application/agentico/setupAgentico.ts`, `src/domain/prompts/` | `tests/integration/agentico/setupAgentico.test.ts` | ✅ | |
-| A5 | **Ingresso manuale senza AI** (`manualEntry`) per theme e html-to-liquid | manifest dei due sotto agenti | `tests/domain/subagents/manifests.test.ts` | ✅ | |
+| A5 | **Ingresso manuale senza AI** (`manualEntry`) per theme e html-to-liquid | manifest dei due sotto agenti | `tests/domain/subagents/manifests.test.ts` | ✅ · ✅ prova P2 | L'interruttore AI della vecchia modale non c'è più: il percorso senza AI è "Continua senza AI" quando il modello fallisce. Provato a rete staccata |
 
 ## Tools trasversali
 
@@ -39,10 +39,10 @@ Legenda stato: ✅ verificato · ⬜ da verificare · ❌ rotto · ➕ test da a
 
 | # | Funzionalità | Verifica | Prima | Dopo |
 |---|---|---|---|---|
-| D1 | `component-library`: crea un componente versionato in `/components` | `tests/integration/agentico/destinations.test.ts`; prova manuale P2 | ✅ test · ⬜ prova | |
-| D2 | `redirects-save`: scrive in `/redirects/{hostId}`, rifiuta un host diverso da quello aperto (`pinnedEntityId`) | `tests/integration/agentico/destinations.test.ts`; prova manuale P3 | ✅ test · ⬜ prova | |
+| D1 | `component-library`: crea un componente versionato in `/components` | `tests/integration/agentico/destinations.test.ts`; prova manuale P2 | ✅ test · ✅ prova P2 | Prima di `80fd513` scriveva solo `history/1.0` (componente "fantasma", mai in lista); Elimina lasciava lo storico orfano (32 puliti in `llmc-demo`) |
+| D2 | `redirects-save`: scrive in `/redirects/{hostId}`, rifiuta un host diverso da quello aperto (`pinnedEntityId`) | `tests/integration/agentico/destinations.test.ts`; prova manuale P3 | ✅ test · ✅ prova P3 | Il salvataggio passa da "Save changes" dell'editor (l'auto-apply è stato tolto prima della migrazione). Non scriveva nulla: valori `undefined` rifiutati da Firestore ed errore scartato, righe nuove fuse con quelle salvate per id (CMS `4aa1e7b`). Il rifiuto di un altro host è coperto dai test: l'agente non ha uno strumento per salvare |
 | D3 | Export CSV e `.htaccess` | `tests/integration/agentico/destinations.test.ts` | ✅ | |
-| D4 | `componentFormDestination` (form dell'editor componente, da `ComponentEditPage`) | prova manuale P2 | ⬜ | |
+| D4 | `componentFormDestination` (form dell'editor componente, da `ComponentEditPage`) | prova manuale P2 | ✅ prova P2 | "Applica a questo Component" dall'editor di `component-contact-info` |
 | D5 | Nessuna destinazione applicata in automatico: redirects l'ha tolta, il risultato popola l'editor e si salva con Salva; le destinazioni dichiarate dai manifest | `tests/domain/subagents/manifests.test.ts` | ✅ | |
 | D6 | Anchor dei sotto agenti (`useSubagentComponentContext`: theme indexList, editor, siteBranding; redirects indexList, editor) | prova manuale P1 e P3 | ⬜ | |
 
@@ -76,6 +76,13 @@ Si fanno sul CMS in locale, prima e dopo la migrazione, con lo stesso tenant e l
 - **P3 Redirects**: con un CSV di URL vecchi e una sitemap, genera i redirects. Salvali sull'host aperto, e verifica che il salvataggio su un altro host venga rifiutato. Esporta CSV e `.htaccess`.
 - **P4 Pannello**: apri Agentico dall'header e dalle pagine strumento. Controlla che lo storico per entità sia quello di prima e che il routing per pagina offra i sotto agenti giusti.
 - **P5 Runner e memoria**: dalle impostazioni di Agentico, controlla connessioni, runner e memoria del tenant, e fai un turno con un abbonamento del runner.
+
+### Esito (2 dicembre 2026, dopo la fase 1)
+- **P1** ✅ tema di anthropic.com estratto e salvato (dopo il runner 2.0.2: il brief del tema superava il limite di 20k caratteri del messaggio).
+- **P2** ✅ libreria, editor e ingresso senza AI. Difetti trovati e corretti: componente nuovo senza documento principale ed Elimina che lasciava lo storico (CMS `80fd513`), nome generico "Imported component" (CMS `5f8c0c6`), nome del tool con il trattino rifiutato dal runner (runner 2.0.3), chat riaperta senza risultato né destinazioni applicate (Agentico 0.32.3).
+- **P4** ◐ pannello e routing per pagina sì (corretto il routing della lista componenti, CMS `4521893`); la chat che segue la pagina e lo storico delle sessioni generiche vanno in CR-033.
+- **P5** ✅ connessioni, runner e memoria del tenant; turno con l'abbonamento Claude Code del runner (dopo Agentico 0.32.0–0.32.1: modello scelto tenuto, modelli del runner aggiornati).
+- **P3** ✅ generazione, salvataggio sull'host aperto (dopo la correzione di "Save changes" nel CMS), export CSV e `.htaccess`. Il rifiuto di un altro host è provato dai test, non dalla chat.
 
 ## Fase 1 (2 dicembre 2026)
 Fatta in produzione: runner `161-97-140-94.sslip.io` (runner semplice) alla 2.0.0 (backup di `.env` e `compose.yaml`
