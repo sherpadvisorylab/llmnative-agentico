@@ -341,7 +341,7 @@ Valgono i vincoli di `AGENTS.md`: segreti solo in `server/.data`, company isolat
 | Fase | Stato | CR | Note |
 |---|---|---|---|
 | 0 Preparazione | in corso | Agentico CR-031 (#31) e runner #1 aperte per la fase 1 | D1–D7 decise il 2 dicembre 2026. Registri di parità in `docs/parita/`: CRM 36/36 verdi, misure prese; CMS: test di caratterizzazione scritti (22, commit e93757e), restano le prove manuali, nessuna base di produzione; Playbook 33/34 verdi, misure prese, `npm test` sistemato (commit 9270e2c). Modulo di Playbook su runner 1.5.0 (commit 3d33129). Componenti del framework verificati (§5, fase 0): i due che mancavano sono fatti con CR-158 (`TabGroup`) e CR-159 (`DropdownSection`, header e footer fissi), framework 3.24.0 (commit 6f32e55, tag v3.24.0, pubblicata su npm). Da fare: prove manuali (CMS P1–P5, turno vero di Playbook), rotazione della chiave della memoria del CMS |
-| 1 Tre livelli e namespace | in corso | Agentico CR-031 (#31) ✅ 0.31.0, runner #1 ✅ 2.0.0 | Pacchetti pubblicati; le tre app passano con i pacchetti nuovi senza modifiche. Restano le migrazioni delle app (identità nuova, dati migrati a secco poi davvero, `naming: 'organization'`), nell'ordine CRM, CMS, Playbook, e l'hook `renameTenant` del modulo di Playbook |
+| 1 Tre livelli e namespace | in corso | Agentico CR-031 (#31) ✅ 0.31.0, runner #1 ✅ 2.0.0 | Pacchetti pubblicati. **CRM migrato** il 2 dicembre 2026 (organizzazione `consuletica`, progetto `crm`, runner `sherpalab` 2.0.0 con Playbook runner 0.60.0; `parita/crm.md`). Restano CMS e Playbook (con l'hook `renameTenant` del suo modulo) |
 | 2 Runner agnostico e gestione | — | — | |
 | 3 Scheda, registro, contratto | — | — | |
 | 3b Workflow e orchestrator di progetto | — | — | |

@@ -86,9 +86,16 @@ questi tre la parità si prova con i test, non con le misure.
 | # | Funzionalità | Verifica | Prima | Dopo |
 |---|---|---|---|---|
 | K1 | Connessioni AI: Vertex del progetto (zona eu) e chiavi di anthropic, openai, gemini, mistral; segreti in `caselleSegreti` | `tests/connessioni-ai.test.mjs` | ✅ | |
-| K2 | Runner per gli abbonamenti, preso da Agentico (`runnerDelCrm`) | `tests/connessioni-ai.test.mjs`, `tests/agentico-server.test.mjs` | ✅ | |
-| K3 | Server di Agentico come funzione HTTP `agentico` (identità da ID token, Admin = platform), namespace `crm-<azienda>` | `tests/agentico-server.test.mjs` | ✅ | |
+| K2 | Runner per gli abbonamenti, preso da Agentico (`runnerDelCrm`) | `tests/connessioni-ai.test.mjs`, `tests/agentico-server.test.mjs` | ✅ | ✅ fase 1: tenant `consuletica` sul runner 2.0.0, 3 abbonamenti Claude visti dal codice in produzione |
+| K3 | Server di Agentico come funzione HTTP `agentico` (identità da ID token, Admin = platform), namespace `crm-<azienda>` | `tests/agentico-server.test.mjs` | ✅ | ✅ fase 1: app `crm`, organizzazione `consuletica`, progetto `crm`, memoria `consuletica:crm`; test 977/982 (la base) |
 | K4 | Pannello di Agentico solo per l'Admin, modello in `impostazioni/agenti.modelloAgentico` | `tests/agentico.test.mjs` | ✅ | |
+
+## Fase 1 (2 dicembre 2026)
+Fatta in produzione, nell'ordine: runner `sherpalab` alla 2.0.0 con l'immagine di Playbook 0.60.0 (backup di `.env` e
+`compose.yaml`); `migrate-tenants` solo `crm-consuletica=consuletica` (backup `/data/backup-pre-2.0-migration.tgz`, i
+tenant di Playbook fermi); deploy delle functions dall'hotfix PR #351 (solo i commit di Agentico, `develop` ha altro da
+rilasciare); `scripts/migra-agentico.mjs --apply` subito dopo, con la stessa chiave del tenant. Da fare: la misura di una
+settimana dal registro per la colonna Dopo; la PR #350 su `develop` porta lo stesso cambio.
 
 ## Note per la migrazione
 - I test fanno `deepEqual` sulla lista degli agenti e sui modelli predefiniti: vanno aggiornati insieme alle schede, non tolti.
