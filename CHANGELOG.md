@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-02
+
+### Added
+- CR-031 (#31): three levels, the app, the organization and its projects. Identity `{ user, role, app, organization?,
+  project? }` (`AgenticoAppIdentity`; the shape before, `{ project, tenant? }`, is still read as app and organization).
+  `projects?(identity)`: the projects of the organization, as the app knows them; `/me` and `/projects` give them, with
+  the app, the organization, the project and the memory of the person.
+- `naming: 'organization'`: the records of the server and the tenant on the runner are of the organization, the memory
+  of a project is `<organization>:<project>` (`memoryNamespace`, `projectKey`, `organizationId`, `inOrganization`,
+  `scopeOf`). The default, `legacy`, keeps the names before (`<app>[-<tenant>]`) until a host migrates.
+- `migrateAgenticoNamespaces`: the data of a host to the names of the organization, a dry run unless `apply` (records,
+  secrets, owners of runners and memories, chats going, a copy of each memory under its new name);
+  `memories.documentIds`, `copyNamespace`, `removeMoved` (the old container goes only when the copy is whole).
+- With the names of the organization the runner is paired for the app (runner 2.0); an organization another app made
+  answers 409 `needs-grant`. Requests to the runner carry the app and the project (`x-runner-app`,
+  `x-runner-project`), a label of its log.
+
+### Changed
+- The settings tab of the tools is called "Tools" in Italian too.
+- Dependency `@llmnative/runner` ^2.0.0. `RunnerConnection.pair` and `requestPairing` take a scope (a string is the
+  project, as before).
+
 ## [0.30.0] - 2026-11-28
 
 ### Added

@@ -2,21 +2,23 @@
 // CR-025: the server of Agentico end to end on `handle(Request)`, with the providers, the runner and the memory faked.
 import { describe, expect, it } from 'vitest';
 import type { AIProviderAdapter } from '@llmnative/react/server';
-import { createAgenticoServer, memoryStores, type AgenticoIdentity, type RunnerConnection } from '../../src/server';
+import { RunnerError } from '@llmnative/runner/client';
+import { createAgenticoServer, memoryNamespace, memoryStores, scopeOf, type AgenticoIdentity, type RunnerConnection } from '../../src/server';
 
 const ana: AgenticoIdentity = { user: { id: 'ana' }, role: 'member', project: 'cms', tenant: 'acme' };
 const admin: AgenticoIdentity = { user: { id: 'adele' }, role: 'admin', project: 'cms', tenant: 'acme' };
 const boss: AgenticoIdentity = { user: { id: 'bea' }, role: 'platform', project: 'cms' };
 
 /** A runner that remembers what the fleet asked of it. */
-function fakeRunner() {
+function fakeRunner(options: { grantNeeded?: string[] } = {}) {
+    opts.grantNeeded = options.grantNeeded;
     const calls: Array<{ what: string; args: unknown[] }> = [];
     const tenants: Array<{ id: string; name: string; createdAt: string }> = [];
     let approved = false;
     const connection = (url: string, key?: string): RunnerConnection => ({
         async pair(code, name, project) {
             calls.push({ what: 'pair', args: [url, code, name, project] });
-            return { key: 'rk_platform_secret_cms', record: { id: 'pk1', kind: 'platform', name: name ?? '', permissions: [], createdAt: '', expiresAt: null, ...(project ? { project } : {}) }, version: '1.2.0' };
+            return { key: 'rk_platform_secret_cms', record: { id: 'pk1', kind: 'platform', name: name ?? '', permissions: [], createdAt: '', expiresAt: null, ...(typeof project === 'string' ? { project } : project?.app ? { app: project.app } : {}) }, version: '1.2.0' };
         },
         async requestPairing(name, project) {
             calls.push({ what: 'requestPairing', args: [url, name, project] });
@@ -34,6 +36,7 @@ function fakeRunner() {
             async tenants() { return tenants; },
             async createTenant(id, options) {
                 calls.push({ what: 'createTenant', args: [id, options?.keyPermissions] });
+                if (opts.grantNeeded?.includes(id)) throw new RunnerError(409, 'needs-grant');
                 tenants.push({ id, name: options?.name ?? id, createdAt: '' });
                 return { tenant: tenants.at(-1)!, key: `rk_secret_key_of_${id}`, keyRecord: { id: `k-${id}`, kind: 'project', tenant: id, name: 'x', permissions: [], createdAt: '', expiresAt: null } };
             },
@@ -44,6 +47,7 @@ function fakeRunner() {
     });
     return { connection, calls, approve: () => { approved = true; } };
 }
+const opts: { grantNeeded?: string[] } = {};
 
 /** A provider adapter that accepts the key `good-key` only. */
 const fakeAdapter = async (provider: string, fields: Record<string, string>): Promise<AIProviderAdapter> => ({
@@ -55,9 +59,9 @@ const fakeAdapter = async (provider: string, fields: Record<string, string>): Pr
     async complete(request: unknown) { return { type: 'text', text: `answer to ${String((request as { prompt?: string }).prompt)}` } as never; },
 } as unknown as AIProviderAdapter);
 
-function setup(extra: { tenantOwned?: { runners?: boolean; memories?: boolean } } = {}) {
+function setup(extra: { tenantOwned?: { runners?: boolean; memories?: boolean }; naming?: 'legacy' | 'organization'; projects?: () => Promise<Array<{ id: string; name?: string }>> } = {}, runnerOptions: { grantNeeded?: string[] } = {}) {
     const stores = memoryStores();
-    const runner = fakeRunner();
+    const runner = fakeRunner(runnerOptions);
     const fetched: Array<{ url: string; init: RequestInit }> = [];
     const lines: string[] = [];
     let who: AgenticoIdentity | null = ana;
@@ -294,3 +298,69 @@ describe('the server of Agentico', () => {
         expect((await call(admin, 'PUT', '/runner-defaults', { provider: 'claude-code' })).json.defaults).toEqual({});
     });
 });
+
+describe('CR-031: app, organization, project', () => {
+    const ana2: AgenticoIdentity = { user: { id: 'ana' }, role: 'member', app: 'cms', organization: 'acme', project: 'example.com' };
+    const admin2: AgenticoIdentity = { user: { id: 'adele' }, role: 'admin', app: 'cms', organization: 'acme', project: 'example.com' };
+    const boss2: AgenticoIdentity = { user: { id: 'bea' }, role: 'platform', app: 'cms' };
+
+    it('the names: the organization for records and runner, <organization>:<project> for the memory; legacy as before', () => {
+        expect(scopeOf(ana2, 'organization')).toEqual({ app: 'cms', organization: 'acme', project: 'example.com', key: 'acme', memory: 'acme:example-com', legacy: false });
+        expect(scopeOf({ ...ana2, project: undefined }, 'organization').memory).toBe('acme');
+        expect(scopeOf(boss2, 'organization')).toMatchObject({ key: 'cms', memory: 'cms' });
+        expect(scopeOf({ user: { id: 'x' }, role: 'member', app: 'crm', project: 'pratiche' }, 'organization')).toMatchObject({ key: 'crm', memory: 'pratiche' });
+        // Before the host migrates, the names stay those before CR-031 whatever shape the identity has.
+        expect(scopeOf(ana2)).toMatchObject({ key: 'cms-acme', memory: 'cms-acme', legacy: true, project: 'example.com' });
+        expect(scopeOf(ana)).toMatchObject({ app: 'cms', organization: 'acme', key: 'cms-acme', legacy: true });
+        expect(memoryNamespace('acme', 'my.app')).toBe('acme:my-app');
+        expect(() => scopeOf({ ...ana2, organization: 'Acme!' }, 'organization')).toThrow();
+        expect(() => scopeOf({ ...ana2, project: '../x' }, 'organization')).toThrow();
+        expect(() => scopeOf({ ...ana2, app: 'c-m-s' }, 'organization')).toThrow();
+    });
+
+    it('with the names of the organization: /me, the projects of the app, the runner paired for the app, the memory of the project', async () => {
+        const { call, runner, fetched } = setup({ naming: 'organization', projects: async () => [{ id: 'example.com', name: 'Example' }, { id: 'shop.example.com' }] });
+        const me = (await call(ana2, 'GET', '/me')).json;
+        expect(me).toMatchObject({ app: 'cms', organization: 'acme', project: 'example.com', namespace: 'acme', memoryNamespace: 'acme:example-com', projects: [{ id: 'example.com', name: 'Example' }, { id: 'shop.example.com' }] });
+
+        // The runner is paired for the app; the tenant is the organization; the app and the project label the work.
+        const started = await call(boss2, 'POST', '/runners/pairings', { url: 'https://runner.test' });
+        expect(runner.calls.find((c) => c.what === 'requestPairing')!.args).toEqual(['https://runner.test', 'Test CMS', { app: 'cms' }]);
+        runner.approve();
+        await call(boss2, 'GET', `/runners/pairings/${started.json.id}`);
+        expect((await call(ana2, 'POST', '/runner/v1/chats', { id: 'abcdef12' })).status).toBe(200);
+        expect(runner.calls.find((c) => c.what === 'createTenant')!.args[0]).toBe('acme');
+        const headers = new Headers(fetched.at(-1)!.init.headers);
+        expect([headers.get('x-runner-app'), headers.get('x-runner-project'), headers.get('authorization')]).toEqual(['cms', 'example.com', 'Bearer rk_secret_key_of_acme']);
+
+        // The organizations the app knows are listed by their id; the projects of the person's organization too.
+        const projects = (await call(boss2, 'GET', '/projects')).json;
+        expect(projects.namespaces.map((n: { namespace: string }) => n.namespace)).toEqual(['acme', 'beta', 'cms']);
+        expect(projects.namespaces.find((n: { namespace: string }) => n.namespace === 'acme')).toMatchObject({ tenant: 'acme', name: 'Acme', runner: { name: 'runner.test' } });
+        expect(projects).toMatchObject({ app: 'cms', projects: [{ id: 'example.com', name: 'Example' }, { id: 'shop.example.com' }] });
+
+        // The memory server is of the organization; what the person reads and writes is the memory of their project.
+        const added = await call(boss2, 'POST', '/memories', { apiUrl: 'https://memory.test', key: 'mem-key' });
+        expect((await call(boss2, 'PUT', '/namespaces/acme', { memoryId: added.json.memory.id })).status).toBe(200);
+        expect((await call(admin2, 'GET', '/memory')).json).toMatchObject({ configured: true, namespace: 'acme:example-com' });
+        await call(ana2, 'POST', '/memory/search', { query: 'x' });
+        expect(fetched.at(-1)!.url).toBe('https://memory.test/ns/acme%3Aexample-com/search');
+        // Connections are of the organization, whatever the project.
+        await call(admin2, 'POST', '/connections/openai', { fields: { apiKey: 'good-key' } });
+        expect((await call({ ...ana2, project: 'shop.example.com' }, 'GET', '/connections')).json.providers.map((p: { id: string }) => p.id)).toContain('openai');
+    });
+
+    it('an organization another app made on the runner: told to ask its admin for it', async () => {
+        const { call, runner } = setup({ naming: 'organization' }, { grantNeeded: ['acme'] });
+        const started = await call(boss2, 'POST', '/runners/pairings', { url: 'https://runner.test' });
+        runner.approve();
+        await call(boss2, 'GET', `/runners/pairings/${started.json.id}`);
+        const reply = await call(ana2, 'POST', '/runner/v1/chats', { id: 'abcdef12' });
+        expect(reply.status).toBe(409);
+        expect(reply.json.error).toBe('needs-grant');
+        const runnerId = (await call(boss2, 'GET', '/runners')).json.runners[0].id;
+        const assigned = await call(boss2, 'PUT', '/namespaces/acme', { runnerId });
+        expect([assigned.status, assigned.json.error]).toEqual([409, 'needs-grant']);
+    });
+});
+

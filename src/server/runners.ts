@@ -1,7 +1,9 @@
-// CR-025: the runners of a project (from the fleet of the CMS, docs/31-runners.md there). The platform key of each
-// runner, paired with the project so that it owns only `<project>` and `<project>-…` there (runner 1.2), and the key
-// of each namespace on its runner live only in the secrets; documents hold names, addresses and state.
-import { RunnerClient, type RunnerKey, type RunnerPairingPoll, type RunnerPairingRequest, type RunnerPermission, type RunnerStatus, type RunnerTenant } from '@llmnative/runner/client';
+// CR-025: the runners of an app (from the fleet of the CMS, docs/31-runners.md there). The platform key of each
+// runner and the key of each namespace on its runner live only in the secrets; documents hold names, addresses and
+// state. CR-031: with the names of the organization the platform key is paired for the app (runner 2.0) and the
+// tenant is the organization, shared with the other apps of the suite; before, it was paired with the project and
+// owned `<project>` and `<project>-…` (runner 1.2).
+import { RunnerClient, RunnerError, type RunnerKey, type RunnerPairingPoll, type RunnerPairingRequest, type RunnerPermission, type RunnerStatus, type RunnerTenant } from '@llmnative/runner/client';
 import { installOverSsh, type InstallProgress, type SshTarget } from '@llmnative/runner/setup';
 import type { AgenticoRecords, AgenticoSecrets } from './ports';
 
@@ -64,8 +66,8 @@ export interface InstallRecord { id: string; status: 'running' | 'done' | 'error
 
 /** The part of RunnerClient the fleet uses (a fake one in the tests). */
 export interface RunnerConnection {
-    pair(code: string, name?: string, project?: string): Promise<{ key: string; record: RunnerKey; version: string }>;
-    requestPairing(name: string, project?: string): Promise<RunnerPairingRequest>;
+    pair(code: string, name?: string, scope?: string | { app?: string; project?: string }): Promise<{ key: string; record: RunnerKey; version: string }>;
+    requestPairing(name: string, scope?: string | { app?: string; project?: string }): Promise<RunnerPairingRequest>;
     pollPairing(request: string): Promise<RunnerPairingPoll>;
     platform: {
         status(): Promise<RunnerStatus>;
@@ -112,7 +114,10 @@ export function normalizeRunnerUrl(value: string): string {
 const entryOf = (record: RunnerRecord): RunnerEntry => ({ id: record.id, name: record.name, url: record.url, isDefault: record.isDefault, draining: record.draining, ...(record.owners?.length ? { owners: [...record.owners] } : {}) });
 
 export type FleetDeps = {
+    /** The app (`crm`, `cms`, `playbook`); the project of the keys of the runner before CR-031. */
     project: string;
+    /** CR-031: `organization` pairs for the app (the tenant is the organization), `legacy` with the project. */
+    naming?: 'legacy' | 'organization';
     /** How the platform is named on the runner (its console shows it): e.g. the name of the host. */
     platformName: string;
     records: AgenticoRecords;
@@ -128,6 +133,8 @@ export type RunnerTarget = { runnerId: string; url: string; key: string };
 
 export function createFleet(deps: FleetDeps) {
     const { project, records, secrets } = deps;
+    /** How a platform key is paired: for the app (runner 2.0), or with the project (before CR-031). */
+    const pairing = deps.naming === 'organization' ? { app: project } : project;
     const connect = deps.connect ?? ((url: string, key?: string) => new RunnerClient({ url, ...(key ? { key } : {}) }));
     const install = deps.install ?? installOverSsh;
     const newId = deps.newId ?? (() => crypto.randomUUID().replace(/-/g, '').slice(0, 12));
@@ -201,7 +208,7 @@ export function createFleet(deps: FleetDeps) {
             const url = await newUrl(String(input.url ?? ''));
             const name = nameOf(url, input.name);
             if (input.code) {
-                const paired = await connect(url).pair(String(input.code).trim(), deps.platformName, project);
+                const paired = await connect(url).pair(String(input.code).trim(), deps.platformName, pairing);
                 return keep({ name, url, key: paired.key, keyId: paired.record.id, ...extra, ...(owner ? { owner } : {}) });
             }
             if (input.key) {
@@ -215,7 +222,7 @@ export function createFleet(deps: FleetDeps) {
         /** Asks a runner to connect (device flow, with the project): its admin approves in its console. */
         async startPairing(input: { name?: string; url: string }, startedBy: string, owner?: string): Promise<{ id: string; code: string; approveUrl: string; expiresAt: string }> {
             const url = await newUrl(String(input.url ?? ''));
-            const made = await connect(url).requestPairing(deps.platformName, project);
+            const made = await connect(url).requestPairing(deps.platformName, pairing);
             const id = newId();
             await secrets.set(pairingSecret(id), made.request);
             await records.put<PairingRecord>(PAIRINGS, { id, name: nameOf(url, input.name), url, startedBy, expiresAt: made.expiresAt, ...(owner ? { owner } : {}) });
@@ -298,7 +305,11 @@ export function createFleet(deps: FleetDeps) {
                 key = made.key;
                 keyId = made.record.id;
             } else {
-                const made = await runner.platform.createTenant(namespace, { ...(options.name ? { name: options.name } : {}), keyPermissions: ADMIN_KEY_PERMISSIONS });
+                const made = await runner.platform.createTenant(namespace, { ...(options.name ? { name: options.name } : {}), keyPermissions: ADMIN_KEY_PERMISSIONS }).catch((error: unknown) => {
+                    // CR-031: the organization is there, made by another app: the admin of the runner grants it.
+                    if (error instanceof RunnerError && error.code === 'needs-grant') throw new FleetError('conflict', 'NEEDS_GRANT');
+                    throw error;
+                });
                 if (!made.key || !made.keyRecord) throw new Error('the runner made the tenant without a key');
                 key = made.key;
                 keyId = made.keyRecord.id;

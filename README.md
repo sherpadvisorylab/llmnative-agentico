@@ -94,8 +94,11 @@ const agentico = createAgenticoServer({
     sessionHeaders: ['x-session'],                 // never forwarded to the AI providers
     identity: async (request) => {                 // null: not signed in
         const person = await sessionOf(request);
-        return person && { user: { id: person.id }, role: person.role, project: 'crm', tenant: person.tenant };
+        // The app, the organization of the person and the project they work in (CR-031).
+        return person && { user: { id: person.id }, role: person.role, app: 'cms', organization: person.workspace, project: person.site };
     },
+    projects: async (identity) => sitesOf(identity),   // the projects of the organization, as the app knows them
+    naming: 'organization',                        // after migrateAgenticoNamespaces; 'legacy' (default) keeps the names before
 });
 app.all('/api/agentico/*', (c) => agentico.handle(c.req.raw));
 ```
@@ -106,15 +109,30 @@ const backend = useMemo(() => createAgenticoBackend({ baseUrl: '/api/agentico', 
 <AgenticoProvider settings={{ backend }}>…</AgenticoProvider>
 ```
 
-- **Namespace** `<project>` or `<project>-<tenant>`: the tenant on the runner and the container of the memory.
+- **App, organization, project** (CR-031): the app is physical (`crm`, `cms`, `playbook`), the organization and its
+  projects are logical and given by the app. The apps are a suite: they do not know each other, and reach the same part
+  of a memory only by following the same names on the same memory server.
+- **Names** (`naming: 'organization'`): the records of the server and the tenant on the runner are of the organization
+  (`acme`, or the app for an app without organizations); the memory of a project is `<organization>:<project>`
+  (`memoryNamespace`; supermemory keeps `:` but not `/`, a dot becomes `-`), the memory of the organization is
+  `<organization>`. With `naming: 'legacy'` (the default until a host migrates) the names stay `<app>[-<tenant>]` for
+  all of them. `migrateAgenticoNamespaces({ records, secrets, app, map?, memory?, apply? })` moves the data (a dry run
+  without `apply`): records and secrets to the organization, owners, chats, and a copy of each memory under its new
+  name; `memories.removeMoved` takes the old one away once checked. On the runner, its own `migrate-tenants` (2.0).
+- **Runner**: with the names of the organization the platform key is paired for the app (runner 2.0) and the tenant is
+  the organization, shared with the other apps; one another app made answers `needs-grant` (409) until the admin of
+  the runner grants it in its console. The app and the project label the work in the log of the runner.
 - **Roles**: `platform` (runners, memories, which runner and memory each namespace uses), `admin` (the cloud keys of
   their namespace), `member` (uses them; their own subscriptions on the runner).
 - **Connections**: boxes that open a modal — *Cloud* (`AIConnections`: the providers of `@llmnative/react` with their
   keys, checked before kept), one per runner (state, default, draining, the accounts of the namespace: subscriptions and
   API keys run on the runner), *Add a runner* (installed over SSH or by hand, or connected by approving the request on
-  the runner: the platform key owns only the namespaces of the project, runner 1.2).
-- **Memory**: supermemory (API address, MCP server, key); each namespace reads and writes `/ns/<namespace>`.
-- **Projects**: each namespace of the project, its runner and its memory.
+  the runner: the platform key sees only the organizations it made or was granted, runner 2.0; before CR-031 the
+  namespaces of the project, runner 1.2).
+- **Memory**: supermemory (API address, MCP server, key) of the organization; each person reads and writes the memory
+  of their project (`/ns/<organization>:<project>`; before CR-031 `/ns/<namespace>`).
+- **Projects**: each organization of the app, its runner and its memory, and the projects the app gives (`projects`);
+  `/me` says the app, the organization, the project, the projects and the memory of the person.
 - The AI adapters of the browser use the proxy of the framework on `<basePath>/ai/proxy` (`providers.proxy.route`,
   placeholders `llmnative-server-credential:<namespace>:<provider>`); a server answers with `<basePath>/ai/complete`.
 - Without a harness of the host, the runner of the namespace is the harness (CR-024): the subscriptions of the person

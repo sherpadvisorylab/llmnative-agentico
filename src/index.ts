@@ -164,6 +164,7 @@ export {
     type AgenticoMemoryNamespace,
     type AgenticoMemoryHit,
     type AgenticoNamespaceRow,
+    type AgenticoProject,
     type AgenticoRunnerDefault,
     type AgenticoRole,
 } from './backend/agenticoBackend';

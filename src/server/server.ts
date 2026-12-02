@@ -1,11 +1,13 @@
 // CR-025: the server of Agentico, one `handle(Request)` the host mounts under a path of its own (a route of Hono, a
-// Cloud Function). Who asks comes from the host (`identity`); the namespace of the person is `<project>[-<tenant>]`.
-// No answer and no log carries a key, a prompt or a reply.
+// Cloud Function). Who asks comes from the host (`identity`): the app, the organization and the project (CR-031). The
+// records of the server and the tenant on the runner are of the organization; the memory is of the project
+// (`<organization>:<project>`). With `naming: 'legacy'` (until the host migrates its data) the names stay those before
+// CR-031: `<app>[-<tenant>]` for all of them. No answer and no log carries a key, a prompt or a reply.
 import { RunnerError, type RunnerStatus } from '@llmnative/runner/client';
 import { createConnections, type AdapterFactory } from './connections';
 import { createMemories, MemoryError, type MemoryEntry, type MemoryViewer } from './memories';
-import { inProject, namespaceOf, NamespaceError, tenantOf } from './namespace';
-import type { AgenticoIdentity, AgenticoKnownTenant, AgenticoRecords, AgenticoRole, AgenticoSecrets } from './ports';
+import { APP_ID, inProject, memoryNamespace, namespaceOf, NamespaceError, ORGANIZATION_ID, organizationId, PROJECT_REF, tenantOf } from './namespace';
+import type { AgenticoIdentity, AgenticoKnownProject, AgenticoKnownTenant, AgenticoRecords, AgenticoRole, AgenticoSecrets } from './ports';
 import { createFleet, FleetError, NAMESPACES, type NamespaceRecord, type RunnerConnection, type RunnerDefault, type RunnerEntry, type RunnerViewer } from './runners';
 
 export type AgenticoServerOptions = {
@@ -15,8 +17,16 @@ export type AgenticoServerOptions = {
     secrets: AgenticoSecrets;
     /** How the platform is named on the runners it connects (their console shows it), e.g. "Consuletica CRM". */
     platformName: string;
-    /** The tenants of the project the host knows, listed in Projects even before they have a runner or a memory. */
+    /** The organizations the app knows (tenants before CR-031), listed even before they have a runner or a memory. */
     tenants?: (identity: AgenticoIdentity) => Promise<AgenticoKnownTenant[]>;
+    /** CR-031: the projects of the organization of the person, as the app knows them (its sites, its repositories). */
+    projects?: (identity: AgenticoIdentity) => Promise<AgenticoKnownProject[]>;
+    /**
+     * CR-031: the names of the records, of the tenant on the runner and of the memory. `legacy` (the default until the
+     * host migrates, `migrateAgenticoNamespaces`): `<app>[-<tenant>]` for all of them, as before. `organization`: the
+     * organization for records and runner, `<organization>:<project>` for the memory of a project.
+     */
+    naming?: 'legacy' | 'organization';
     /**
      * The headers that carry the session of the host (e.g. `x-session`): never forwarded by the proxy of the AI
      * requests. The session must not be in `authorization` there, which is the provider's.
@@ -48,6 +58,31 @@ class HttpError extends Error {
 }
 
 const RANK: Record<AgenticoRole, number> = { member: 0, admin: 1, platform: 2 };
+
+/**
+ * Where a person is (CR-031): the app, the organization (`key` names its records and its tenant on the runner), the
+ * project, and the memory they read and write.
+ */
+export type AgenticoScope = { app: string; organization?: string; project?: string; key: string; memory: string; legacy: boolean };
+
+/** The scope of an identity, with the names of `naming`. */
+export function scopeOf(identity: AgenticoIdentity, naming: 'legacy' | 'organization' = 'legacy'): AgenticoScope {
+    const current = identity.app !== undefined;
+    const app = current ? identity.app! : (identity as { project: string }).project;
+    const organization = current ? (identity as { organization?: string }).organization || undefined : (identity as { tenant?: string }).tenant || undefined;
+    const project = current ? (identity as { project?: string }).project || undefined : undefined;
+    if (!APP_ID.test(app)) throw new NamespaceError(`invalid app "${app}"`);
+    if (project !== undefined && !PROJECT_REF.test(project)) throw new NamespaceError(`invalid project "${project}"`);
+    if (naming === 'legacy') {
+        const key = namespaceOf(app, organization);
+        return { app, ...(organization ? { organization } : {}), ...(project ? { project } : {}), key, memory: key, legacy: true };
+    }
+    if (organization) organizationId(organization);
+    // An app without organizations names its own tenant and records.
+    const key = organization ?? app;
+    const memory = organization || project ? memoryNamespace(organization, project) : app;
+    return { app, ...(organization ? { organization } : {}), ...(project ? { project } : {}), key, memory, legacy: false };
+}
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 
 /** The routes of a person on the runner (as forwardToRunner of the runner allows them). */
@@ -63,11 +98,13 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
     const connections = createConnections({ records, secrets, ...(options.adapter ? { adapter: options.adapter } : {}) });
     const memories = createMemories({ records, secrets, fetch: fetchImpl, ...(options.now ? { now: options.now } : {}) });
     const fleets = new Map<string, ReturnType<typeof createFleet>>();
+    const naming = options.naming ?? 'legacy';
     const fleetOf = (project: string) => {
         let fleet = fleets.get(project);
         if (!fleet) {
             fleet = createFleet({
                 project,
+                naming,
                 platformName: options.platformName,
                 records,
                 secrets,
@@ -93,25 +130,43 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             return {};
         }
     };
-    /** The namespace a request is about: the person's own, or (for the platform) another of the project. */
+    /** Whether a key of the records is of the app: `<app>[-<tenant>]` (legacy), or an organization (or the app itself). */
+    const ofApp = (scope: AgenticoScope, key: string) => {
+        if (scope.legacy) {
+            if (!inProject(scope.app, key)) return false;
+            try {
+                namespaceOf(scope.app, tenantOf(scope.app, key));
+                return true;
+            } catch {
+                return false;
+            }
+        }
+        return key === scope.app || ORGANIZATION_ID.test(key);
+    };
+    /** The key of the records of an organization the app knows. */
+    const keyOfTenant = (scope: AgenticoScope, tenant: string) => (scope.legacy ? namespaceOf(scope.app, tenant) : organizationId(tenant));
+    /** The organization of a key of the records, or undefined for the app itself. */
+    const tenantOfKey = (scope: AgenticoScope, key: string) => (scope.legacy ? tenantOf(scope.app, key) : key === scope.app ? undefined : key);
+
+    /** The namespace a request is about: the person's own, or (for the platform) another of the app. */
     const namespaceFor = (identity: AgenticoIdentity, url: URL): string => {
-        const own = namespaceOf(identity.project, identity.tenant);
+        const scope = scopeOf(identity, naming);
         const asked = url.searchParams.get('namespace');
-        if (!asked || asked === own) return own;
+        if (!asked || asked === scope.key) return scope.key;
         need(identity, 'platform');
-        if (!inProject(identity.project, asked)) throw new HttpError(404, 'not found');
-        namespaceOf(identity.project, tenantOf(identity.project, asked));
+        if (!ofApp(scope, asked)) throw new HttpError(404, 'not found');
         return asked;
     };
-    const namespaces = async (project: string) => (await records.list<NamespaceRecord>(NAMESPACES)).filter((item) => inProject(project, item.id));
+    const namespaces = async (scope: AgenticoScope) => (await records.list<NamespaceRecord>(NAMESPACES)).filter((item) => ofApp(scope, item.id));
     const namespaceRecord = async (namespace: string) => (await records.get<NamespaceRecord>(NAMESPACES, namespace)) ?? { id: namespace };
 
     /** A request to the runner of the namespace, as a person (or as the namespace, for its own accounts). */
     async function toRunner(request: Request, identity: AgenticoIdentity, path: string, asNamespace: boolean): Promise<Response> {
         if (!PERSON_ROUTE.test(path) || (asNamespace && !path.startsWith('/v1/accounts'))) return json(404, { error: 'not found' });
         if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) return json(404, { error: 'not found' });
-        const namespace = namespaceOf(identity.project, identity.tenant);
-        const fleet = fleetOf(identity.project);
+        const scope = scopeOf(identity, naming);
+        const namespace = scope.key;
+        const fleet = fleetOf(scope.app);
         const chat = CHAT_ROUTE.exec(path)?.[1];
         const starting = path === '/v1/chats' && request.method === 'POST';
         const raw = request.method === 'GET' || request.method === 'DELETE' ? undefined : await request.arrayBuffer();
@@ -123,10 +178,18 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 return undefined;
             }
         })() : undefined;
-        const target = await fleet.route(namespace, { newChat: starting, ...(chat ? { chat, user: identity.user.id } : {}) }).catch(() => null);
-        if (!target) return json(409, { error: 'no-runner' });
+        let grant = false;
+        const target = await fleet.route(namespace, { newChat: starting, ...(chat ? { chat, user: identity.user.id } : {}) }).catch((error: unknown) => {
+            grant = error instanceof FleetError && error.message === 'NEEDS_GRANT';
+            return null;
+        });
+        // The organization is on the runner, made by another app: its admin grants it to this one in the console.
+        if (!target) return json(409, { error: grant ? 'needs-grant' : 'no-runner' });
         const headers: Record<string, string> = { authorization: `Bearer ${target.key}` };
         if (!asNamespace) headers['x-runner-user'] = identity.user.id;
+        // CR-031: the app and the project label the work in the log of the runner (2.0); a runner before ignores them.
+        headers['x-runner-app'] = scope.app;
+        if (scope.project) headers['x-runner-project'] = scope.project;
         const type = request.headers.get('content-type');
         if (type) headers['content-type'] = type;
         let answer: Response;
@@ -145,14 +208,27 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
         const [area, id, sub, subId] = parts;
         const method = request.method;
-        const project = identity.project;
+        const scope = scopeOf(identity, naming);
+        const project = scope.app;
+        const own = scope.key;
 
         if (area === 'me' && method === 'GET') {
-            const namespace = namespaceOf(project, identity.tenant);
-            // Whether the namespace has a runner (its own, or a runner of the project it would be put on).
-            const hasRunner = await fleetOf(project).hasRunnerFor(namespace);
+            // Whether the namespace has a runner (its own, or a runner of the app it would be put on).
+            const hasRunner = await fleetOf(project).hasRunnerFor(own);
             const may = (kind: 'runners' | 'memories') => RANK[identity.role] >= RANK[administrator(kind)];
-            return json(200, { user: identity.user, role: identity.role, project, ...(identity.tenant ? { tenant: identity.tenant } : {}), namespace, hasRunner, administers: { runners: may('runners'), memories: may('memories') } });
+            const projects = options.projects ? await options.projects(identity).catch(() => [] as AgenticoKnownProject[]) : undefined;
+            return json(200, {
+                user: identity.user,
+                role: identity.role,
+                app: scope.app,
+                ...(scope.organization ? { organization: scope.organization, tenant: scope.organization } : {}),
+                ...(scope.project ? { project: scope.project } : {}),
+                ...(projects ? { projects } : {}),
+                namespace: own,
+                memoryNamespace: scope.memory,
+                hasRunner,
+                administers: { runners: may('runners'), memories: may('memories') },
+            });
         }
 
         // ── Cloud connections of the namespace ──────────────────────────────────────────────────────────────
@@ -204,10 +280,10 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         if (area === 'ai' && id === 'complete' && method === 'POST') {
             const given = await body(request);
             const provider = String(given.provider ?? '');
-            const answer = await connections.complete(namespaceOf(project, identity.tenant), provider, given.request as never).catch((error: unknown) => {
+            const answer = await connections.complete(own, provider, given.request as never).catch((error: unknown) => {
                 throw new HttpError(error instanceof Error && error.message === 'no-provider' ? 409 : 502, error instanceof Error && error.message === 'no-provider' ? 'no-provider' : 'failed');
             });
-            log('ai complete', { namespace: namespaceOf(project, identity.tenant), provider, user: identity.user.id });
+            log('ai complete', { namespace: own, provider, user: identity.user.id, ...(scope.project ? { project: scope.project } : {}) });
             return json(200, { result: answer });
         }
         // The proxy of the framework (CR-102, `providers.proxy.route`): `?url=<target>`, the method, headers and body of
@@ -219,7 +295,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             request.headers.forEach((value, name) => {
                 if (!dropped.has(name.toLowerCase())) headers[name] = value;
             });
-            const resolved = await connections.resolve(namespaceOf(project, identity.tenant), { url: target, headers });
+            const resolved = await connections.resolve(own, { url: target, headers });
             if (!resolved.ok) return json(resolved.status, { error: resolved.error });
             if (new URL(resolved.url).protocol !== 'https:') return json(403, { error: 'forbidden-target' });
             const raw = method === 'GET' || method === 'HEAD' ? undefined : await request.arrayBuffer();
@@ -237,7 +313,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
 
         // ── The defaults of the subscriptions of the namespace (CR-030): read by its people, set by its admin ──────
         if (area === 'runner-defaults' && !id) {
-            const namespace = namespaceOf(project, identity.tenant);
+            const namespace = own;
             if (method === 'GET') return json(200, { defaults: (await namespaceRecord(namespace)).defaults ?? {} });
             if (method === 'PUT') {
                 need(identity, 'admin');
@@ -261,7 +337,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         if (area === 'runners') {
             need(identity, administrator('runners'));
             const fleet = fleetOf(project);
-            const viewer: RunnerViewer = identity.role === 'platform' ? { platform: true } : { platform: false, namespace: namespaceOf(project, identity.tenant) };
+            const viewer: RunnerViewer = identity.role === 'platform' ? { platform: true } : { platform: false, namespace: own };
             const owner = viewer.platform ? undefined : viewer.namespace;
             if (!id && method === 'GET') return json(200, { runners: await fleet.list(viewer) });
             if (!id && method === 'POST') {
@@ -309,7 +385,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         // ── Memories: the platform administers them all, the admin of a namespace its own (CR-027) ───────────
         if (area === 'memories') {
             need(identity, administrator('memories'));
-            const viewer: MemoryViewer = identity.role === 'platform' ? { platform: true } : { platform: false, namespace: namespaceOf(project, identity.tenant) };
+            const viewer: MemoryViewer = identity.role === 'platform' ? { platform: true } : { platform: false, namespace: own };
             if (!id && method === 'GET') return json(200, { memories: await memories.list(viewer) });
             if (id === 'check' && method === 'POST') {
                 const given = await body(request);
@@ -349,8 +425,9 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             }
         }
         if (area === 'memory') {
-            const namespace = namespaceOf(project, identity.tenant);
-            const memoryId = (await namespaceRecord(namespace)).memoryId;
+            // The memory server is of the organization; what the person reads and writes is the memory of their project.
+            const namespace = scope.memory;
+            const memoryId = (await namespaceRecord(own)).memoryId;
             if (!id && method === 'GET') return json(200, memoryId ? { configured: true, ...(await memories.coordinates(memoryId, namespace)) } : { configured: false });
             if (!memoryId) return json(409, { error: 'no-memory' });
             const given = await body(request);
@@ -366,19 +443,18 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         if (area === 'projects' && !id && method === 'GET') {
             need(identity, 'admin');
             const [runnerList, memoryList, saved, known] = await Promise.all([
-                RANK[identity.role] >= RANK[administrator('runners')] ? fleetOf(project).list(identity.role === 'platform' ? { platform: true } : { platform: false, namespace: namespaceOf(project, identity.tenant) }) : Promise.resolve([] as RunnerEntry[]),
-                RANK[identity.role] >= RANK[administrator('memories')] ? memories.list(identity.role === 'platform' ? { platform: true } : { platform: false, namespace: namespaceOf(project, identity.tenant) }) : Promise.resolve([] as MemoryEntry[]),
-                namespaces(project),
+                RANK[identity.role] >= RANK[administrator('runners')] ? fleetOf(project).list(identity.role === 'platform' ? { platform: true } : { platform: false, namespace: own }) : Promise.resolve([] as RunnerEntry[]),
+                RANK[identity.role] >= RANK[administrator('memories')] ? memories.list(identity.role === 'platform' ? { platform: true } : { platform: false, namespace: own }) : Promise.resolve([] as MemoryEntry[]),
+                namespaces(scope),
                 options.tenants && identity.role === 'platform' ? options.tenants(identity) : Promise.resolve([] as AgenticoKnownTenant[]),
             ]);
-            const own = namespaceOf(project, identity.tenant);
             const names = new Map<string, string | undefined>();
             names.set(own, undefined);
             if (identity.role === 'platform') {
                 for (const item of saved) names.set(item.id, undefined);
                 for (const tenant of known) {
                     try {
-                        names.set(namespaceOf(project, tenant.id), tenant.name);
+                        names.set(keyOfTenant(scope, tenant.id), tenant.name);
                     } catch {
                         // a tenant whose id is no namespace: not listed
                     }
@@ -388,7 +464,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 const record = saved.find((item) => item.id === namespace);
                 const runner = runnerList.find((item) => item.id === record?.runnerId);
                 const memory = memoryList.find((item) => item.id === record?.memoryId);
-                const tenant = tenantOf(project, namespace);
+                const tenant = tenantOfKey(scope, namespace);
                 return {
                     namespace,
                     ...(tenant ? { tenant } : {}),
@@ -397,15 +473,15 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                     ...(record?.memoryId ? { memory: { id: record.memoryId, ...(memory ? { name: memory.name } : {}) } } : {}),
                 };
             }).sort((a, b) => a.namespace.localeCompare(b.namespace));
-            return json(200, { project, namespaces: rows });
+            const projects = options.projects ? await options.projects(identity).catch(() => [] as AgenticoKnownProject[]) : undefined;
+            return json(200, { app: project, project, ...(scope.organization ? { organization: scope.organization } : {}), ...(projects ? { projects } : {}), namespaces: rows });
         }
         if (area === 'namespaces' && id && !sub && method === 'PUT') {
             need(identity, 'admin');
-            if (!inProject(project, id)) throw new HttpError(404, 'not found');
-            namespaceOf(project, tenantOf(project, id));
+            if (!ofApp(scope, id)) throw new HttpError(404, 'not found');
             // The admin of a namespace chooses its memory among its own (CR-027); the runner stays the platform's.
             const platform = identity.role === 'platform';
-            if (!platform && id !== namespaceOf(project, identity.tenant)) throw new HttpError(403, 'forbidden');
+            if (!platform && id !== own) throw new HttpError(403, 'forbidden');
             const given = await body(request);
             if (typeof given.runnerId === 'string' && given.runnerId) {
                 need(identity, administrator('runners'));
@@ -446,7 +522,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             } catch (error) {
                 if (error instanceof HttpError) return json(error.status, { error: error.message });
                 if (error instanceof NamespaceError) return json(400, { error: 'invalid namespace' });
-                if (error instanceof FleetError) return json(error.code === 'invalid' ? 400 : error.code === 'not-found' ? 404 : 409, { error: error.message });
+                if (error instanceof FleetError) return json(error.code === 'invalid' ? 400 : error.code === 'not-found' ? 404 : 409, { error: error.message === 'NEEDS_GRANT' ? 'needs-grant' : error.message });
                 if (error instanceof MemoryError) {
                     const status = { invalid: 400, 'not-found': 404, conflict: 409, unreachable: 502, rejected: 422 }[error.code];
                     return json(status, { error: error.message });

@@ -37,13 +37,13 @@
 | [CR-026](#cr-026--impostazioni-connessioni-memoria-progetti) | Impostazioni: Connessioni, Memoria, Progetti sul backend dell'host | Alta | CR-025 | ✅ |
 | [CR-027](#cr-027--memorie-di-proprietà-dei-namespace) | Memorie di proprietà dei namespace: ogni tenant amministra le sue | Alta | CR-025 | ✅ |
 | [CR-028](#cr-028--runner-di-proprietà-dei-namespace) | Runner di proprietà dei namespace, e `tenantOwned` dell'host | Alta | CR-027 | ✅ |
-| [CR-031](#cr-031--tre-livelli-app-organizzazione-progetto-namespace-organizzazioneprogetto) | Tre livelli: app, organizzazione, progetto; namespace `organizzazione/progetto` | Alta | CR-025, CR-027, CR-028, runner | ⬜ |
+| [CR-031](#cr-031--tre-livelli-app-organizzazione-progetto-namespace-organizzazioneprogetto) | Tre livelli: app, organizzazione, progetto; namespace `organizzazione/progetto` | Alta | CR-025, CR-027, CR-028, runner | ✅ |
 
 ---
 
 ## CR-031 — Tre livelli: app, organizzazione, progetto; namespace `organizzazione/progetto`
 
-**Stato:** ⬜ todo
+**Stato:** ✅ done (0.31.0)
 **Issue:** [#31](https://github.com/sherpadvisorylab/llmnative-agentico/issues/31)
 **Priorità:** Alta
 **Dipende da:** CR-025, CR-027, CR-028; runner [#1](https://github.com/sherpadvisorylab/llmnative-runner/issues/1) (tenant = organizzazione)
@@ -74,15 +74,16 @@ namespace. Le app non si parlano tra loro.
 
 ### Checklist
 
-- [ ] Issue aperta e collegata
-- [ ] Identità a tre livelli e progetti passati dall'app (server e browser)
-- [ ] Namespace `organizzazione/progetto` con test sulle regole dei nomi
-- [ ] Record per organizzazione e progetto
-- [ ] Compatibilità con i nomi `<app>-<org>` e script di migrazione con prova a secco
-- [ ] Allineamento con la CR del runner (tenant = organizzazione)
-- [ ] Typecheck, test, build, pack
-- [ ] Verifica sulle tre app contro la build locale (CRM, CMS, Playbook): typecheck, test, build
-- [ ] README, llms.txt, CHANGELOG, STATUS
+- [x] Issue aperta e collegata
+- [x] Identità a tre livelli (`app`, `organization`, `project`; la forma di prima ancora letta) e progetti passati dall'app (`projects`, in `/me` e `/projects`; tipi del browser `AgenticoMe`, `AgenticoProject`)
+- [x] Namespace con test sulle regole dei nomi: `organizzazione:progetto` (supermemory non tiene `/`), `memoryNamespace`, `projectKey`, `scopeOf`
+- [x] Record per organizzazione (connessioni, runner, memoria). Le scelte per progetto (dove gira, modelli) sono della fase 5
+- [x] Compatibilità: `naming: 'legacy'` predefinito (nomi `<app>[-<org>]`); `migrateAgenticoNamespaces` con prova a secco (record, segreti, proprietari, chat, copia della memoria; `removeMoved` dopo il controllo)
+- [x] Allineamento con il runner 2.0.0 (issue runner #1): abbinamento `{ app }`, `needs-grant`, etichette `x-runner-app`/`x-runner-project`
+- [x] Typecheck, test (32 file / 154), build
+- [x] Verifica sulle tre app con i pacchetti locali (Agentico e runner 2.0.0): Playbook typecheck e 698/698; CMS typecheck e 575/575; CRM typecheck e 976/981 (i 5 falliti sono della base, fuori dagli agenti)
+- [x] README, llms.txt, CHANGELOG
+- [x] Release 0.31.0 dopo la pubblicazione del runner 2.0.0 (dipendenza `^2.0.0`)
 
 ---
 
@@ -1079,7 +1080,7 @@ Dipende dalla CR-107 del framework (`ChatbotAction.onClick`, `DropdownItem.actio
 
 ## CR-002 — UI solo con componenti del framework
 
-**Stato:** ⬜ todo
+**Stato:** 🔄 in progress
 **Issue:** [#2](https://github.com/sherpadvisorylab/llmnative-agentico/issues/2)
 **Priorità:** Media
 **Dipende da:** CR-001

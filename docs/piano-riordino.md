@@ -176,8 +176,16 @@ runner: stesso schema). Le fasi 1 e 2 sono la base; dalla 3 alcune possono proce
 - `AgenticoIdentity` con organizzazione e progetto. L'app passa l'elenco dei progetti e il progetto corrente, e si toglie la tendina dal pannello.
 - Namespace `organizzazione/progetto` (D1), con lettura del vecchio `<app>-<org>` durante la transizione e uno script di migrazione per i record `agentico_*` e per i contenitori della memoria. Le app usano tutte lo stesso schema di namespace sul server di memoria (§3.1).
 - Runner: tenant = organizzazione (§3.1), con migrazione delle cartelle degli account; il progetto diventa un'etichetta di lanci e costi.
+  Chiavi di piattaforma (decisione del 2 dicembre 2026): una chiave vede le organizzazioni che crea; un'organizzazione che sul runner esiste già (creata da un'altra app) la vede solo se l'admin del runner gliela concede dalla console, come approva un abbinamento.
 - Memoria: namespace per progetto, memorie in sola lettura, accesso dichiarato per agente, namespace passato al lancio.
 - **Uscita**: le tre app girano come prima su un solo progetto ciascuna, con i dati migrati.
+- **Stato (2 dicembre 2026)**: fatti in locale runner 2.0.0 (issue #1) e Agentico 0.31.0 (CR-031). Il nome concreto della
+  memoria è `organizzazione:progetto` (supermemory non tiene `/`). Agentico ha il modo dei nomi `legacy` (predefinito,
+  le app restano come sono) e `organization`; ogni app passa al secondo con la sua migrazione (§6), che usa
+  `migrateAgenticoNamespaces` (record, segreti, copia della memoria; prova a secco) e `migrate-tenants` del runner. Le
+  tre app compilano e passano i test con i pacchetti locali senza cambiare nulla. Restano per le migrazioni delle app:
+  identità con `app`/`organization`/`project` e `projects`, dati migrati, e per Playbook l'hook `renameTenant` del suo
+  modulo del runner (i suoi dati per tenant). Le scelte per progetto (dove gira, modelli) sono della fase 5.
 
 ### Fase 2: runner agnostico e gestione dei runner (CR runner + Agentico)
 - Campo `context` nel lancio: organizzazione, progetto, memoria con namespace. Il runner lo inoltra e non lo interpreta.

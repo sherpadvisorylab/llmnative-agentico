@@ -269,6 +269,64 @@ export function createMemories(deps: MemoriesDeps) {
             return typeof body.id === 'string' ? { id: body.id } : {};
         },
 
+        /** The ids of every document of a namespace (CR-031: to move it). */
+        async documentIds(id: string, namespace: string): Promise<string[]> {
+            const { record, key } = await ofNamespace(id);
+            const found: string[] = [];
+            for (let page = 1; page <= 500; page += 1) {
+                const response = await call(record.apiUrl, key, 'POST', `${ns(namespace)}/list/documents?page=${page}&limit=100`, {});
+                if (!response.ok) throw new MemoryError(response.status === 401 || response.status === 403 ? 'rejected' : 'unreachable', `MEMORY_${response.status}`);
+                const body = await response.json().catch(() => ({})) as { documents?: Array<{ id?: unknown }>; pagination?: { totalPages?: number } };
+                found.push(...(body.documents ?? []).map((document) => String(document.id ?? '')).filter(Boolean));
+                if (!body.documents?.length || page >= (body.pagination?.totalPages ?? 1)) break;
+            }
+            return found;
+        },
+
+        /**
+         * CR-031: copies every document of a namespace under another, with its id (supermemory renames nothing); what a
+         * document says of its namespace (`tags`, `namespaces`, `project`) names the new one. The old one stays as it
+         * was: `removeMoved` takes it away once the copy is whole.
+         */
+        async copyNamespace(id: string, from: string, to: string): Promise<{ total: number; copied: number }> {
+            const { record, key } = await ofNamespace(id);
+            const all = await memories.documentIds(id, from);
+            const retag = (value: unknown) => (value === from ? to : value);
+            let copied = 0;
+            for (const documentId of all) {
+                const read = await call(record.apiUrl, key, 'GET', `${ns(from)}/document/${encodeURIComponent(documentId)}`);
+                if (!read.ok) throw new MemoryError('unreachable', `MEMORY_${read.status}`);
+                const document = await read.json().catch(() => ({})) as { content?: string | null; metadata?: Record<string, unknown> | null };
+                const metadata: Record<string, unknown> = { ...(document.metadata ?? {}) };
+                if ('tags' in metadata) metadata.tags = retag(metadata.tags);
+                if ('project' in metadata) metadata.project = retag(metadata.project);
+                if (Array.isArray(metadata.namespaces)) metadata.namespaces = [...new Set(metadata.namespaces.map(retag))];
+                const body = { content: document.content ?? '', metadata };
+                const updated = await call(record.apiUrl, key, 'PATCH', `${ns(to)}/document/${encodeURIComponent(documentId)}`, body);
+                if (!updated.ok) {
+                    if (updated.status !== 404) throw new MemoryError('unreachable', `MEMORY_${updated.status}`);
+                    const created = await call(record.apiUrl, key, 'POST', `${ns(to)}/document`, { ...body, id: documentId });
+                    if (!created.ok) throw new MemoryError('unreachable', `MEMORY_${created.status}`);
+                }
+                copied += 1;
+            }
+            return { total: all.length, copied };
+        },
+
+        /** CR-031: removes a namespace moved, only when the new one holds every document of it. */
+        async removeMoved(id: string, from: string, to: string): Promise<{ removed: number }> {
+            const { record, key } = await ofNamespace(id);
+            const old = await memories.documentIds(id, from);
+            const kept = new Set(await memories.documentIds(id, to));
+            const missing = old.filter((documentId) => !kept.has(documentId));
+            if (missing.length) throw new MemoryError('conflict', `${missing.length} documents of ${from} are not in ${to}: copy again first`);
+            for (let index = 0; index < old.length; index += 100) {
+                const removed = await call(record.apiUrl, key, 'DELETE', `${ns(from)}/document`, { ids: old.slice(index, index + 100) });
+                if (!removed.ok) throw new MemoryError('unreachable', `MEMORY_${removed.status}`);
+            }
+            return { removed: old.length };
+        },
+
         /** What an agent or an IDE needs to reach the memory of a namespace: never the key (asked apart, once). */
         async coordinates(id: string, namespace: string): Promise<{ apiUrl: string; mcpUrl?: string; namespace: string }> {
             const record = await recordOf(id);

@@ -77,6 +77,9 @@ Supermemory, con un namespace per `organizzazione/progetto` (solo `progetto` sen
 
 Il nome del namespace di memoria segue **una sola regola**, definita in un punto (oggi convivono forme diverse come
 `<progetto>-<org>`); il tenant sul runner è l'organizzazione.
+La regola è in `src/server/namespace.ts` (CR-031): supermemory v5 tiene nei nomi solo lettere, cifre, `_`, `:` e `-`,
+quindi `organizzazione/progetto` si scrive `organizzazione:progetto` (come già fa Playbook, `org:repo`), un punto del
+progetto diventa `-`, e la memoria dell'organizzazione è `organizzazione`.
 
 ### 2.3 Tool
 

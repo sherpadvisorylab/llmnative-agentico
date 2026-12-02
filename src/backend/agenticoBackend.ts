@@ -7,7 +7,32 @@ import { RunnerClient, type RunnerStatus } from '@llmnative/runner/client';
 import type { RunnerEntry, RunnerFleet, RunnerPairingStart, RunnerPairingState, RunnerSshAccess } from '@llmnative/runner/ui';
 
 export type AgenticoRole = 'platform' | 'admin' | 'member';
-export type AgenticoMe = { user: { id: string; name?: string }; role: AgenticoRole; project: string; tenant?: string; namespace: string; /** The namespace has a runner to work on. */ hasRunner?: boolean; /** What this person administers (CR-027, CR-028). */ administers?: { runners: boolean; memories: boolean } };
+/**
+ * Who the person is for the server (CR-031): the app, their organization and the project they work in (given by the
+ * app), the namespace of the records of the organization and the memory of the project.
+ */
+export type AgenticoMe = {
+    user: { id: string; name?: string };
+    role: AgenticoRole;
+    app: string;
+    organization?: string;
+    /** The project the person works in, as the app names it. */
+    project?: string;
+    /** The projects of the organization, as the app gives them. */
+    projects?: AgenticoProject[];
+    /** The records of the organization (before CR-031: `<app>[-<tenant>]`). */
+    namespace: string;
+    /** The memory the person reads and writes: `<organization>:<project>` (before CR-031: the namespace). */
+    memoryNamespace?: string;
+    /** Before CR-031: the organization. */
+    tenant?: string;
+    /** The namespace has a runner to work on. */
+    hasRunner?: boolean;
+    /** What this person administers (CR-027, CR-028). */
+    administers?: { runners: boolean; memories: boolean };
+};
+/** A project of an organization, as the app gives it (CR-031). */
+export type AgenticoProject = { id: string; name?: string };
 export type AgenticoMemory = { id: string; name: string; apiUrl: string; mcpUrl?: string };
 /** A namespace a memory keeps: its documents and the memories drawn from them. */
 export type AgenticoMemoryNamespace = { namespace: string; documents: number; memories: number; createdAt?: string };
@@ -70,7 +95,7 @@ export interface AgenticoBackend {
         write(input: { title: string; content: string; documentId?: string }): Promise<{ id?: string }>;
     };
     projects: {
-        list(): Promise<{ project: string; namespaces: AgenticoNamespaceRow[] }>;
+        list(): Promise<{ app?: string; project: string; organization?: string; projects?: AgenticoProject[]; namespaces: AgenticoNamespaceRow[] }>;
         set(namespace: string, patch: { runnerId?: string; memoryId?: string | null }): Promise<void>;
     };
 }

@@ -70,7 +70,7 @@ export const agenticoIt: AgenticoDict = {
     settingsThreadEvents: "Mostra cosa hanno fatto gli altri agenti",
     settingsConnectors: "Connettori",
     settingsSubagents: "Sottoagenti",
-    settingsTools: "Strumenti",
+    settingsTools: "Tools",
     settingsPages: "Pagine",
     routingHere: "In questa pagina",
     routingHereBadge: "Questa pagina",
