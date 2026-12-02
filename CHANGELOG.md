@@ -9,7 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.32.2] - 2026-12-02
+## [0.32.3] - 2026-12-02
+
+The release of 0.32.2, which was never published (its tests did not pass the type check).
+
+## [0.32.2] - 2026-12-02 (not published)
 
 ### Fixed
 

@@ -47,9 +47,9 @@ function Resumer({ snapshot }: { snapshot: EntityChatSnapshot }) {
 }
 
 const snapshotOf = (applied?: string[]): EntityChatSnapshot => ({
-    scopeId: 'acme', subagentId: 'importer', entityId: 'component-hero', params: { source: '<h1>Hi</h1>' }, savedAt: 1,
+    scopeId: 'acme', subagentId: 'importer', entityId: 'component-hero', params: { source: '<h1>Hi</h1>' }, title: 'Hero', savedAt: 1,
     history: [{ role: 'assistant', content: '{"title":"Hero"}' }, { role: 'assistant', content: 'Done, anything else?' }],
-    activity: [{ id: 'a', kind: 'assistant', label: 'Importer', status: 'done', detail: 'Done, anything else?' }],
+    activity: [{ id: 'a', kind: 'thinking', label: 'Importer', status: 'done', detail: 'Done, anything else?' }],
     ...(applied ? { applied } : {}),
 });
 
