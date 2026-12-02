@@ -83,7 +83,7 @@ export function ResultDestinationPicker({
             // (bug segnalato — solo theme/redirects, che la persistono per conto proprio,
             // comparivano).
             if (outcome?.id) {
-                sidebar.commitEntityChat(manifest.id, outcome.id, taskId, scope?.id, meta, deriveHistoryTitle(manifest, meta));
+                sidebar.commitEntityChat(manifest.id, outcome.id, taskId, scope?.id, meta, deriveHistoryTitle(manifest, meta), destinationId);
             }
         } catch (err) {
             setError(err instanceof Error ? err.message : String(err));

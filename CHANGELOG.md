@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.2] - 2026-12-02
+
+### Fixed
+
+- A chat reopened from the history shows its result again: read from its last reply that holds one, with the report and the destinations under it, as when it ended.
+- The destinations a result was applied to are kept with the chat (`EntityChatSnapshot.applied`): reopened, they show as done, and a second click does not write the entity again.
+
 ## [0.32.1] - 2026-12-02
 
 ### Fixed

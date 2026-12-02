@@ -183,7 +183,7 @@ export interface UseAgentResult<TParams, TResult> extends AgentControlState {
      * `seed.activity` cosi un sendMessage() successivo continui esattamente come se la
      * conversazione non fosse mai stata interrotta. `params` deve avere la stessa forma con cui
      * la sessione originale era stata avviata (lo stesso TParams grezzo salvato nello snapshot). */
-    resume: (params: TParams, seed: { history: AIConversationTurn[]; activity: AgentActivityEntry[] }) => Promise<void>;
+    resume: (params: TParams, seed: { history: AIConversationTurn[]; activity: AgentActivityEntry[] }) => Promise<TResult | null>;
     /** Esegue direttamente il fallback deterministico dell'agente, bypassando l'AI — per il
      * bottone "Continua senza AI" mostrato accanto a "Riprova" quando la chiamata al modello
      * fallisce (rete/provider giù, non una risposta non valida: quel caso ricade già da solo
@@ -1009,8 +1009,8 @@ export function useAgent<TParams, TContext, TResult>(
         }
     };
 
-    const resume = async (params: TParams, seed: { history: AIConversationTurn[]; activity: AgentActivityEntry[] }): Promise<void> => {
-        if (runningRef.current) { setError(labelsRef.current.requestInProgress); return; }
+    const resume = async (params: TParams, seed: { history: AIConversationTurn[]; activity: AgentActivityEntry[] }): Promise<TResult | null> => {
+        if (runningRef.current) { setError(labelsRef.current.requestInProgress); return null; }
         runningRef.current = true;
         setError(null);
         // A chat saved while a turn ran (and left: the page reloaded, the server went away) shows that turn as
@@ -1031,8 +1031,21 @@ export function useAgent<TParams, TContext, TResult>(
             // A chat reopened: the executor of an alongside agent starts again at its next turn.
             remoteStartedRef.current = false;
             setCanContinue(remote || alongside || (enabled && Boolean(provider)));
+            // The result of the chat, read again from its last reply that holds one (a conversational agent keeps none).
+            if (definition.conversational) return null;
+            for (const turn of [...seed.history].reverse()) {
+                if (turn.role !== 'assistant' || typeof turn.content !== 'string') continue;
+                try {
+                    const parsed = definition.parseResponse(turn.content, params, context);
+                    if (parsed) return parsed;
+                } catch {
+                    // A reply this agent cannot read: an older one may hold the result.
+                }
+            }
+            return null;
         } catch (err) {
             setError(extractErrorMessage(err));
+            return null;
         } finally {
             runningRef.current = false;
             setRunning(false);

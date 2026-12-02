@@ -310,7 +310,7 @@ interface AgenticoContextValue {
      * intatta) o se il task `taskId` non è più quello corrente (l'utente ha aperto un'altra
      * conversazione nel frattempo — niente si salva, per non attaccare a un'entità la chat
      * sbagliata). */
-    commitEntityChat: (subagentId: string, entityId: string, taskId: string | null | undefined, scopeId: string | undefined, params: Record<string, unknown>, title: string) => void;
+    commitEntityChat: (subagentId: string, entityId: string, taskId: string | null | undefined, scopeId: string | undefined, params: Record<string, unknown>, title: string, destinationId?: string) => void;
     /** Riprende una chat salvata (vedi entityChatStore) — apre il pannello e monta un
      * SubagentRunner con `resumeSeed` valorizzato invece di un run/handoff dall'orchestratore
      * (vedi Agentico.tsx). Sostituisce (mai affianca) qualunque task corrente, stesso principio
@@ -593,7 +593,7 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
         setOrchestratorRunId(crypto.randomUUID());
     }, [openPanel, scopedSubagentId]);
 
-    const commitEntityChat = useCallback((subagentId: string, entityId: string, taskId: string | null | undefined, scopeId: string | undefined, params: Record<string, unknown>, title: string) => {
+    const commitEntityChat = useCallback((subagentId: string, entityId: string, taskId: string | null | undefined, scopeId: string | undefined, params: Record<string, unknown>, title: string, destinationId?: string) => {
         if (!taskId || !scopeId) return; // nessuna estrazione coinvolta in questo salvataggio
         const current = taskRef.current;
         if (!current || current.id !== taskId) return; // il task che ha popolato il draft non è più quello vivo
@@ -607,6 +607,8 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
             scopeId, subagentId, entityId, params, title,
             history: snap.history,
             activity: [...(current.precedingActivity ?? []), ...snap.activity],
+            // The destination that wrote the entity: done when the chat is reopened.
+            ...(destinationId ? { applied: [destinationId] } : {}),
         });
         setTaskState((prev) => (prev && prev.id === taskId ? { ...prev, savedToDisk: true } : prev));
     }, []);

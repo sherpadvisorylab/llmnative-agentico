@@ -72,6 +72,9 @@ export interface EntityChatSnapshot {
     namedBy?: 'model' | 'person';
     /** CR-013: when it last changed (a save, a rename): of two copies, the later one wins. */
     changedAt?: number;
+    /** The destinations its result was already applied to (e.g. saved to the library): reopened, they show as done,
+     * and a second click does not write the entity again. Kept by every later save. */
+    applied?: string[];
     /** CR-013: the backend of the host has had it (kept in this browser only, never sent). */
     synced?: boolean;
     /** Etichetta human-friendly dell'entità (es. il nome del tema) — usata dallo storico chat
@@ -206,6 +209,8 @@ export function saveEntityChat(snapshot: Omit<EntityChatSnapshot, 'savedAt' | 's
         // CR-013: on the backend once it was.
         ...(previous?.synced ? { synced: true } : {}),
     };
+    const applied = [...new Set([...(previous?.applied ?? []), ...(snapshot.applied ?? [])])];
+    if (applied.length) saved.applied = applied;
     next.push(saved);
     writeAll(next);
     push(saved);

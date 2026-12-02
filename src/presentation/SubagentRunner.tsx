@@ -50,7 +50,7 @@ export function SubagentRunner({
     /** Presente = riprendi una chat già salvata invece di avviarne una nuova (vedi
      * AgenticoContext.resumeEntityChat) — `params` deve comunque essere la stessa forma raccolta
      * originariamente (manifest.toParams(params) viene chiamato in entrambi i casi). */
-    resumeSeed?: { history: AIConversationTurn[]; activity: AgentActivityEntry[] };
+    resumeSeed?: { history: AIConversationTurn[]; activity: AgentActivityEntry[]; applied?: string[] };
     /** Modello scelto nel composer "starter" a monte (OrchestratorRunner.tsx's modelRef) — questo
      * componente monta la sua PROPRIA istanza di useAgent/useAIModelCatalog, indipendente da
      * quella dell'orchestratore che ha appena fatto l'handoff, quindi senza propagarlo qui
@@ -75,7 +75,8 @@ export function SubagentRunner({
     // A conversational subagent (CR-007) keeps no result: its replies are messages of the chat,
     // with no preview and no destinations under them.
     const setResult = (next: unknown) => { if (!manifest.definition.conversational) setKeptResult(next); };
-    const [appliedIds, setAppliedIds] = useState<string[]>([]);
+    // A chat reopened: the destinations its result was already applied to stay done.
+    const [appliedIds, setAppliedIds] = useState<string[]>(resumeSeed?.applied ?? []);
     const [autoApplyError, setAutoApplyError] = useState<string | null>(null);
     const reportModule = getSubagentReport(manifest.id);
     const selectionModule = reportModule?.kind === 'selection' ? reportModule : null;
@@ -112,7 +113,8 @@ export function SubagentRunner({
         if (resumeSeed) {
             // Reopened, not written to: the end of the resume is no turn, the chat is not saved again.
             resumingRef.current = true;
-            void agent.resume(manifest.toParams(params), resumeSeed);
+            // Its result comes back from its last reply: the report and the destinations under it, as when it ended.
+            void agent.resume(manifest.toParams(params), resumeSeed).then((r) => { if (r) setResult(r); });
         } else {
             // Same reasoning as OrchestratorRunner.tsx: `model` overrides `selectedModel` for
             // this run() call only, so setSelectedModel() also needs calling here for every
@@ -161,7 +163,7 @@ export function SubagentRunner({
                 // chat gratis, senza scriverne una riga in più.
                 .then((outcome) => {
                     if (outcome?.id) {
-                        sidebar.commitEntityChat(manifest.id, outcome.id, taskId, scope.id, params, deriveHistoryTitle(manifest, params));
+                        sidebar.commitEntityChat(manifest.id, outcome.id, taskId, scope.id, params, deriveHistoryTitle(manifest, params), id);
                     }
                 })
                 // Un auto-apply fallito (es. hostname non risolvibile) non deve restare

@@ -635,7 +635,7 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
             manifest={resumeManifest}
             params={pendingResume.snapshot.params}
             taskId={entityChatTaskId(pendingResume.subagentId, pendingResume.entityId)}
-            resumeSeed={{ history: pendingResume.snapshot.history, activity: pendingResume.snapshot.activity }}
+            resumeSeed={{ history: pendingResume.snapshot.history, activity: pendingResume.snapshot.activity, ...(pendingResume.snapshot.applied ? { applied: pendingResume.snapshot.applied } : {}) }}
         />
     ) : null;
 
