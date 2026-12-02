@@ -179,7 +179,7 @@ runner: stesso schema). Le fasi 1 e 2 sono la base; dalla 3 alcune possono proce
   Chiavi di piattaforma (decisione del 2 dicembre 2026): una chiave vede le organizzazioni che crea; un'organizzazione che sul runner esiste già (creata da un'altra app) la vede solo se l'admin del runner gliela concede dalla console, come approva un abbinamento.
 - Memoria: namespace per progetto, memorie in sola lettura, accesso dichiarato per agente, namespace passato al lancio.
 - **Uscita**: le tre app girano come prima su un solo progetto ciascuna, con i dati migrati.
-- **Stato (2 dicembre 2026)**: fatti in locale runner 2.0.0 (issue #1) e Agentico 0.31.0 (CR-031). Il nome concreto della
+- **Stato (2 dicembre 2026)**: pubblicati runner 2.0.0 (issue #1, commit 0d96e81) e Agentico 0.31.0 (CR-031, commit 779c9c3). Il nome concreto della
   memoria è `organizzazione:progetto` (supermemory non tiene `/`). Agentico ha il modo dei nomi `legacy` (predefinito,
   le app restano come sono) e `organization`; ogni app passa al secondo con la sua migrazione (§6), che usa
   `migrateAgenticoNamespaces` (record, segreti, copia della memoria; prova a secco) e `migrate-tenants` del runner. Le
@@ -341,7 +341,7 @@ Valgono i vincoli di `AGENTS.md`: segreti solo in `server/.data`, company isolat
 | Fase | Stato | CR | Note |
 |---|---|---|---|
 | 0 Preparazione | in corso | Agentico CR-031 (#31) e runner #1 aperte per la fase 1 | D1–D7 decise il 2 dicembre 2026. Registri di parità in `docs/parita/`: CRM 36/36 verdi, misure prese; CMS: test di caratterizzazione scritti (22, commit e93757e), restano le prove manuali, nessuna base di produzione; Playbook 33/34 verdi, misure prese, `npm test` sistemato (commit 9270e2c). Modulo di Playbook su runner 1.5.0 (commit 3d33129). Componenti del framework verificati (§5, fase 0): i due che mancavano sono fatti con CR-158 (`TabGroup`) e CR-159 (`DropdownSection`, header e footer fissi), framework 3.24.0 (commit 6f32e55, tag v3.24.0, pubblicata su npm). Da fare: prove manuali (CMS P1–P5, turno vero di Playbook), rotazione della chiave della memoria del CMS |
-| 1 Tre livelli e namespace | — | — | |
+| 1 Tre livelli e namespace | in corso | Agentico CR-031 (#31) ✅ 0.31.0, runner #1 ✅ 2.0.0 | Pacchetti pubblicati; le tre app passano con i pacchetti nuovi senza modifiche. Restano le migrazioni delle app (identità nuova, dati migrati a secco poi davvero, `naming: 'organization'`), nell'ordine CRM, CMS, Playbook, e l'hook `renameTenant` del modulo di Playbook |
 | 2 Runner agnostico e gestione | — | — | |
 | 3 Scheda, registro, contratto | — | — | |
 | 3b Workflow e orchestrator di progetto | — | — | |
