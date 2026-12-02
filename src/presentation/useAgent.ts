@@ -29,6 +29,7 @@ import { extractErrorMessage } from '../domain/extractErrorMessage';
 import { applyMicroPrompts } from '../domain/microPrompts';
 import { toJsonSchema } from '../domain/mcpTool';
 import { useAIModelCatalog } from './useAIModelCatalog';
+import { readStoredModel as rememberedModel, writeStoredModel as rememberModel } from './modelMemory';
 import { APPROVAL_PART_ID, approvalOf, needsApproval, type ApprovalDecision } from '../domain/approval';
 import { getAgenticoPrompts } from '../domain/prompts';
 import { useAgenticoI18n } from '../i18n';
@@ -397,7 +398,8 @@ export function useAgent<TParams, TContext, TResult>(
         // A model of the catalog the chat does not allow is not the one it starts with: the executor's first.
         const fallback = alongside && !allowedIn(allowed, selectedModel) ? offered[0]?.value : undefined;
         // The model the person picked stays, while it is still offered: a new chat does not take it back to the default.
-        const kept = [chosen, remoteModelRef.current].find((model) => !!model && offered.some((item) => item.value === model));
+        const kept = [chosen, remoteModelRef.current, rememberedModel()].find((model) => !!model && offered.some((item) => item.value === model));
+        if (kept && kept === chosen) rememberModel(kept);
         setRemoteModel(kept ?? executor?.defaultModel?.(params) ?? fallback ?? '');
     };
 
@@ -1165,7 +1167,10 @@ export function useAgent<TParams, TContext, TResult>(
         selectedModel: remote ? remoteModel : alongside && remoteModel ? remoteModel : catalogModel,
         setSelectedModel: remote ? setRemoteModel : alongside
             ? (id: string) => {
-                if (isRemoteModel(id)) setRemoteModel(id);
+                if (isRemoteModel(id)) {
+                    setRemoteModel(id);
+                    rememberModel(id);
+                }
                 else {
                     setRemoteModel('');
                     setSelectedModel(id);

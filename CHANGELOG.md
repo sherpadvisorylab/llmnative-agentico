@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.1] - 2026-12-02
+
+### Fixed
+- The model picked last is remembered for the next chat and after a reload, a model of the runner too: the catalog
+  threw away a model it did not know (one of the harness) and cleared what was remembered, and a model of the runner
+  picked in a chat was never remembered. A new chat starts on it while it is offered; else on the default of the
+  settings. Tests clear the storage of the browser after each one.
+
 ## [0.32.0] - 2026-12-02
 
 ### Added

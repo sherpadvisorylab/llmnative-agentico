@@ -180,5 +180,11 @@ describe('an agent on the harness', () => {
         expect(turns[0].prompt).toBe('Brief for acme.com: a landing page');
         // The model picked stays picked once the chat has started (not taken back to the first of the catalog).
         expect(result.current.selectedModel).toBe('runner:claude-code/sonnet');
+        // A new chat (another page, a reload) starts on the model picked last.
+        const next = renderHook(() => useAgent(definition()), { wrapper });
+        act(() => { void next.result.current.run({ goal: 'another page' }); });
+        await waitFor(() => expect(turns).toHaveLength(2));
+        expect(next.result.current.selectedModel).toBe('runner:claude-code/sonnet');
+        expect(turns[1].model).toBe('runner:claude-code/sonnet');
     });
 });

@@ -3,6 +3,8 @@
 // AgenticoStarterComposer (Agentico.tsx): l'utente deve poter scegliere il modello ANCHE
 // prima che l'orchestratore parta, non solo nei turni di follow-up.
 import { useEffect, useState } from 'react';
+import { readStoredModel, writeStoredModel } from './modelMemory';
+import { useAgenticoHarness } from './harnessContext';
 import { getAIModelCatalog, useAIProviderRegistry } from '@llmnative/react';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import type { AIModelDescriptor, AIProviderAdapter } from '@llmnative/react';
@@ -18,25 +20,6 @@ export interface UseAIModelCatalogResult {
 // Un solo modello selezionato per l'intera app (non per subagent/tab) — tutti gli usi
 // dell'hook (starter composer, sessione useAgent attiva, ...) devono vedere la stessa scelta,
 // quindi una chiave globale condivisa, non una per istanza.
-const SELECTED_MODEL_STORAGE_KEY = 'llmnative-cms.selectedAIModel';
-
-function readStoredModel(): string {
-    try {
-        return localStorage.getItem(SELECTED_MODEL_STORAGE_KEY) ?? '';
-    } catch {
-        return ''; // storage non disponibile (privacy mode, ecc.) — nessuna persistenza, non un errore fatale
-    }
-}
-
-function writeStoredModel(id: string): void {
-    try {
-        if (id) localStorage.setItem(SELECTED_MODEL_STORAGE_KEY, id);
-        else localStorage.removeItem(SELECTED_MODEL_STORAGE_KEY);
-    } catch {
-        // idem — persistenza best-effort
-    }
-}
-
 /**
  * The AI catalog of the chats: the providers the settings allow (CR-022), and the model picked — else the one
  * the settings start with. `unfiltered`: every connected provider (the settings modal).
@@ -52,6 +35,10 @@ export function useAIModelCatalog({ unfiltered = false }: { unfiltered?: boolean
     const [modelsByProvider, setModelsByProvider] = useState<Record<string, AIModelDescriptor[]>>({});
     const [modelsLoading, setModelsLoading] = useState(false);
     const [selectedModel, setSelectedModelState] = useState(readStoredModel);
+    // CR-024: the models of the harness (a runner) are not in the catalog: one picked last is kept, never thrown away.
+    const harness = useAgenticoHarness();
+    const harnessModels = harness?.models() ?? [];
+    const harnessOffers = (id: string) => !!id && harnessModels.some((model) => model.value === id);
 
     const setSelectedModel = (id: string) => {
         writeStoredModel(id);
@@ -81,6 +68,9 @@ export function useAIModelCatalog({ unfiltered = false }: { unfiltered?: boolean
             // in silenzio finché l'utente non lo cambia a mano.
             setSelectedModelState((prev) => {
                 if (flat.some((m) => m.id === prev)) return prev;
+                // A model of the harness: kept; while the harness has not answered yet, remembered for when it does.
+                if (harnessOffers(prev)) return prev;
+                if (prev && !harness) return settings.defaultModel && flat.some((m) => m.id === settings.defaultModel) ? settings.defaultModel : '';
                 if (prev) writeStoredModel('');
                 // CR-022: the model the settings start with, when it is in the catalog.
                 return settings.defaultModel && flat.some((m) => m.id === settings.defaultModel) ? settings.defaultModel : '';
@@ -99,6 +89,14 @@ export function useAIModelCatalog({ unfiltered = false }: { unfiltered?: boolean
         return () => { cancelled = true; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [hasProviders, JSON.stringify(Object.keys(registry).sort()), settings.defaultModel]);
+
+    // The harness answered: the model picked last comes back if it offers it and nothing else was picked meanwhile.
+    const harnessKey = harnessModels.map((model) => model.value).join('|');
+    useEffect(() => {
+        const remembered = readStoredModel();
+        if (harnessOffers(remembered)) setSelectedModelState((prev) => (prev === remembered || !prev || prev === settings.defaultModel ? remembered : prev));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [harnessKey]);
 
     return { hasProviders, modelsByProvider, modelsLoading, selectedModel, setSelectedModel };
 }
