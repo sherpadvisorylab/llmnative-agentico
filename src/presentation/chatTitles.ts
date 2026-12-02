@@ -7,7 +7,7 @@ import { parseAIModelRef, useAIProviderRegistry } from '@llmnative/react';
 import type { AIModelDescriptor, AIProviderAdapter } from '@llmnative/react';
 import type { SubagentManifest } from '../domain/subagentManifest';
 import { findSubagentManifest } from '../domain/subagentRegistry';
-import { chatHasPersonMessage, isRetryMessage, getEntityChat, listEntityChats, removeEntityChat, renameEntityChat, type EntityChatSnapshot } from '../domain/entityChatStore';
+import { ORCHESTRATOR_CHAT_ID, chatHasPersonMessage, isRetryMessage, getEntityChat, listEntityChats, removeEntityChat, renameEntityChat, type EntityChatSnapshot } from '../domain/entityChatStore';
 import { getAgenticoPrompts } from '../domain/prompts';
 import { useAIModelCatalog } from './useAIModelCatalog';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
@@ -28,7 +28,8 @@ export function cleanTitle(raw: string): string {
 }
 
 /** The providers of the AI catalog a chat of `manifest` may run on (CR-010); none: all. */
-function allowedProviders(manifest: SubagentManifest, params: Record<string, unknown>): readonly string[] | undefined {
+function allowedProviders(manifest: SubagentManifest | undefined, params: Record<string, unknown>): readonly string[] | undefined {
+    if (!manifest) return undefined;
     try {
         return manifest.definition.executor?.catalogProviders?.(manifest.toParams(params));
     } catch {
@@ -38,7 +39,7 @@ function allowedProviders(manifest: SubagentManifest, params: Record<string, unk
 
 /** The model a chat is titled with: `preferred` when the chat may use it, else its first allowed one. */
 export function titleModel(
-    manifest: SubagentManifest, params: Record<string, unknown>, preferred: string | undefined,
+    manifest: SubagentManifest | undefined, params: Record<string, unknown>, preferred: string | undefined,
     modelsByProvider: Record<string, AIModelDescriptor[]>, registry: Record<string, AIProviderAdapter>,
 ): string | undefined {
     const allowed = allowedProviders(manifest, params);
@@ -68,7 +69,9 @@ export function useChatTitles(scopeId: string | undefined) {
         const chat = getEntityChat(scopeId, subagentId, entityId);
         const manifest = findSubagentManifest(subagentId);
         const key = `${scopeId}:${subagentId}:${entityId}`;
-        if (!chat || !manifest?.autoTitle || chat.name || !chatHasPersonMessage(chat) || busy.current.has(key)) return false;
+        // CR-033: a session with the orchestrator is titled as the chats of the subagents that ask for it.
+        const session = subagentId === ORCHESTRATOR_CHAT_ID;
+        if (!chat || (!session && !manifest?.autoTitle) || chat.name || !chatHasPersonMessage(chat) || busy.current.has(key)) return false;
         const { registry: providers, modelsByProvider: models, selectedModel: picked } = latest.current;
         const model = titleModel(manifest, chat.params, preferred ?? picked, models, providers);
         const ref = model ? parseAIModelRef(model) : null;

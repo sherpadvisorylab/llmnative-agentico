@@ -6,6 +6,7 @@
 // Agentico knows no concrete subagent or tool: the handoff tools are generated from the registry
 // (registerSubagents) and the data-collection tools come from the host (registerCrossAgentTools).
 import { interpolate, proxyFetch } from '@llmnative/react';
+import { z } from 'zod';
 import type { AgentDefinition, AgentTool } from '../agentDefinition';
 import { getSubagentRegistry, findSubagentManifest } from '../subagentRegistry';
 import { renderRegistryCli } from '../cli/renderManifestCli';
@@ -43,6 +44,44 @@ export interface OrchestratorAgentContext {
     collected: Record<string, unknown>;
 }
 
+/**
+ * CR-033: what the person had loaded with `load_tools` in this session (subagents and tools not offered on the page),
+ * kept by the host of the session (OrchestratorRunner) across messages and pages. `version` changes with each change.
+ */
+export interface LoadedToolsStore {
+    get(): { subagentIds: string[]; toolNames: string[] };
+    add(loaded: { subagentIds: string[]; toolNames: string[] }): void;
+    version(): number;
+}
+
+/** A store of loaded tools kept in memory (the session's), with a callback for who shows them. */
+export function createLoadedToolsStore(onChange?: (loaded: { subagentIds: string[]; toolNames: string[] }) => void) {
+    let loaded = { subagentIds: [] as string[], toolNames: [] as string[] };
+    let version = 0;
+    const set = (next: typeof loaded) => {
+        loaded = next;
+        version++;
+        onChange?.(loaded);
+    };
+    return {
+        get: () => loaded,
+        version: () => version,
+        add(more: { subagentIds: string[]; toolNames: string[] }) {
+            const subagentIds = [...new Set([...loaded.subagentIds, ...more.subagentIds])];
+            const toolNames = [...new Set([...loaded.toolNames, ...more.toolNames])];
+            if (subagentIds.length !== loaded.subagentIds.length || toolNames.length !== loaded.toolNames.length) set({ subagentIds, toolNames });
+        },
+        /** Taken away by the person (its chip). */
+        remove(name: string) {
+            if (!loaded.subagentIds.includes(name) && !loaded.toolNames.includes(name)) return;
+            set({ subagentIds: loaded.subagentIds.filter((id) => id !== name), toolNames: loaded.toolNames.filter((tool) => tool !== name) });
+        },
+        clear() {
+            if (loaded.subagentIds.length || loaded.toolNames.length) set({ subagentIds: [], toolNames: [] });
+        },
+    };
+}
+
 /** User-facing labels of the orchestrator (from the `agentico` i18n namespace). */
 export interface OrchestratorLabels {
     /** Chat message used when the AI is not available. */
@@ -53,24 +92,44 @@ export interface OrchestratorLabels {
     preparing: string;
     /** "Thinking" label of the turn that requested the handoff — `{label}` = subagent label. */
     collecting: string;
+    /** CR-033: tool call label of `load_tools` — `{names}` = what it loads. */
+    loading?: string;
 }
 
 /** The subagents the orchestrator offers — in its catalog and in its tools alike: the ones the routing
  * offers on the current path (CR-023, all without routing), but one for a page only (onlyWhenAnchored,
  * CR-003) only when the conversation is scoped to it. The scoped subagent is always offered. */
-function offeredSubagents(params: Pick<OrchestratorAgentParams, 'scopedSubagentId' | 'route'>) {
+function offeredSubagents(params: Pick<OrchestratorAgentParams, 'scopedSubagentId' | 'route'>, loaded: readonly string[] = []) {
     const allowed = params.route?.subagentIds ?? null;
     return getSubagentRegistry().filter((manifest) => {
         if (params.scopedSubagentId === manifest.id) return true;
         if (manifest.onlyWhenAnchored) return false;
-        return allowed === null || allowed.includes(manifest.id);
+        return allowed === null || allowed.includes(manifest.id) || loaded.includes(manifest.id);
     });
+}
+
+/** CR-033: the subagents `load_tools` can load: registered, not offered on the page, not only for an anchored page. */
+function loadableSubagents(params: Pick<OrchestratorAgentParams, 'scopedSubagentId' | 'route'>, loaded: readonly string[]) {
+    const offered = offeredSubagents(params, loaded);
+    return getSubagentRegistry().filter((manifest) => !manifest.onlyWhenAnchored && !offered.includes(manifest));
+}
+
+/** CR-033: the section of the prompt with what `load_tools` can load; empty when there is nothing. */
+function loadableSection(params: Pick<OrchestratorAgentParams, 'scopedSubagentId' | 'route'>, loaded: readonly string[]): string {
+    const loadable = loadableSubagents(params, loaded);
+    if (!loadable.length) return '';
+    const prompts = getAgenticoPrompts();
+    return `\n\n${prompts.loadableHeading ?? '## Tools you can load with load_tools'}\n${loadable.map((manifest) => `- ${manifest.id}: ${manifest.label} — ${manifest.description}`).join('\n')}`;
 }
 
 export function createOrchestratorAgentDefinition(
     labels: OrchestratorLabels,
+    // CR-033: with a store, the tools not offered on the page can be loaded on request (`load_tools`).
+    options: { loaded?: LoadedToolsStore } = {},
 ): AgentDefinition<OrchestratorAgentParams, OrchestratorAgentContext, OrchestratorResult> {
+    const loadedNow = () => options.loaded?.get() ?? { subagentIds: [], toolNames: [] };
     return {
+        ...(options.loaded ? { reloadTools: { version: () => options.loaded!.version(), get continuePrompt() { return getAgenticoPrompts().loadToolsContinue ?? 'Go on.'; } } } : {}),
         buildContext(params) {
             return {
                 cliCatalog: renderRegistryCli(offeredSubagents(params)),
@@ -79,12 +138,19 @@ export function createOrchestratorAgentDefinition(
             };
         },
 
-        buildPrompt({ userGoal, pageContext }, { cliCatalog }) {
-            return buildOrchestratorPrompt(userGoal, cliCatalog, pageContext);
+        buildPrompt(params, { cliCatalog }) {
+            const catalog = options.loaded ? cliCatalog + loadableSection(params, loadedNow().subagentIds) : cliCatalog;
+            return buildOrchestratorPrompt(params.userGoal, catalog, params.pageContext);
         },
 
-        buildFollowUpPrompt(userText, _params, { cliCatalog }) {
-            return `${userText}\n\n${describeOrchestratorResponseContract()}\n\n${getAgenticoPrompts().toolsHeading}\n${cliCatalog}`;
+        // CR-033: each message carries where the person is now and what is offered there (D1: a block at the head of
+        // the message, never a system message that changes), read from the parameters of this turn.
+        buildFollowUpPrompt(userText, params) {
+            const prompts = getAgenticoPrompts();
+            const where = params.pageContext ? `${prompts.currentPageHeading ?? prompts.pageContextHeading}\n${params.pageContext}\n\n---\n\n` : '';
+            const loaded = loadedNow().subagentIds;
+            const more = options.loaded ? loadableSection(params, loaded) : '';
+            return `${where}${userText}\n\n${describeOrchestratorResponseContract()}\n\n${prompts.toolsHeading}\n${renderRegistryCli(offeredSubagents(params, loaded))}${more}`;
         },
 
         parseResponse(raw, _params, context) {
@@ -115,11 +181,36 @@ export function createOrchestratorAgentDefinition(
             const scopedManifest = params.scopedSubagentId ? findSubagentManifest(params.scopedSubagentId) : null;
             const allowedTools = params.route?.toolNames ?? null;
             const scopedTools = scopedManifest ? (params.route?.toolsOf?.[scopedManifest.id] ?? scopedManifest.crossAgentToolIds ?? []) : [];
+            const loaded = loadedNow();
             const crossAgentTools = scopedManifest
-                ? allCrossAgentTools.filter((tool) => scopedTools.includes(tool.name))
-                : allowedTools === null ? allCrossAgentTools : allCrossAgentTools.filter((tool) => allowedTools.includes(tool.name));
+                ? allCrossAgentTools.filter((tool) => scopedTools.includes(tool.name) || loaded.toolNames.includes(tool.name))
+                : allowedTools === null ? allCrossAgentTools : allCrossAgentTools.filter((tool) => allowedTools.includes(tool.name) || loaded.toolNames.includes(tool.name));
 
-            const handoffTools: AgentTool[] = offeredSubagents(params).flatMap((manifest) =>
+            const offered = offeredSubagents(params, loaded.subagentIds);
+            // CR-033: what is not offered here, loadable on an explicit request (D2: for the rest of the session).
+            const loadable = options.loaded ? loadableSubagents(params, loaded.subagentIds) : [];
+            const loadableTools = options.loaded ? allCrossAgentTools.filter((tool) => !crossAgentTools.includes(tool)) : [];
+            const loadTools: AgentTool[] = loadable.length || loadableTools.length ? [{
+                name: 'load_tools',
+                description: [
+                    getAgenticoPrompts().loadToolsDescription ?? 'Loads tools not offered on this page, only on an explicit request of the person. Can load:',
+                    ...loadable.map((manifest) => `- ${manifest.id}: ${manifest.label} — ${manifest.description}`),
+                    ...loadableTools.map((tool) => `- ${tool.name}: ${tool.description}`),
+                ].join('\n'),
+                inputSchema: z.object({ names: z.array(z.string()).describe('The names to load, from the list above.') }),
+                describeInvocation: (input) => interpolate(labels.loading ?? 'Loading {names}', { names: ((input as { names?: string[] }).names ?? []).join(', ') }),
+                async execute(input) {
+                    const names = (input as { names?: unknown }).names;
+                    const asked = Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : [];
+                    const subagentIds = loadable.filter((manifest) => asked.includes(manifest.id)).map((manifest) => manifest.id);
+                    const toolNames = loadableTools.filter((tool) => asked.includes(tool.name)).map((tool) => tool.name);
+                    options.loaded!.add({ subagentIds, toolNames });
+                    const unknown = asked.filter((name) => !subagentIds.includes(name) && !toolNames.includes(name));
+                    return { loaded: [...subagentIds, ...toolNames], ...(unknown.length ? { unknown } : {}) };
+                },
+            }] : [];
+
+            const handoffTools: AgentTool[] = offered.flatMap((manifest) =>
                 manifest.commands.map((command) => ({
                     name: `${manifest.id}_${command.name}`,
                     description: `${manifest.label}: ${command.summary}`,
@@ -138,7 +229,7 @@ export function createOrchestratorAgentDefinition(
                 })),
             );
 
-            return [...crossAgentTools, ...handoffTools];
+            return [...crossAgentTools, ...handoffTools, ...loadTools];
         },
     };
 }

@@ -15,6 +15,20 @@ export interface AgenticoPrompts {
     toolsHeading: string;
     pageContextHeading: string;
     pageContextIntro: string;
+    /** CR-033: heading of where the person is when they send a message (it may differ from earlier ones). */
+    currentPageHeading?: string;
+    /** CR-033: description of `load_tools`, followed by the list of what it can load. */
+    loadToolsDescription?: string;
+    /** CR-033: heading of what `load_tools` can load, in the prompt of each message (followed by the list). */
+    loadableHeading?: string;
+    /** CR-033: sent to the model when the tools it loaded are there (a harness goes on with it). */
+    loadToolsContinue?: string;
+    /** CR-033: told to the model when a step ended; `{label}` = the subagent, `{outcome}` = what came of it. */
+    stepEnded?: string;
+    /** CR-033: `{outcome}` of a step that wrote an entity; `{id}` = its id. */
+    stepSaved?: string;
+    /** CR-033: `{outcome}` of a step the person closed without saving anything. */
+    stepClosed?: string;
     userRequestHeading: string;
     /** CLI catalog shown when no subagent is registered. */
     noToolsAvailable: string;
@@ -43,11 +57,18 @@ export const agenticoPromptsEn: AgenticoPrompts = {
         'Invoke at most one command per turn.',
         'If the user\'s request is not covered by any of the listed tools, say so clearly instead of inventing one.',
         'IMPORTANT: when you invoke a "<subagent>_<command>" command, your comment in THIS turn must only announce the START of the work — NEVER describe its outcome as already obtained, and NEVER say that something "opened" or "is ready to review". The real work starts AFTER this turn, in a session you will never see: any description of the outcome at this point would be invented, even if the tool answered without errors.',
-        'After invoking a command, do not spontaneously suggest other subagents unrelated to the current request — the user will open a new conversation if they need something else.',
+        'After invoking a command, do not spontaneously suggest other subagents unrelated to the current request.',
     ],
     responseRulesHeading: '## How to answer',
     toolsHeading: '## Available tools',
     pageContextHeading: '## Page context',
+    currentPageHeading: '## Where the person is now (it may differ from earlier messages: this is what counts)',
+    loadToolsDescription: 'Loads tools that are not offered on this page. Use it when the person asks for something one of them does — by its name or by describing the task (e.g. "make a component from this HTML", "use the redirects manager") — then use the tool you loaded in the same turn. Never load one for something the person did not ask. Once loaded they stay available for the rest of the chat. Can load:',
+    loadableHeading: '## Tools you can load with load_tools (not offered on this page: load one when the person asks for what it does, do not say it is unavailable)',
+    loadToolsContinue: 'The tools you loaded are now available: go on with the request of the person.',
+    stepEnded: '[The step "{label}" you started has ended: {outcome}. The conversation goes on with you.]',
+    stepSaved: 'its result was saved as "{id}"',
+    stepClosed: 'the person closed it without saving its result',
     pageContextIntro: 'The user is interacting from this point of the app — use it to understand what they refer to when the request is not explicit:',
     userRequestHeading: '## User request',
     noToolsAvailable: 'No tools available.',
@@ -76,11 +97,18 @@ export const agenticoPromptsIt: AgenticoPrompts = {
         'Invoca al massimo un comando per turno.',
         'Se la richiesta dell\'utente non è coperta da nessuno dei tool elencati, dillo chiaramente invece di inventarne uno.',
         'IMPORTANTE: quando invochi un comando "<subagent>_<comando>", il tuo commento in QUESTO turno deve annunciare solo l\'AVVIO del lavoro (es. "Avvio l\'estrazione…", "Sto preparando il mapping…") — MAI descriverne l\'esito come già ottenuto (colori, font, loghi, mapping, o qualunque altro dato del risultato) e MAI dire che qualcosa "si è aperto" o "è pronto da rivedere". Il vero lavoro parte DOPO questo turno, in una sessione che tu non vedrai mai: qualunque tua descrizione dell\'esito a questo punto sarebbe un\'invenzione, anche se il tool ha risposto senza errori.',
-        'Dopo aver invocato un comando, non proporre spontaneamente altri subagent scollegati dalla richiesta corrente — l\'utente aprirà lui una nuova conversazione se gli servirà altro.',
+        'Dopo aver invocato un comando, non proporre spontaneamente altri subagent scollegati dalla richiesta corrente.',
     ],
     responseRulesHeading: '## Come rispondere',
     toolsHeading: '## Tool disponibili',
     pageContextHeading: '## Contesto pagina',
+    currentPageHeading: '## Dove si trova la persona ora (può essere diverso dai messaggi precedenti: conta questo)',
+    loadToolsDescription: 'Carica strumenti che non sono offerti in questa pagina. Usalo quando la persona chiede qualcosa che uno di questi fa — per nome o descrivendo il compito (es. "creami un componente da questo HTML", "usa il redirects manager") — poi usa lo strumento caricato nello stesso turno. Non caricarne mai uno per qualcosa che la persona non ha chiesto. Una volta caricati restano disponibili per il resto della chat. Può caricare:',
+    loadableHeading: '## Strumenti che puoi caricare con load_tools (non offerti in questa pagina: caricane uno quando la persona chiede quello che fa, non dire che non è disponibile)',
+    loadToolsContinue: 'Gli strumenti che hai caricato ora sono disponibili: prosegui con la richiesta della persona.',
+    stepEnded: '[Il passo "{label}" che hai avviato è finito: {outcome}. La conversazione prosegue con te.]',
+    stepSaved: 'il suo risultato è stato salvato come "{id}"',
+    stepClosed: 'la persona l\'ha chiuso senza salvarne il risultato',
     pageContextIntro: 'L\'utente sta interagendo da questo punto dell\'app — usalo per capire a cosa si riferisce se non è esplicito nella richiesta:',
     userRequestHeading: '## Richiesta dell\'utente',
     noToolsAvailable: 'Nessun tool disponibile.',

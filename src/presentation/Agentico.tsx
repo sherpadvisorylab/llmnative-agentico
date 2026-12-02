@@ -20,7 +20,7 @@ import { useAgenticoI18n } from '../i18n';
 import { useAIModelCatalog } from './useAIModelCatalog';
 import type { SubagentUsageCard } from '../domain/subagentUsageCard';
 import { findSubagentManifest } from '../domain/subagentRegistry';
-import { chatStartedAt, chatTitle, entityChatTaskId, listEntityChats, onEntityChatsChange, removeEntityChat, renameEntityChat } from '../domain/entityChatStore';
+import { ORCHESTRATOR_CHAT_ID, chatStartedAt, chatTitle, entityChatTaskId, listEntityChats, onEntityChatsChange, removeEntityChat, renameEntityChat } from '../domain/entityChatStore';
 import { useChatTitles } from './chatTitles';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import { useAgenticoHarness } from './harnessContext';
@@ -98,7 +98,9 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
         // auto-apply, log). Allegati/modello ignorati in questo ramo — non c'è alcuna chiamata
         // AI a cui passarli.
         if (manualEntry) { manualEntry.onSubmit(payload.text); return; }
-        void agent.sendMessage(payload.text, { attachments: payload.files, model: payload.model }).then((result) => {
+        // CR-033: the session follows the page: the message goes with where the person is now.
+        const params = task.turnParams?.();
+        void agent.sendMessage(payload.text, { attachments: payload.files, model: payload.model, ...(params ? { params: params as never } : {}) }).then((result) => {
             if (result) onApplied(result);
         });
     };
@@ -128,6 +130,19 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
                 <Icon name="pencil" size={12} className="shrink-0" />
                 <span className="flex-1">{t.editingMessage}</span>
                 <ActionButton label={t.cancelEdit} variant="link" className="p-0 text-xs" onClick={() => { setText(''); onCancelEdit?.(); }} />
+            </div>
+        )}
+        {task.loadedTools && task.loadedTools.length > 0 && (
+            // CR-033: the tools loaded on request, for the rest of the session (D2), each one can be taken away.
+            <div className="mb-2 flex flex-wrap items-center gap-1" data-loaded-tools="">
+                {task.loadedTools.map((tool) => (
+                    <span key={tool.name} className="inline-flex items-center gap-0.5">
+                        <Badge variant="light">{tool.label}</Badge>
+                        {task.onUnloadTool && (
+                            <ActionButton icon="x" variant="link" className="p-0" ariaLabel={interpolate(t.unloadTool, { name: tool.label })} title={interpolate(t.unloadTool, { name: tool.label })} onClick={() => task.onUnloadTool?.(tool.name)} />
+                        )}
+                    </span>
+                ))}
             </div>
         )}
         <Chatbot
@@ -303,11 +318,13 @@ function AnchoredUserMessageView({ messages }: { messages: string[] }) {
  * puro doppione (bug corretto: la prima versione di questo pannello aveva un backdrop e un
  * `<button>` grezzi invece di riusare questi componenti). */
 function AgenticoHistoryDropdown({
-    scopeId, currentTaskId, open, onOpenChange, onSelect, onNewChat, onArchivedCurrent,
+    scopeId, currentTaskId, currentChat, open, onOpenChange, onSelect, onNewChat, onArchivedCurrent,
 }: {
     scopeId: string;
     /** The task open in the panel: its chat is marked in the list (CR-003). */
     currentTaskId: string | null;
+    /** CR-033: the saved chat of the task open in the panel (a session with the orchestrator). */
+    currentChat?: { subagentId: string; entityId: string };
     open: boolean;
     onOpenChange: (open: boolean) => void;
     onSelect: (subagentId: string, entityId: string, snapshot: ReturnType<typeof listEntityChats>[number]) => void;
@@ -324,6 +341,9 @@ function AgenticoHistoryDropdown({
     const entries = useMemo(() => (open ? listEntityChats(scopeId) : []), [scopeId, open, version]);
     // CR-011: the chat being renamed, in a modal of its own (the menu closes).
     const [renaming, setRenaming] = useState<ReturnType<typeof listEntityChats>[number] | null>(null);
+    const isCurrent = (entry: { subagentId: string; entityId: string }) =>
+        currentTaskId === entityChatTaskId(entry.subagentId, entry.entityId)
+        || (currentChat?.subagentId === entry.subagentId && currentChat.entityId === entry.entityId);
 
     /** Archives a chat (CR-003): the host first (e.g. it closes a remote session, with its own
      * question if it has one), then off the history. A refusal of the host keeps the chat. */
@@ -337,7 +357,7 @@ function AgenticoHistoryDropdown({
             return;
         }
         removeEntityChat(scopeId, entry.subagentId, entry.entityId);
-        if (currentTaskId === entityChatTaskId(entry.subagentId, entry.entityId)) onArchivedCurrent();
+        if (isCurrent(entry)) onArchivedCurrent();
         setVersion((value) => value + 1);
     };
     const filtered = useMemo(() => {
@@ -383,7 +403,7 @@ function AgenticoHistoryDropdown({
             ) : (
                 filtered.map((entry) => {
                     const manifest = findSubagentManifest(entry.subagentId);
-                    const current = currentTaskId === entityChatTaskId(entry.subagentId, entry.entityId);
+                    const current = isCurrent(entry);
                     return (
                         <DropdownItem
                             key={`${entry.subagentId}:${entry.entityId}`}
@@ -442,7 +462,7 @@ function AgenticoHistoryDropdown({
 export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: AgenticoProps = {}) {
     const {
         task, isOpen, pendingGoal, orchestratorRunId, pageContext, pageContextCard,
-        anchoredUserMessages, pendingResume, resumeRunId, dismissForeignTask, resumeEntityChat,
+        anchoredUserMessages, pendingResume, resumeRunId, closeCurrentTask, resumeEntityChat,
         pendingManualEntry, manualEntryRunId, startManualEntry, pendingExtraDestinations,
         pendingResumeWithAI, resumeWithAIRunId, pendingStart, startRunId,
         scope, threadEvents,
@@ -470,7 +490,7 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
         if (task && !task.agent.running && !task.savedToDisk) {
             if (!window.confirm(t.unsavedConversationConfirm)) return;
         }
-        dismissForeignTask();
+        closeCurrentTask();
         setHistoryOpen(false);
     };
 
@@ -629,7 +649,10 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
     // appena il pannello si richiude. `taskId` stabile per entità (non un uuid fresco): riaprire
     // il resume della STESSA entità aggiorna la stessa tab invece di duplicarla.
     const resumeManifest = pendingResume ? findSubagentManifest(pendingResume.subagentId) : undefined;
-    const resumeRunner = pendingResume && resumeManifest ? (
+    // CR-033: a session with the orchestrator, reopened from the history.
+    const resumeRunner = pendingResume?.subagentId === ORCHESTRATOR_CHAT_ID ? (
+        <OrchestratorRunner key={resumeRunId} userGoal="" resume={pendingResume.snapshot} />
+    ) : pendingResume && resumeManifest ? (
         <SubagentRunner
             key={resumeRunId}
             manifest={resumeManifest}
@@ -734,11 +757,12 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
                     <AgenticoHistoryDropdown
                         scopeId={scope.id}
                         currentTaskId={task?.id ?? null}
+                        {...(task?.chat ? { currentChat: task.chat } : {})}
                         open={historyOpen}
                         onOpenChange={setHistoryOpen}
                         onNewChat={handleNewChat}
                         onSelect={(subagentId, entityId, snapshot) => resumeEntityChat(subagentId, entityId, snapshot)}
-                        onArchivedCurrent={dismissForeignTask}
+                        onArchivedCurrent={closeCurrentTask}
                     />
                 )}
                 {/* CR-022: the settings of Agentico and the connectors of the AI providers. */}

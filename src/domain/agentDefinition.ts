@@ -109,6 +109,12 @@ export interface AgentDefinition<TParams, TContext, TResult> {
      * still runs on each reply (what `run` and `sendMessage` resolve to). */
     conversational?: boolean;
     /**
+     * CR-033: the tools may change within a turn (a tool loaded others: `load_tools` of the orchestrator). `version`
+     * changes when they do: on the AI catalog the tools are read again before the next call of the model; on a
+     * harness, whose tools are fixed for a message, the turn goes on once more with `continuePrompt`.
+     */
+    reloadTools?: { version(context: TContext): number; continuePrompt: string };
+    /**
      * CR-015: false = no "Continue without AI" when the model fails: the agent has no result of its own without a
      * model (e.g. a chat), so only Retry is offered. Absent: offered, as before.
      */

@@ -73,8 +73,9 @@ export interface AgentActivityEntry {
      * AgentActivityLog). 'thinking' = una chiamata al modello (etichetta transitoria, vedi
      * AgentActivityLog: "Sto pensando…" mentre gira, sostituita da un'anteprima di `detail` a
      * risposta arrivata — mai testo che persiste invariato). 'tool' = una tool call,
-     * etichetta sempre statica (AgentTool.describeInvocation). */
-    kind: 'user' | 'thinking' | 'tool';
+     * etichetta sempre statica (AgentTool.describeInvocation). CR-033: 'event' = something that happened in
+     * the chat, not said by anyone (the person moved to another page): a thin line, never sent to the model. */
+    kind: 'user' | 'thinking' | 'tool' | 'event';
     label: string;
     status: 'running' | 'done' | 'error' | 'stopped';
     /** Sui turni "sto pensando" — il testo che il modello ha scritto in quel turno (commento
@@ -170,7 +171,14 @@ export interface UseAgentResult<TParams, TResult> extends AgentControlState {
      * può invocare i tool dell'agente con i parametri suggeriti nel messaggio. Richiede che
      * run() sia già stato eseguito con AI abilitata (altrimenti `error` viene impostato).
      * `opts` — stesso trattamento di run(), vedi sopra. */
-    sendMessage: (text: string, opts?: { attachments?: File[]; model?: string; retry?: boolean }) => Promise<TResult | null>;
+    /** CR-033: `params` = the parameters of the session from this turn on (where the person is now): the tools
+     * of the agent are read again from them, the follow-up prompt is built with them. */
+    sendMessage: (text: string, opts?: { attachments?: File[]; model?: string; retry?: boolean; params?: TParams }) => Promise<TResult | null>;
+    /** CR-033: a line in the chat about something that happened (the person moved to another page). */
+    note: (label: string) => void;
+    /** CR-033: the messages of a step (a subagent the session handed the work to) join the chat; `note` tells the
+     * model how it went, with the next message of the person. */
+    absorb: (entries: AgentActivityEntry[], note: string) => void;
     /** Interrompe il turno in corso (run() o sendMessage()) — annulla la chiamata AI
      * attualmente in volo. Nessun effetto se non c'è nulla in corso. Le tool call già in
      * esecuzione in quel momento completano comunque (sono fetch brevi); il turno si ferma
@@ -301,7 +309,7 @@ export function useAgent<TParams, TContext, TResult>(
     // `attachmentsRef` — LatestAttachmentsRef (vedi agentDefinition.ts), creato una volta per
     // sessione e passato a getTools(): un tool come extract_csv_column lo legge a ogni
     // esecuzione, sempre aggiornato con gli allegati grezzi del turno CORRENTE (vedi runTurn).
-    const sessionRef = useRef<{ params: TParams; context: TContext; tools: AgentTool[]; history: AIConversationTurn[]; logId: string; attachmentsRef: LatestAttachmentsRef } | null>(null);
+    const sessionRef = useRef<{ params: TParams; context: TContext; tools: AgentTool[]; history: AIConversationTurn[]; logId: string; attachmentsRef: LatestAttachmentsRef; pendingNote?: string } | null>(null);
     // Guardia di rientranza — un ref, non lo state `running`: lo stato React è aggiornato in
     // batch e non è garantito visibile sincronamente a una seconda chiamata di run()/
     // sendMessage() scattata nello stesso tick (es. doppio click prima del re-render).
@@ -666,7 +674,18 @@ export function useAgent<TParams, TContext, TResult>(
         // t.inputSchema è Zod (sorgente unica) — il provider AI parla JSON Schema sul wire
         // come ogni function-calling API: questo è l'unico punto in cui la forma serializzata
         // serve davvero (vedi mcpTool.ts).
-        const toolDefs = session.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: toJsonSchema(t.inputSchema) }));
+        let toolDefs = session.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: toJsonSchema(t.inputSchema) }));
+        // CR-033: a tool of this turn may load others (`load_tools`): read again before the next call of the model.
+        let toolsVersion = definition.reloadTools?.version(session.context);
+        const reloadToolsIfChanged = () => {
+            if (!definition.reloadTools) return;
+            const version = definition.reloadTools.version(session.context);
+            if (version === toolsVersion) return;
+            toolsVersion = version;
+            session.tools = definition.getTools?.(session.params, session.context, session.attachmentsRef) ?? [];
+            toolDefs = session.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: toJsonSchema(t.inputSchema) }));
+            toolsByName = new Map(session.tools.map((t) => [t.name, t]));
+        };
 
         /** The approval of the person for one call (CR-008): a question in a message of its own, docked at
          * the bottom of the chat until they answer; a stop rejects it. */
@@ -697,7 +716,7 @@ export function useAgent<TParams, TContext, TResult>(
                 });
             });
         };
-        const toolsByName = new Map(session.tools.map((t) => [t.name, t]));
+        let toolsByName = new Map(session.tools.map((t) => [t.name, t]));
 
         const controller = new AbortController();
         abortControllerRef.current = controller;
@@ -716,6 +735,7 @@ export function useAgent<TParams, TContext, TResult>(
             let promptText = userText;
 
             for (let roundTrip = 0; roundTrip < MAX_TOOL_ROUNDTRIPS; roundTrip++) {
+                reloadToolsIfChanged();
                 // Un turno "sto pensando" per OGNI chiamata al modello, non solo per le tool
                 // call — prima l'attesa della risposta AI (spesso la più lunga, specie tra un
                 // round di tool e il successivo) non aveva nessun indicatore visibile.
@@ -1052,12 +1072,31 @@ export function useAgent<TParams, TContext, TResult>(
         }
     };
 
-    const sendMessage = async (text: string, opts?: { attachments?: File[]; model?: string; retry?: boolean }): Promise<TResult | null> => {
+    const note = (label: string) => {
+        // Two in a row (the person went through pages without writing): the last one says where they are.
+        setActivity((prev) => {
+            const entry: AgentActivityEntry = { id: crypto.randomUUID(), kind: 'event', label, status: 'done' };
+            return prev.at(-1)?.kind === 'event' ? [...prev.slice(0, -1), entry] : [...prev, entry];
+        });
+    };
+
+    const absorb = (entries: AgentActivityEntry[], noteForModel: string) => {
+        setActivity((prev) => [...prev, ...entries]);
+        const session = sessionRef.current;
+        if (session) session.pendingNote = [session.pendingNote, noteForModel].filter(Boolean).join('\n');
+    };
+
+    const sendMessage = async (text: string, opts?: { attachments?: File[]; model?: string; retry?: boolean; params?: TParams }): Promise<TResult | null> => {
         if (runningRef.current) { setError(labelsRef.current.requestInProgress); return null; }
         setError(null);
         if (!text.trim()) { setError('Messaggio vuoto.'); return null; }
         const session = sessionRef.current;
         if (!session) { setError(labelsRef.current.noActiveSession); return null; }
+        // CR-033: where the person is now: the parameters of the session, and its tools read again from them.
+        if (opts?.params) {
+            session.params = opts.params;
+            session.tools = definition.getTools?.(opts.params, session.context, session.attachmentsRef) ?? [];
+        }
         runningRef.current = true;
         setRunning(true);
         // Mostrato subito, prima di aspettare la risposta — è quello che l'utente ha appena
@@ -1075,21 +1114,24 @@ export function useAgent<TParams, TContext, TResult>(
             // CR-016: where the chat goes back to when the person retries or edits this message.
             historyAt: session.history.length,
         }]);
+        // CR-033: what happened since the last message (a step ended) goes to the model before what the person wrote.
+        const said = session.pendingNote ? `${session.pendingNote}\n\n${text}` : text;
+        session.pendingNote = undefined;
         try {
-            if (remote) return await runRemoteTurn(text, false, opts?.model || undefined, undefined, await filesFor(opts?.attachments));
+            if (remote) return await runRemoteTurn(said, false, opts?.model || undefined, undefined, await filesFor(opts?.attachments));
             // Alongside the AI catalog (CR-009): a model of the executor sends the turn to it.
             const picked = opts?.model || (alongside ? remoteModelRef.current : '');
             if (alongside && isRemoteModel(picked)) {
                 const first = !remoteStartedRef.current;
                 remoteStartedRef.current = true;
-                return await runRemoteTurn(text, first, picked, undefined, await filesFor(opts?.attachments));
+                return await runRemoteTurn(said, first, picked, undefined, await filesFor(opts?.attachments));
             }
             // A turn on the AI catalog after a rewind: the executor, when picked again, starts from the log as it is then.
             if (rewoundRef.current) rewoundRef.current = { ...rewoundRef.current, fresh: false };
             const aiAttachments = opts?.attachments?.length
                 ? await Promise.all(opts.attachments.map((file) => PromptUtils.fileToAttachment(file)))
                 : undefined;
-            const prompt = applyMicroPrompts(definition.buildFollowUpPrompt(text, session.params, session.context), definition.microPromptIds);
+            const prompt = applyMicroPrompts(definition.buildFollowUpPrompt(said, session.params, session.context), definition.microPromptIds);
             return await runTurn(prompt, aiAttachments, opts?.model || undefined);
         } catch (err) {
             setError(extractErrorMessage(err));
@@ -1192,7 +1234,7 @@ export function useAgent<TParams, TContext, TResult>(
             : setSelectedModel,
         modelsByProvider: offeredCatalog, modelsLoading, running, error, canContinue, remote, remoteModels, alongside,
         ...(executor?.catalogGroup ? { catalogGroup: executor.catalogGroup } : {}),
-        activity, run, resume, sendMessage, stop, runFallback, snapshot, answerQuestions, cardAction, rewind, canRewind, rewindable, executorAttachments,
+        activity, run, resume, sendMessage, note, absorb, stop, runFallback, snapshot, answerQuestions, cardAction, rewind, canRewind, rewindable, executorAttachments,
         // CR-015: whether "Continue without AI" is offered when the model fails.
         offersFallback: definition.offersFallback !== false,
     };

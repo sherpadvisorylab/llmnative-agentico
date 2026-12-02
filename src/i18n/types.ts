@@ -244,6 +244,18 @@ export interface AgenticoDict {
     /** CR-010: the tooltip of a chat of the history, `{at}` its start and its last message. */
     chatStarted: string;
     chatLastMessage: string;
+    /** CR-033: the step of `load_tools`; `{names}` = what it loads. */
+    orchestratorLoading: string;
+    /** CR-033: the chips of the tools loaded in the session: the button that takes one away. */
+    unloadTool: string;
+    /** CR-033: the button that ends a step (a subagent at work in the session) and goes back to the chat. */
+    stepBack: string;
+    /** CR-033: the line in the chat when a step ends; `{label}` = the subagent, `{outcome}` = stepSaved or stepClosed. */
+    stepDone: string;
+    stepSaved: string;
+    stepClosed: string;
+    /** CR-033: the line in the chat when the person moves to another page; `{page}` = its name or path. */
+    pageChanged: string;
     newChat: string;
     searchChats: string;
     messagePlaceholder: string;

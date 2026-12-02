@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-03
+
+### Added
+- CR-033: one session that follows the page.
+  - Each message carries where the person is now (page rule, live anchors, what the routing offers there) in a block
+    at the head of the message, and the tools of that page (`useAgent.sendMessage(text, { params })`,
+    `AgenticoTask.turnParams`). A page change is a line of the chat (activity entry `kind: 'event'`, `useAgent.note`).
+  - Tools on two levels: the page offers its own; `load_tools` loads the others on an explicit request of the
+    person, for the rest of the session, shown as chips above the composer that can be taken away
+    (`createLoadedToolsStore`, `AgentDefinition.reloadTools`: on the AI catalog the tools are read again before the
+    next call of the model, on a harness the turn goes on once more with them).
+  - The runner harness sends the tools of each message (runner 2.1).
+  - Sessions with the orchestrator are saved in the history (`ORCHESTRATOR_CHAT_ID`, `session-<uuid>`), titled, and
+    reopened with their chat; "New chat" closes the session.
+  - A subagent is a step of the session: its report and destinations in the step; the step ends when a destination
+    the person clicks writes an entity, or with "Back to the chat"; its messages join the session, the model hears
+    how it went with the next message (`useAgent.absorb`), the chat of the entity is still saved. The step runs on
+    the model of the session.
+
+### Changed
+- Dependency `@llmnative/runner` ^2.1.0.
+
 ## [0.32.3] - 2026-12-02
 
 The release of 0.32.2, which was never published (its tests did not pass the type check).

@@ -108,6 +108,8 @@ export function createRunnerHarness(
                 const events = client.chats.send(turn.chatId, {
                     text: turn.prompt,
                     model,
+                    // CR-033 (runner 2.1): the tools of this turn, which follow the page; a runner before 2.1 keeps those of the start.
+                    ...(turn.first ? {} : { tools: turn.tools }),
                     ...(turn.attachments?.length ? { attachments: turn.attachments.map((file) => ({ name: file.name ?? 'file', mimeType: file.mimeType, base64: file.base64 })) } : {}),
                 }, turn.signal);
                 for await (const event of events) {

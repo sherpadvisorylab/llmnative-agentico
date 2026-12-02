@@ -21,7 +21,7 @@ import { agenticoDe } from '../i18n/de';
  * richiesto questo tipo per compatibilità strutturale, senza bisogno di un cast esplicito. */
 export interface EntityChatActivityEntry {
     id:      string;
-    kind:    'user' | 'thinking' | 'tool';
+    kind:    'user' | 'thinking' | 'tool' | 'event';
     label:   string;
     status:  'running' | 'done' | 'error' | 'stopped';
     detail?: string;
@@ -284,3 +284,10 @@ export function listEntityChats(scopeId: string): EntityChatSnapshot[] {
  * the history and when a page starts it again (AgenticoContext.startSubagent), so it stays one
  * task (CR-003). */
 export const entityChatTaskId = (subagentId: string, entityId: string) => `entitychat-${subagentId}-${entityId}`;
+
+/** CR-033: the `subagentId` of a session with the orchestrator (D3: saved as the chats of an entity), whose
+ * `entityId` is `session-<uuid>`. */
+export const ORCHESTRATOR_CHAT_ID = 'orchestrator';
+
+/** CR-033: a new id of a session with the orchestrator. */
+export const newSessionId = () => `session-${crypto.randomUUID()}`;

@@ -579,6 +579,17 @@ function MessageParts({ entry, questions, hiddenPartId, skip }: { entry: AgentAc
 function ActivityRow({ entry, questions, hiddenPartId, skip }: { entry: AgentActivityEntry; questions?: AgentActivityLogQuestions; hiddenPartId?: string; skip?: ReadonlySet<string> }) {
     const t = useAgenticoI18n();
 
+    // CR-033: something that happened in the chat, said by no one.
+    if (entry.kind === 'event') {
+        return (
+            <li className="my-2 flex items-center gap-2 text-[11px] text-muted-foreground" data-chat-event="">
+                <span className="h-px flex-1 bg-border" aria-hidden="true" />
+                <span className="shrink-0">{entry.label}</span>
+                <span className="h-px flex-1 bg-border" aria-hidden="true" />
+            </li>
+        );
+    }
+
     // A message in parts (remote agent, CR-004): the parts say it all; a status line only while
     // nothing arrived yet, or when the turn stopped or failed.
     if (entry.kind === 'thinking' && entry.parts) {
@@ -719,7 +730,9 @@ export function AgentActivityLog({ activity, questions, docked, pinUserMessages 
     const authors = showAuthors ?? (Boolean(speaker) || activity.some((entry) => entry.kind === 'user' && entry.author));
     const turns: Array<{ user?: AgentActivityEntry; entries: AgentActivityEntry[] }> = [];
     for (const entry of activity) {
-        if (entry.kind === 'user' || turns.length === 0) turns.push(entry.kind === 'user' ? { user: entry, entries: [] } : { entries: [entry] });
+        // CR-033: an event (the person moved to another page) is a line of its own between the turns.
+        if (entry.kind === 'event') turns.push({ entries: [entry] });
+        else if (entry.kind === 'user' || turns.length === 0) turns.push(entry.kind === 'user' ? { user: entry, entries: [] } : { entries: [entry] });
         else turns[turns.length - 1].entries.push(entry);
     }
     // CR-019: the events of the host before the turn they came before, the later ones at the end.

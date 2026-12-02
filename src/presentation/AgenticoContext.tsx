@@ -58,6 +58,17 @@ export const ORCHESTRATOR_TASK_ID = 'agentico-orchestrator';
  * (vedi openTask sotto), mai lo affianca. */
 export interface AgenticoTask<TResult = unknown> {
     id: string;
+    /** CR-033: the parameters of the session for the message being sent (where the person is now). */
+    turnParams?: () => unknown;
+    /** CR-033: the task is the session with the orchestrator, or a step of it: it follows the page, and a page of
+     * the host never dismisses it (`dismissForeignTask`); only the person does (new chat, archive). */
+    followsPage?: boolean;
+    /** CR-033: the saved chat this task is (a session with the orchestrator): marked in the history. */
+    chat?: { subagentId: string; entityId: string };
+    /** CR-033: the tools loaded in the session on request (`load_tools`), shown as chips above the composer. */
+    loadedTools?: Array<{ name: string; label: string }>;
+    /** CR-033: the person takes a loaded tool away (its chip). */
+    onUnloadTool?: (name: string) => void;
     /** Titolo mostrato nell'header del pannello — es. l'URL importato, il nome del componente. */
     title: string;
     /** Nome icona (@llmnative/react Icon) mostrata nell'header — 'bot' per l'orchestratore
@@ -355,7 +366,14 @@ interface AgenticoContextValue {
      * componente/entità a cui si è agganciati in questo momento — niente puntatori "torna
      * indietro", niente eccezione per un task ancora in corso (deliberatamente semplice,
      * raffinabile in seguito). No-op se non c'è alcun task. */
+    /** Dismisses the task open in the panel when it belongs to another page (an entity chat left open). CR-033: a
+     * session that follows the page (and its steps) is kept: the chat goes on across the pages. */
     dismissForeignTask: () => void;
+    /** CR-033: the person closes the task open in the panel, whatever it is (new chat, archive). */
+    closeCurrentTask: () => void;
+    /** CR-033: a session with the orchestrator is open (or one of its steps): a page of the host does not open
+     * the saved chat of its entity over it (the person finds it in the history). */
+    inSession: boolean;
     /** Starts a subagent from a page, without the orchestrator (CR-003): it replaces the current
      * task. `taskId` keeps one task per entity (start it again = the same task); `openingMessage`
      * is shown as the first message of the person and given to the first turn. */
@@ -665,9 +683,13 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
 
     const dismissForeignTask = useCallback(() => {
         const current = taskRef.current;
-        if (!current) return;
+        if (!current || current.followsPage) return;
         current.onDismiss();
     }, []);
+    const closeCurrentTask = useCallback(() => {
+        taskRef.current?.onDismiss();
+    }, []);
+    const inSession = Boolean(task?.followsPage);
 
     const value = useMemo(
         () => ({
@@ -676,12 +698,12 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
             componentAnchors, anchoredUserMessages, registerComponentAnchor,
             openPanel, pendingExtraDestinations,
             pendingAttachments, pendingModel, orchestratorRunId, pendingCarryOver, commitEntityChat,
-            resumeEntityChat, pendingResume, resumeRunId, dismissForeignTask,
+            resumeEntityChat, pendingResume, resumeRunId, dismissForeignTask, closeCurrentTask, inSession,
             pendingManualEntry, manualEntryRunId, startManualEntry,
             pendingResumeWithAI, resumeWithAIRunId, resumeWithAI,
             startSubagent, pendingStart, startRunId,
         }),
-        [scope, route, routing, person, threadEvents, compose, draft, task, isOpen, openTask, closeTask, toggleOpen, pendingGoal, startOrchestrator, pageContext, pageContextCard, setPageContext, scopedSubagentId, pendingScopedSubagentId, componentAnchors, anchoredUserMessages, registerComponentAnchor, openPanel, pendingExtraDestinations, pendingAttachments, pendingModel, orchestratorRunId, pendingCarryOver, commitEntityChat, resumeEntityChat, pendingResume, resumeRunId, dismissForeignTask, pendingManualEntry, manualEntryRunId, startManualEntry, pendingResumeWithAI, resumeWithAIRunId, resumeWithAI, startSubagent, pendingStart, startRunId],
+        [scope, route, routing, person, threadEvents, compose, draft, task, isOpen, openTask, closeTask, toggleOpen, pendingGoal, startOrchestrator, pageContext, pageContextCard, setPageContext, scopedSubagentId, pendingScopedSubagentId, componentAnchors, anchoredUserMessages, registerComponentAnchor, openPanel, pendingExtraDestinations, pendingAttachments, pendingModel, orchestratorRunId, pendingCarryOver, commitEntityChat, resumeEntityChat, pendingResume, resumeRunId, dismissForeignTask, closeCurrentTask, inSession, pendingManualEntry, manualEntryRunId, startManualEntry, pendingResumeWithAI, resumeWithAIRunId, resumeWithAI, startSubagent, pendingStart, startRunId],
     );
 
     return (

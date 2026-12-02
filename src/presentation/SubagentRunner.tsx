@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useProxy } from '@llmnative/react';
+import { ActionButton, useProxy } from '@llmnative/react';
+import { useAgenticoI18n } from '../i18n';
 import type { AIConversationTurn } from '@llmnative/react';
 import { useAgent, type AgentActivityEntry } from './useAgent';
 import { useAgentico } from './AgenticoContext';
@@ -31,7 +32,7 @@ import { useChatTitles } from './chatTitles';
 const noControls: UseSubagentControls = () => ({});
 
 export function SubagentRunner({
-    manifest, params, extraDestinations, precedingActivity, taskId: taskIdProp, resumeSeed, model, openingMessage,
+    manifest, params, extraDestinations, precedingActivity, taskId: taskIdProp, resumeSeed, model, openingMessage, onStepEnd,
 }: {
     manifest: SubagentManifest<any, any, any>;
     params: Record<string, unknown>;
@@ -62,6 +63,11 @@ export function SubagentRunner({
     /** The first message of the person, when a page starts the subagent directly
      * (AgenticoContext.startSubagent, CR-003): shown in the log and given to the first turn. */
     openingMessage?: string;
+    /**
+     * CR-033: the subagent is a step of a session with the orchestrator. The step ends when a destination the person
+     * clicks writes an entity (`entityId`), or with "Back to the chat"; its messages go back to the session.
+     */
+    onStepEnd?: (step: { activity: AgentActivityEntry[]; entityId?: string }) => void;
 }) {
     const sidebar = useAgentico();
     const agent = useAgent(manifest.definition, { defaultEnabled: true, ...(sidebar.person ? { author: sidebar.person } : {}) });
@@ -291,9 +297,23 @@ export function SubagentRunner({
     const useControls = useRef<UseSubagentControls>(getSubagentControls(manifest.id) ?? noControls).current;
     const controls = useControls({ params, taskId, running: agent.running, close: dismiss });
 
-    const handleDestinationApplied = (destinationId: string) => {
-        setAppliedIds((prev) => (prev.includes(destinationId) ? prev : [...prev, destinationId]));
+    // CR-033: the end of a step: its messages back to the session (after the chat of the entity is committed).
+    const t = useAgenticoI18n();
+    const stepEndedRef = useRef(false);
+    const endStep = (entityId?: string) => {
+        if (!onStepEnd || stepEndedRef.current) return;
+        stepEndedRef.current = true;
+        setTimeout(() => onStepEnd({ activity: agent.snapshot()?.activity ?? agent.activity, ...(entityId ? { entityId } : {}) }), 0);
     };
+
+    const handleDestinationApplied = (destinationId: string, entityId?: string) => {
+        setAppliedIds((prev) => (prev.includes(destinationId) ? prev : [...prev, destinationId]));
+        // A destination that wrote an entity (saved to the library): the step is done.
+        if (entityId) endStep(entityId);
+    };
+    const stepBack = onStepEnd ? (
+        <ActionButton label={t.stepBack} icon="arrow-left" variant="secondary" className="text-xs" disabled={agent.running} onClick={() => endStep()} />
+    ) : null;
 
     // Nessun gate su agent.canContinue — Agentico è l'unica UI per qualunque subagent (nessuna
     // modale con una propria UI indipendente esiste più), quindi il task va registrato subito,
@@ -319,7 +339,9 @@ export function SubagentRunner({
             ...(speaker ? { speaker } : {}),
             // Saved at every turn: leaving it asks nothing (see Agentico.tsx, "new chat").
             ...(chatEntityId ? { savedToDisk: true } : {}),
-            panelActions: controls.content,
+            panelActions: stepBack ? <>{controls.content}{stepBack}</> : controls.content,
+            // CR-033: a step of the session follows the page as the session does.
+            ...(onStepEnd ? { followsPage: true } : {}),
             composerActions: controls.actions,
             composerCommands: controls.commands,
             panelExtra: result ? (

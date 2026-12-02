@@ -174,6 +174,7 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
         async turn(turn: AgentExecutorTurn<TParams, TContext>) {
             const attachmentsRef: LatestAttachmentsRef = { current: undefined };
             const tools = definition.getTools?.(turn.params, turn.context, attachmentsRef) ?? [];
+            const versionBefore = definition.reloadTools?.version(turn.context);
             // A new chat on the harness: the first turn of the executor, or the chat taken back to a message.
             const first = turn.first || Boolean(turn.rewound) || !chatId;
             if (first) {
@@ -212,8 +213,28 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
                 chatId = newChatId();
                 return run(true, false);
             });
-            const result = definition.parseResponse(reply.text, turn.params, turn.context);
-            return { text: reply.text, ...(result !== null && result !== undefined ? { result } : {}) };
+            // CR-033: a tool of this turn loaded others: the tools of a message are fixed on the harness, so the turn goes
+            // on once more, with them, and the person sees one reply.
+            let final = reply;
+            if (definition.reloadTools && definition.reloadTools.version(turn.context) !== versionBefore && !turn.signal.aborted) {
+                const more = definition.getTools?.(turn.params, turn.context, attachmentsRef) ?? [];
+                const before = reply.text ? `${reply.text}\n\n` : '';
+                const next = await harness.turn({
+                    chatId,
+                    first: false,
+                    prompt: definition.reloadTools.continuePrompt,
+                    model: turn.model ?? '',
+                    tools: more.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: toJsonSchema(tool.inputSchema) })),
+                    callTool: (name, input) => runHostTool(more, name, input, turn, options.labels),
+                    signal: turn.signal,
+                    onText: (partial) => turn.onText(before + partial),
+                    onReasoning: turn.onReasoning,
+                    onStep: turn.onStep,
+                });
+                final = { ...next, text: before + next.text };
+            }
+            const result = definition.parseResponse(final.text, turn.params, turn.context);
+            return { text: final.text, ...(result !== null && result !== undefined ? { result } : {}) };
         },
     };
 }

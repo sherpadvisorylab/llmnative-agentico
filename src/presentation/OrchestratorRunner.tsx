@@ -1,11 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { interpolate } from '@llmnative/react';
 import { useAgenticoI18n } from '../i18n';
-import { useAgent } from './useAgent';
+import { useAgent, type AgentActivityEntry } from './useAgent';
+import { getAgenticoPrompts } from '../domain/prompts';
 import { useAgentico, ORCHESTRATOR_TASK_ID } from './AgenticoContext';
-import { createOrchestratorAgentDefinition } from '../domain/orchestrator/agenticoOrchestratorAgent';
+import { createLoadedToolsStore, createOrchestratorAgentDefinition, type OrchestratorAgentParams } from '../domain/orchestrator/agenticoOrchestratorAgent';
 import { findSubagentManifest } from '../domain/subagentRegistry';
 import type { OrchestratorHandoff } from '../domain/orchestrator/prompt';
 import { SubagentRunner } from './SubagentRunner';
+import { ORCHESTRATOR_CHAT_ID, chatHasPersonMessage, newSessionId, saveEntityChat, type EntityChatSnapshot } from '../domain/entityChatStore';
+import { useChatTitles } from './chatTitles';
 
 /** Monta la conversazione dell'orchestratore Agentico — il "meta-agente" che legge il catalogo
  * CLI dei subagent (deterministico, nessuna chiamata LLM, vedi createOrchestratorAgentDefinition
@@ -15,20 +19,42 @@ import { SubagentRunner } from './SubagentRunner';
  * (`precedingActivity`) e chiude subito il proprio task — l'utente vede UNA chat continua che
  * scivola dalla raccolta parametri all'esecuzione del subagent, mai due task da switchare a
  * mano (decisione esplicita, vedi piano). */
-export function OrchestratorRunner({ userGoal }: { userGoal: string }) {
+export function OrchestratorRunner({ userGoal, resume }: {
+    userGoal: string;
+    /** CR-033: a session saved in the history, reopened: its chat goes on, nothing is sent to the model. */
+    resume?: EntityChatSnapshot;
+}) {
     const t = useAgenticoI18n();
     // Built once per mount with the labels of the current locale (useAgent keeps the first definition).
+    // CR-033: the tools the person had loaded in this session, kept across messages and pages (D2).
+    const [loaded, setLoaded] = useState<{ subagentIds: string[]; toolNames: string[] }>({ subagentIds: [], toolNames: [] });
+    const loadedStore = useMemo(() => createLoadedToolsStore(setLoaded), []);
     const definition = useMemo(() => createOrchestratorAgentDefinition({
         unavailable: t.orchestratorUnavailable,
         continueWithoutAi: t.orchestratorContinueWithoutAi,
         preparing: t.orchestratorPreparing,
         collecting: t.orchestratorCollecting,
+        loading: t.orchestratorLoading,
+    }, { loaded: loadedStore }),
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }), []);
+    []);
+    const loadedTools = useMemo(() => [
+        ...loaded.subagentIds.map((id) => ({ name: id, label: findSubagentManifest(id)?.label ?? id })),
+        ...loaded.toolNames.map((name) => ({ name, label: name })),
+    ], [loaded]);
     const sidebar = useAgentico();
     const agent = useAgent(definition, { defaultEnabled: true, ...(sidebar.person ? { author: sidebar.person } : {}) });
     const [handoff, setHandoff] = useState<OrchestratorHandoff | null>(null);
     const startedRef = useRef(false);
+    // CR-033: a step is at work: the task of the step takes the panel, which dismisses this one; the session is not
+    // over (it comes back when the step ends), so that dismissal is not the person's.
+    const stepRef = useRef(false);
+    // CR-033: the model of the step a handoff starts: the one of the session when it hands off (AC8).
+    const stepModelRef = useRef<string | undefined>(undefined);
+    // CR-033: the session in the history (D3: saved as the chats of an entity), the same id when reopened.
+    const sessionIdRef = useRef(resume?.entityId ?? newSessionId());
+    const resumingRef = useRef(Boolean(resume));
+    const titleChat = useChatTitles(sidebar.scope?.id);
     const readyToStart = !agent.hasProviders || agent.selectedModel !== '';
 
     // Catturate una sola volta al mount (come userGoal, un prop) — non rilette live da
@@ -65,8 +91,38 @@ export function OrchestratorRunner({ userGoal }: { userGoal: string }) {
     // subito dopo essere stata chiusa (bug osservato in fase di sviluppo di questa feature).
     const dismissedRef = useRef(false);
 
+    // CR-033: where the person is now, read when a message is sent (the session follows the page).
+    const liveRef = useRef({ pageContext: sidebar.pageContext, route: sidebar.route });
+    liveRef.current = { pageContext: sidebar.pageContext, route: sidebar.route };
+    const paramsNow = useCallback((): OrchestratorAgentParams => {
+        const { pageContext, route } = liveRef.current;
+        return {
+            userGoal,
+            pageContext,
+            scopedSubagentId: scopedSubagentIdRef.current ?? null,
+            // CR-023: what the routing offers on the current path.
+            route: route ? { subagentIds: route.subagentIds, toolNames: route.toolNames, toolsOf: route.toolsOf } : null,
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    // CR-033: the person moved to another page: a line in the chat, once they have written in it.
+    const pagePath = sidebar.route?.path ?? null;
+    const pageLabel = sidebar.route?.page?.rule.label || pagePath;
+    const lastPathRef = useRef(pagePath);
+    useEffect(() => {
+        if (pagePath === lastPathRef.current) return;
+        lastPathRef.current = pagePath;
+        // While a step works the chat is its own: the session hears of the page with the next message after it.
+        if (dismissedRef.current || handoff || !pageLabel || !agent.activity.some((entry) => entry.kind === 'user')) return;
+        agent.note(interpolate(t.pageChanged, { page: pageLabel }));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [pagePath]);
+
     const handleResult = (r: unknown) => {
         if (r && typeof r === 'object' && (r as { kind?: string }).kind === 'handoff') {
+            stepModelRef.current = agent.selectedModel || modelRef.current || undefined;
+            stepRef.current = true;
             setHandoff(r as OrchestratorHandoff);
             // Il lavoro dell'orchestratore è finito qui — libera subito ORCHESTRATOR_TASK_ID
             // (invece di aspettare lo smontaggio, che con questo componente non avviene mai
@@ -94,17 +150,16 @@ export function OrchestratorRunner({ userGoal }: { userGoal: string }) {
         // conversation needed a second API call (a retry, a tool round-trip, anything past the
         // opening message).
         if (modelRef.current) agent.setSelectedModel(modelRef.current);
+        // CR-033: a session reopened from the history: its chat goes on from where it was, with where the person is now.
+        if (resume) {
+            void agent.resume(paramsNow(), { history: resume.history, activity: resume.activity as never });
+            return;
+        }
         // pageContext letto QUI, non prima — "dove si trova l'utente" al momento in cui la
         // conversazione parte davvero, non a mount-time del componente (che potrebbe precedere
         // di un istante la registrazione del contesto da parte della pagina chiamante).
         void agent.run(
-            {
-                userGoal,
-                pageContext: sidebar.pageContext,
-                scopedSubagentId: scopedSubagentIdRef.current ?? null,
-                // CR-023: what the routing offers on the current path, read when the conversation starts.
-                route: sidebar.route ? { subagentIds: sidebar.route.subagentIds, toolNames: sidebar.route.toolNames, toolsOf: sidebar.route.toolsOf } : null,
-            },
+            paramsNow(),
             { attachments: attachmentsRef.current, model: modelRef.current, openingMessage: userGoal },
         ).then((r) => { if (r) handleResult(r); });
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -117,9 +172,13 @@ export function OrchestratorRunner({ userGoal }: { userGoal: string }) {
     // ogni cambiamento rilevante di stato, e mostra il fallback deterministico se l'AI non è
     // disponibile invece di sparire.
     useEffect(() => {
-        if (dismissedRef.current) return;
+        // CR-033: while a step works, the panel shows it; the session comes back when the step ends.
+        if (dismissedRef.current || handoff) return;
         sidebar.openTask({
-            id: ORCHESTRATOR_TASK_ID, title: 'Agentico', icon: 'bot', agent, onApplied: handleResult,
+            id: ORCHESTRATOR_TASK_ID, title: 'Agentico', icon: 'bot', agent, onApplied: handleResult, turnParams: paramsNow,
+            // CR-033: saved at every turn: "new chat" asks nothing, the history marks it.
+            chat: { subagentId: ORCHESTRATOR_CHAT_ID, entityId: sessionIdRef.current }, savedToDisk: true, followsPage: true,
+            loadedTools, onUnloadTool: loadedStore.remove,
             scopedSubagentId: scopedSubagentIdRef.current,
             // Il carry-over (vedi PendingCarryOver in AgenticoContext.tsx) va prepeso GIÀ QUI,
             // non solo sul SubagentRunner post-handoff
@@ -129,6 +188,7 @@ export function OrchestratorRunner({ userGoal }: { userGoal: string }) {
             // segnalato: "appena premo invio la chat precedente non c'è più".
             precedingActivity: carryOverRef.current?.activity,
             onDismiss: () => {
+                if (stepRef.current) return;
                 dismissedRef.current = true;
                 if (agent.running) agent.stop();
                 sidebar.closeTask(ORCHESTRATOR_TASK_ID);
@@ -144,7 +204,56 @@ export function OrchestratorRunner({ userGoal }: { userGoal: string }) {
         // conversazione, anche dopo che il catalogo (verificato via localStorage `ai.models.*`)
         // aveva correttamente 73 modelli disponibili.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [agent.activity, agent.running, agent.error, agent.canContinue, agent.selectedModel, agent.modelsByProvider, agent.hasProviders, sidebar.openTask]);
+    }, [agent.activity, agent.running, agent.error, agent.canContinue, agent.selectedModel, agent.modelsByProvider, agent.hasProviders, sidebar.openTask, loadedTools, handoff]);
+
+    const saveSession = () => {
+        if (!sidebar.scope) return;
+        const snap = agent.snapshot();
+        if (!snap) return;
+        const activity = [...(carryOverRef.current?.activity ?? []), ...snap.activity];
+        if (!chatHasPersonMessage({ activity })) return;
+        saveEntityChat({
+            scopeId: sidebar.scope.id, subagentId: ORCHESTRATOR_CHAT_ID, entityId: sessionIdRef.current, params: {}, title: '',
+            history: snap.history, activity,
+        });
+    };
+
+    // CR-033: the session saved at every turn (when the person writes and when the reply is there), titled once
+    // the first reply is there; a session where the person never wrote is not kept (CR-011).
+    const wasRunningRef = useRef(false);
+    useEffect(() => {
+        const started = !wasRunningRef.current && agent.running;
+        const ended = wasRunningRef.current && !agent.running;
+        wasRunningRef.current = agent.running;
+        if ((!started && !ended) || !sidebar.scope) return;
+        if (resumingRef.current) {
+            if (ended) resumingRef.current = false;
+            return;
+        }
+        saveSession();
+        if (ended) void titleChat(ORCHESTRATOR_CHAT_ID, sessionIdRef.current, agent.selectedModel);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [agent.running]);
+
+    // CR-033: a step ended: its messages join the session, a line says how it went, the model hears of it with the
+    // next message, and the chat is the session's again. Saved at once (no turn of the session ran).
+    const [stepSaveNonce, setStepSaveNonce] = useState(0);
+    const handleStepEnd = (step: { activity: AgentActivityEntry[]; entityId?: string }) => {
+        const label = (handoff && findSubagentManifest(handoff.subagentId)?.label) || handoff?.subagentId || '';
+        const prompts = getAgenticoPrompts();
+        const outcomeForModel = step.entityId
+            ? interpolate(prompts.stepSaved ?? 'its result was saved as "{id}"', { id: step.entityId })
+            : prompts.stepClosed ?? 'the person closed it without saving its result';
+        agent.absorb(step.activity, interpolate(prompts.stepEnded ?? '[The step "{label}" ended: {outcome}.]', { label, outcome: outcomeForModel }));
+        agent.note(interpolate(t.stepDone, { label, outcome: step.entityId ? interpolate(t.stepSaved, { id: step.entityId }) : t.stepClosed }));
+        stepRef.current = false;
+        setHandoff(null);
+        setStepSaveNonce((value) => value + 1);
+    };
+    useEffect(() => {
+        if (stepSaveNonce) saveSession();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [stepSaveNonce]);
 
     useEffect(() => {
         return () => { sidebar.closeTask(ORCHESTRATOR_TASK_ID); };
@@ -170,7 +279,8 @@ export function OrchestratorRunner({ userGoal }: { userGoal: string }) {
         <SubagentRunner
             manifest={manifest} params={handoff.params}
             extraDestinations={extraDestinationsRef.current}
-            model={modelRef.current || undefined}
+            model={stepModelRef.current}
+            onStepEnd={handleStepEnd}
             // Se c'è un carry-over (stesso subagent, tab precedente ancora aperta), riusa il
             // SUO id — il nuovo SubagentRunner aggiorna quella tab in place invece di aprirne
             // una seconda — e prepende la SUA intera conversazione (già comprensiva del suo

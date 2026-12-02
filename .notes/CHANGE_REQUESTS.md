@@ -39,6 +39,128 @@
 | [CR-028](#cr-028--runner-di-proprietà-dei-namespace) | Runner di proprietà dei namespace, e `tenantOwned` dell'host | Alta | CR-027 | ✅ |
 | [CR-031](#cr-031--tre-livelli-app-organizzazione-progetto-namespace-organizzazioneprogetto) | Tre livelli: app, organizzazione, progetto; namespace `organizzazione/progetto` | Alta | CR-025, CR-027, CR-028, runner | ✅ |
 | [CR-032](#cr-032--harness-del-runner-chat-riaperta-modello-scelto-tenuto-modelli-aggiornati) | Harness del runner: chat riaperta, modello scelto tenuto, modelli aggiornati | Alta | CR-024, CR-026, CR-031 | ✅ |
+| [CR-033](#cr-033--una-sessione-che-segue-la-pagina-contesto-e-strumenti-a-ogni-messaggio-storico-delle-sessioni) | Una sessione che segue la pagina: contesto e strumenti a ogni messaggio, storico delle sessioni | Alta | CR-011, CR-018, CR-023, CR-032, runner 2.1.0 | 🔄 |
+
+---
+
+## CR-033 — Una sessione che segue la pagina: contesto e strumenti a ogni messaggio, storico delle sessioni
+
+**Stato:** 🔄 in progress
+**Issue:** [#33](https://github.com/sherpadvisorylab/llmnative-agentico/issues/33); runner [#2](https://github.com/sherpadvisorylab/llmnative-runner/issues/2)
+**Priorità:** Alta
+**Dipende da:** CR-011 (titoli), CR-018 (thread), CR-023 (routing), CR-032; runner 2.1.0 (strumenti per messaggio, CR gemella sul runner)
+**Piano:** `docs/piano-riordino.md`, anticipa una parte della fase 5 (chat) senza la cascata dei modelli
+
+### Motivazione
+
+Dalle prove manuali del CMS dopo la fase 1 (P4, 2/12/2026):
+- la chat resta aperta passando da una pagina all'altra, ma il contesto e gli strumenti restano quelli della pagina in
+  cui è partita: sulla lista dei componenti l'agente non sapeva di poter creare un componente, perché la chat era nata
+  sui temi;
+- lo storico mostra solo le chat legate a un'entità (un tema, un componente, un host): una conversazione con
+  l'orchestratore, senza un sotto agente che salva qualcosa, si perde alla chiusura;
+- un sotto agente avviato dall'orchestratore prende il posto della conversazione: finito il suo lavoro non si torna a
+  parlare con l'orchestratore nella stessa chat.
+
+Decisione con la persona (2/12/2026): una sola chat che segue la pagina, come fanno gli assistenti integrati nei
+prodotti (l'assistente resta aperto, il contesto della schermata viaggia con ogni messaggio). Gli strumenti della
+pagina sono quelli attivi; con una richiesta esplicita si possono usare anche gli altri strumenti abilitati.
+
+### Scope
+
+1. **Sessione che segue la pagina.** La sessione dell'orchestratore resta aperta alla navigazione. A ogni messaggio
+   Agentico ricalcola dove si trova la persona: regola della pagina (CR-023), suggerimenti dei componenti vivi
+   (`agenticoHint` degli anchor), sotto agenti e strumenti offerti sul percorso. Lo manda con il messaggio come blocco
+   "Dove si trova la persona ora", che non entra nella storia mostrata e non riscrive i turni precedenti. Il cambio di
+   pagina compare nella chat come evento sottile ("Ora su: Library › Components", CR-018), solo se nel frattempo è
+   stato scritto qualcosa.
+2. **Strumenti su due livelli.**
+   - Livello 1, quelli della pagina: i sotto agenti e gli strumenti che il routing offre sul percorso corrente sono
+     strumenti veri del turno.
+   - Livello 2, gli altri abilitati: un solo strumento `load_tools` elenca, con nome e riassunto, i sotto agenti e gli
+     strumenti abilitati nel routing ma non offerti su questa pagina. Il modello lo usa solo su richiesta esplicita
+     della persona ("usa il redirects manager"). Quelli caricati restano attivi per il resto della sessione e si vedono
+     come chip sopra il composer, che si possono togliere. Uno strumento disabilitato non è mai elencato. Il routing
+     resta una proposta, non un controllo d'accesso; l'approvazione degli strumenti rischiosi (CR-008) resta com'è.
+3. **Strumenti per messaggio sul runner (runner 2.1.0).** Oggi la chat del runner fissa gli strumenti all'avvio
+   (`chats.start`). `POST /v1/chats/:id/messages` accetta `tools`: sostituisce l'elenco della chat per quel messaggio
+   e i successivi; senza `tools` resta quello di prima. La configurazione MCP si scrive già a ogni messaggio, quindi
+   non serve riavviare il container. Client: `chats.send(id, text, { tools })`. L'harness di Agentico manda gli
+   strumenti correnti a ogni turno.
+4. **Sessioni generiche nello storico.** Una conversazione con l'orchestratore si salva come le chat per entità:
+   `subagentId: 'orchestrator'`, `entityId: 'session-<uuid>'`, a ogni turno (con la regola di CR-011: una chat in cui
+   la persona non ha scritto non si tiene). Titolo automatico dalla chat (CR-011). "Nuova chat" la chiude e ne apre
+   un'altra. Lo storico le mostra insieme alle chat per entità, in ordine di ultimo messaggio; riaprirne una riprende
+   la sessione con il contesto della pagina in cui si è ora.
+5. **Sotto agenti come passi della sessione.** L'handoff non sostituisce più la conversazione: il sotto agente gira
+   come passo della sessione (parte "passo": sotto agente · modello · stato), con il suo report e le destinazioni
+   dentro il passo. Finito il passo si torna a parlare con l'orchestratore nella stessa chat, che sa cosa ha prodotto
+   il passo. La chat per entità (`subagentId` + `entityId`) si salva ancora quando una destinazione scrive un'entità,
+   perché gli host la leggono (storico dell'host dei redirect, di un tema): contiene il passo e rimanda alla sessione.
+6. **Modello della sessione.** La sessione tiene il modello scelto; una sessione nuova parte dall'ultimo scelto (già
+   vero da 0.32.1 per i modelli del catalogo e del runner). Qui si estende al passo di un sotto agente, che usa il
+   modello della sessione salvo un modello proprio del sotto agente.
+
+Fuori scope: cascata dei modelli e menu per fonte (fase 5), pannello nuovo (fase 7), MCP dell'app (fase 6).
+
+### Compatibilità per gli host
+
+Nessuna API dell'host cambia in modo incompatibile: `startSubagent`, `startOrchestrator`, `resumeEntityChat`,
+`getEntityChat` e `commitEntityChat` restano. Un host senza `route` continua a offrire tutto (livello 2 vuoto). Le chat
+per entità salvate prima si riaprono come oggi. CMS, Playbook e CRM aggiornano solo la dipendenza; CRM e Playbook non
+usano l'orchestratore nel browser, quindi per loro cambia solo lo storico.
+
+### Decisioni (confermate il 2/12/2026)
+
+- **D1 — dove va il contesto della pagina.** Un blocco in testa al messaggio inviato al modello, non un
+  messaggio di sistema che cambia a ogni turno (la storia resta quella e funziona uguale sul catalogo e sul runner).
+- **D2 — durata degli strumenti caricati.** Per il resto della sessione, finché la persona non li toglie o
+  apre una nuova chat; non solo per il turno.
+- **D3 — sessioni generiche sul backend.** Stessa memorizzazione delle chat per entità
+  (`EntityChatBackend`), quindi nel CMS `agenticoChats/{uid}` senza modifiche allo schema.
+
+### Piano di realizzazione
+
+1. Runner 2.1.0: `tools` per messaggio (server, client, test), release.
+2. Agentico: contesto per messaggio ed evento di cambio pagina.
+3. Due livelli e `load_tools`, chip degli strumenti caricati.
+4. Sessioni generiche salvate, titolate, nello storico.
+5. Sotto agenti come passi, ritorno all'orchestratore.
+6. Release 0.33.0, aggiornamento del CMS, ripetizione di P4.
+
+### Criteri di accettazione
+
+- [ ] AC1: avviata la chat sui temi e passati alla lista dei componenti, alla domanda "creami un componente da questo
+  HTML" l'orchestratore usa html-to-liquid senza aprire una nuova chat.
+- [ ] AC2: il cambio di pagina compare nella chat come evento; il messaggio successivo porta il contesto della pagina
+  nuova, quello vecchio no.
+- [ ] AC3: su una pagina dove il redirects manager non è offerto, "usa il redirects manager" lo carica con
+  `load_tools` e lo usa; senza richiesta esplicita non viene caricato. Uno strumento disabilitato non compare mai.
+- [ ] AC4: sul runner, un messaggio con strumenti diversi da quelli dell'avvio usa quelli nuovi senza riavviare la chat.
+- [ ] AC5: una conversazione con il solo orchestratore compare nello storico con un titolo, e si riapre.
+- [ ] AC6: "Nuova chat" chiude la sessione e ne apre una vuota; la precedente resta nello storico.
+- [ ] AC7: dopo un passo di html-to-liquid salvato in libreria si continua a parlare con l'orchestratore nella stessa
+  chat; la chat per entità del componente esiste ancora e si riapre dalla lista dell'host.
+- [ ] AC8: il passo di un sotto agente usa il modello della sessione.
+
+### Realizzazione (3/12/2026)
+
+- Runner 2.1.0 pubblicato: `tools` per messaggio (runner #2).
+- Contesto per messaggio: `useAgent.sendMessage(text, { params })` rilegge parametri e strumenti; l'orchestratore li
+  prende da `AgenticoTask.turnParams` e mette "Dove si trova la persona ora" in testa al messaggio (D1); evento di
+  cambio pagina (`kind: 'event'`, due di fila: resta l'ultimo).
+- Due livelli: `load_tools` (solo su richiesta esplicita), `createLoadedToolsStore` per la sessione (D2), chip
+  togliibili; `AgentDefinition.reloadTools`: sul catalogo gli strumenti si rileggono tra una chiamata e l'altra, su
+  un harness il turno prosegue una volta con quelli nuovi.
+- Sessioni nello storico (`ORCHESTRATOR_CHAT_ID`, `session-<uuid>`, D3), titolate, riaperte senza chiamare il modello.
+- Passi: il passo finisce quando una destinazione cliccata scrive un'entità, o con "Torna alla chat"; i suoi messaggi
+  entrano nella sessione, il modello lo sa con il messaggio dopo (`useAgent.absorb`); l'auto-apply (redirects) non
+  chiude il passo. L'orchestratore ignora la chiusura del suo task mentre un passo prende il pannello.
+
+### Verifica
+
+Test unitari per contesto per messaggio, `load_tools`, sessioni salvate e passi; test del runner per `tools` per
+messaggio; suite e build di Agentico e runner; nel CMS typecheck e suite con 0.33.0, poi P4 ripetuta a mano.
 
 ---
 
