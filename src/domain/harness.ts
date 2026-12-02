@@ -134,6 +134,17 @@ export function harnessTranscript(activity: readonly EntityChatActivityEntry[]):
         .join('\n\n');
 }
 
+/**
+ * The chat is no longer on the harness (the runner closed it to make room, or restarted): the executor starts it
+ * again, with the chat so far, and the person sees only the answer.
+ */
+export class HarnessChatGone extends Error {
+    constructor() {
+        super('chat-gone');
+        this.name = 'HarnessChatGone';
+    }
+}
+
 const newChatId = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), (byte) => byte.toString(16).padStart(2, '0')).join('');
 
 export type HarnessExecutorOptions = {
@@ -170,24 +181,22 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
                 chatId = newChatId();
             }
             const text = turn.text || (turn.answers ? turn.answers.answers.map((answer) => answer.values.join(', ')).join('\n') : '');
-            let prompt: string;
-            if (first) {
+            const promptOf = (starting: boolean, fresh: boolean) => {
+                if (!starting) return applyMicroPrompts(definition.buildFollowUpPrompt(text, turn.params, turn.context), definition.microPromptIds);
                 const before = harnessTranscript(turn.rewound?.activity ?? options.earlier?.() ?? []);
                 const brief = applyMicroPrompts(definition.buildPrompt(turn.params, turn.context), definition.microPromptIds);
                 // On the first turn of the chat the brief holds the request already (as on the AI catalog); in the
                 // middle of the chat, or taken back to a message, the message being sent comes after the chat so far.
-                prompt = [
+                return [
                     brief,
                     ...(before ? ['', options.chatSoFar ?? '## The chat so far', '', before] : []),
-                    ...(text && !(turn.first && !turn.rewound) ? ['', '---', '', text] : []),
+                    ...(text && !fresh ? ['', '---', '', text] : []),
                 ].join('\n');
-            } else {
-                prompt = applyMicroPrompts(definition.buildFollowUpPrompt(text, turn.params, turn.context), definition.microPromptIds);
-            }
-            const reply = await harness.turn({
+            };
+            const run = (starting: boolean, fresh: boolean) => harness.turn({
                 chatId,
-                first,
-                prompt,
+                first: starting,
+                prompt: promptOf(starting, fresh),
                 model: turn.model ?? '',
                 tools: tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: toJsonSchema(tool.inputSchema) })),
                 callTool: (name, input) => runHostTool(tools, name, input, turn, options.labels),
@@ -196,6 +205,12 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
                 onText: turn.onText,
                 onReasoning: turn.onReasoning,
                 onStep: turn.onStep,
+            });
+            const reply = await run(first, Boolean(turn.first && !turn.rewound)).catch((error: unknown) => {
+                // The chat is gone from the harness: a new one, with the chat so far, and the message after it.
+                if (!(error instanceof HarnessChatGone) || first) throw error;
+                chatId = newChatId();
+                return run(true, false);
             });
             const result = definition.parseResponse(reply.text, turn.params, turn.context);
             return { text: reply.text, ...(result !== null && result !== undefined ? { result } : {}) };

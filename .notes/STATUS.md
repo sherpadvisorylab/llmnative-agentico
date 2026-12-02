@@ -7,16 +7,17 @@
 
 | Area | Verified real state | Target / gap |
 |------|---------------------|--------------|
-| Package | `@llmnative/agentico` 0.31.0 (published from the tag by GitHub Actions), entries `.` and `./server`. Peers: `@llmnative/react` ^3.22.0, `react`/`react-dom` ^19.2, `zod` ^3.24; dependencies `zod-to-json-schema`, `@llmnative/runner` ^1.5.0. | — |
+| Package | `@llmnative/agentico` 0.32.0 (published from the tag by GitHub Actions), entries `.` and `./server`. Peers: `@llmnative/react` ^3.22.0, `react`/`react-dom` ^19.2, `zod` ^3.24; dependencies `zod-to-json-schema`, `@llmnative/runner` ^1.5.0. | — |
 | Host contract | Registration APIs (subagents, destinations, reports, cross-agent tools), prompt pack, chat store key, `<AgenticoProvider scope>`, `agentico` i18n namespace. No host-specific code in the package. | — |
 | Hosts | `llmnative-cms` (migrated from its internal `src/agentico`), `llmnative-playbook` (planned). | Playbook integration. |
 | UI | Composed with `@llmnative/react` components, except three hand-rolled controls inherited from the CMS. | CR-002. |
-| Tests | 32 files / 154 tests (Vitest, happy-dom; the server in node). | — |
+| Tests | 32 files / 158 tests (Vitest, happy-dom; the server in node). | — |
 
 ## Completed change requests
 
 | CR | State | Evidence |
 |----|-------|----------|
+| CR-032 | Done | Harness del runner: `HarnessChatGone` (chat riaperta con la chat fin lì), modello scelto tenuto alla partenza di una chat, modelli riletti alla chiusura delle impostazioni e al ritorno sulla scheda, `AgenticoBackendOptions.id` con i modelli letti l'ultima volta subito visibili. 158 test. Released in 0.32.0. Issue #32. |
 | CR-031 | Done | Three levels: identity app/organization/project, `projects` of the app, `naming` legacy (default) / organization, `scopeOf`, memory `<organization>:<project>`, runner paired `{ app }` (runner 2.0.0) with `needs-grant` and labels, `migrateAgenticoNamespaces` with the memory moved by copy. 32 files / 154 tests; Playbook 698/698, CMS 575/575, CRM 976/981 (baseline) against the local packages. Released in 0.31.0. Issue #31. |
 | CR-030 | Done | The subscriptions on the runner: `RunnerAccounts` 1.4.0 in the runner of the namespace with, under each subscription, its default model and reasoning (`runner-defaults`, `backend.runnerDefaults`, `AgenticoHarness.defaultModel`); the modals of the settings on the right, stacked; PATCH forwarded. Verified in Playbook against the local builds. Released in 0.28.0. Issue #30. |
 | CR-029 | Done | Models of the host in the settings (`settings.models`): the default model among the models of a host that keeps the AI providers on its server, kept by its store. Verified in the CRM against the local build (typecheck, 899 tests, build). Released in 0.27.0. Issue #29. |

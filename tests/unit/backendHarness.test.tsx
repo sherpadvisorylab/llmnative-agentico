@@ -1,9 +1,12 @@
 import React, { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, waitFor } from '@testing-library/react';
 import { DataProvider, I18nProvider, MockDataProvider } from '@llmnative/react';
 import { MemoryRouter } from 'react-router-dom';
-import { AgenticoProvider, agenticoTranslations, createAgenticoBackend, type AgenticoSettingsConfig } from '../../src';
+import { AgenticoProvider, agenticoTranslations, createAgenticoBackend, type AgenticoBackend, type AgenticoSettingsConfig } from '../../src';
+import { BackendHarness, cachedHarnessModels } from '../../src/presentation/BackendHarness';
+import { AgenticoSettingsProvider, useAgenticoSettings } from '../../src/presentation/AgenticoSettingsContext';
+import type { AgenticoHarness } from '../../src/domain/harness';
 import { defaultHarnessModel, withReasoning } from '../../src/backend/runnerHarness';
 
 // CR-026: the harness of the runner of the namespace reads its models once per backend, however often the host
@@ -69,3 +72,72 @@ describe('the defaults of the subscriptions (CR-030)', () => {
         expect(withReasoning({ provider: 'claude-code', model: 'opus' }, undefined)).toEqual({ provider: 'claude-code', model: 'opus' });
     });
 });
+
+// The models of the runner in the composer: shown at once from the last read, read again when the settings close (a
+// subscription connected or taken away) and when the person comes back to the tab.
+const providers = (count: number) => ({ providers: count ? [{ id: 'claude-code', kind: 'subscription', models: ['sonnet'], accounts: count, available: count, yours: 0, tenant: count }] : [] });
+
+function backendOf(read: () => unknown, id?: string): AgenticoBackend {
+    return {
+        ...(id ? { id } : {}),
+        runner: () => ({ models: async () => read() }),
+        runnerDefaults: { get: async () => ({}) },
+    } as unknown as AgenticoBackend;
+}
+
+let settingsPanel: ReturnType<typeof useAgenticoSettings> | undefined;
+function SettingsProbe() {
+    settingsPanel = useAgenticoSettings();
+    return null;
+}
+
+function mount(backend: AgenticoBackend) {
+    const offered: Array<AgenticoHarness | null> = [];
+    render(
+        <I18nProvider>
+            <AgenticoSettingsProvider config={{ backend }}>
+                <SettingsProbe />
+                <BackendHarness backend={backend} onChange={(harness) => offered.push(harness)} />
+            </AgenticoSettingsProvider>
+        </I18nProvider>,
+    );
+    const last = () => offered.at(-1)?.models().map((model) => model.value) ?? null;
+    return { offered, last };
+}
+
+describe('the models of the runner in the composer', () => {
+    afterEach(() => localStorage.clear());
+
+    it('are read again when the settings close: a subscription connected shows without a reload', async () => {
+        let accounts = 0;
+        const read = vi.fn(() => providers(accounts));
+        const { last } = mount(backendOf(read));
+        await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+        expect(last()).toBeNull();
+        act(() => settingsPanel!.open());
+        accounts = 1;
+        act(() => settingsPanel!.close());
+        await waitFor(() => expect(last()).toEqual(['runner:claude-code/sonnet']));
+    });
+
+    it('are read again when the person comes back to the tab', async () => {
+        let accounts = 1;
+        const { last } = mount(backendOf(() => providers(accounts)));
+        await waitFor(() => expect(last()).toEqual(['runner:claude-code/sonnet']));
+        accounts = 0;
+        act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+        await waitFor(() => expect(last()).toBeNull());
+    });
+
+    it('with an id, the ones read last are shown at once, before the runner answers', async () => {
+        let answer!: (value: unknown) => void;
+        const pending = new Promise((resolve) => { answer = resolve; });
+        localStorage.setItem('agentico.harness.models.demo', JSON.stringify([{ label: 'Claude Code · sonnet', value: 'runner:claude-code/sonnet', group: 'Claude Code' }]));
+        const { last } = mount(backendOf(() => pending, 'demo'));
+        expect(last()).toEqual(['runner:claude-code/sonnet']);
+        await act(async () => { answer(providers(0)); });
+        await waitFor(() => expect(last()).toBeNull());
+        expect(cachedHarnessModels('demo')).toEqual([]);
+    });
+});
+

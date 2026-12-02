@@ -387,7 +387,7 @@ export function useAgent<TParams, TContext, TResult>(
         remoteModelRef.current = model;
         setRemoteModelState(model);
     };
-    const offerRemoteModels = (params: TParams) => {
+    const offerRemoteModels = (params: TParams, chosen?: string) => {
         const offered = executor?.models?.(params) ?? [];
         remoteModelsRef.current = offered;
         setRemoteModels(offered);
@@ -396,7 +396,9 @@ export function useAgent<TParams, TContext, TResult>(
         setCatalogProvidersState(allowed);
         // A model of the catalog the chat does not allow is not the one it starts with: the executor's first.
         const fallback = alongside && !allowedIn(allowed, selectedModel) ? offered[0]?.value : undefined;
-        setRemoteModel(executor?.defaultModel?.(params) ?? fallback ?? '');
+        // The model the person picked stays, while it is still offered: a new chat does not take it back to the default.
+        const kept = [chosen, remoteModelRef.current].find((model) => !!model && offered.some((item) => item.value === model));
+        setRemoteModel(kept ?? executor?.defaultModel?.(params) ?? fallback ?? '');
     };
 
     /** A turn of a remote agent (CR-003): the text of the person goes to the executor as typed and
@@ -963,7 +965,7 @@ export function useAgent<TParams, TContext, TResult>(
                 return await runRemoteTurn(opts?.openingMessage ?? '', true, undefined, undefined, await filesFor(opts?.attachments));
             }
             if (alongside) {
-                offerRemoteModels(params);
+                offerRemoteModels(params, opts?.model);
                 remoteStartedRef.current = false;
                 const picked = opts?.model || remoteModelRef.current;
                 if (isRemoteModel(picked)) {

@@ -38,6 +38,39 @@
 | [CR-027](#cr-027--memorie-di-proprietà-dei-namespace) | Memorie di proprietà dei namespace: ogni tenant amministra le sue | Alta | CR-025 | ✅ |
 | [CR-028](#cr-028--runner-di-proprietà-dei-namespace) | Runner di proprietà dei namespace, e `tenantOwned` dell'host | Alta | CR-027 | ✅ |
 | [CR-031](#cr-031--tre-livelli-app-organizzazione-progetto-namespace-organizzazioneprogetto) | Tre livelli: app, organizzazione, progetto; namespace `organizzazione/progetto` | Alta | CR-025, CR-027, CR-028, runner | ✅ |
+| [CR-032](#cr-032--harness-del-runner-chat-riaperta-modello-scelto-tenuto-modelli-aggiornati) | Harness del runner: chat riaperta, modello scelto tenuto, modelli aggiornati | Alta | CR-024, CR-026, CR-031 | ✅ |
+
+---
+
+## CR-032 — Harness del runner: chat riaperta, modello scelto tenuto, modelli aggiornati
+
+**Stato:** ✅ done (0.32.0)
+**Issue:** [#32](https://github.com/sherpadvisorylab/llmnative-agentico/issues/32)
+**Priorità:** Alta
+**Dipende da:** CR-024, CR-026, CR-031; runner 2.0.1
+
+### Motivazione
+Dalle prove manuali del CMS (fase 1, 2/12/2026): il runner pieno rispondeva `busy` perché ogni conversazione lasciava
+aperta la sua chat; il selettore tornava al primo modello del catalogo dopo il primo invio (la domanda andava comunque
+al modello scelto); un abbonamento collegato non compariva tra i modelli senza ricaricare; gli abbonamenti comparivano
+in ritardo all'apertura della pagina.
+
+### Scope
+- `HarnessChatGone`: una chat che il runner non ha più (`no-chat`) si riapre con la chat fin lì (il runner 2.0.1 chiude
+  la chat inattiva più vecchia della persona per far posto).
+- `useAgent`: il modello scelto resta quando parte una chat nuova, finché è offerto.
+- `BackendHarness`: rilegge i modelli alla chiusura delle impostazioni e al ritorno sulla scheda; con
+  `AgenticoBackendOptions.id` mostra subito quelli letti l'ultima volta (`cachedHarnessModels`).
+
+### Criteri di accettazione
+- [x] AC1: una chat chiusa dal runner riparte con la chat fin lì, senza errore.
+- [x] AC2: dopo il primo invio il selettore mostra il modello scelto.
+- [x] AC3: un abbonamento collegato compare senza ricaricare la pagina.
+- [x] AC4: con `id`, gli abbonamenti si vedono subito all'apertura.
+
+### Verifica
+`tests/unit/harness.test.tsx` (chat riaperta, modello tenuto), `tests/unit/backendHarness.test.tsx` (3 nuovi: chiusura
+delle impostazioni, ritorno sulla scheda, modelli salvati). Suite 32 file / 158 test, build ok. Prova nel CMS: P4.
 
 ---
 

@@ -62,9 +62,16 @@ export type AgenticoBackendOptions = {
     fetch?: typeof fetch;
     /** How often an installation reads its log. */
     pollMs?: number;
+    /**
+     * What tells this backend apart in the browser (e.g. the tenant): the models of the runner last read are shown
+     * at once next time, then read again. None: they are read each time before they are shown.
+     */
+    id?: string;
 };
 
 export interface AgenticoBackend {
+    /** What tells this backend apart in the browser (`AgenticoBackendOptions.id`). */
+    id?: string;
     me(): Promise<AgenticoMe>;
     /** Cloud: the providers of the framework with the keys of the namespace (or of another, for the platform). */
     connections(namespace?: string): AIConnectionStore;
@@ -187,6 +194,7 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
     const runnerClient = (path: string) => new RunnerClient({ url: `${base}/${path}`, ...(options.fetch ? { fetch: options.fetch } : {}), ...(options.headers ? { headers: options.headers } : {}) });
 
     return {
+        ...(options.id ? { id: options.id } : {}),
         me: () => call<AgenticoMe>('GET', '/me'),
         connections,
         fleet,

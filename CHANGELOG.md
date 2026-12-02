@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-02
+
+### Added
+- CR-032 (#32): `AgenticoBackendOptions.id` (and `AgenticoBackend.id`): the models of the runner read last are shown at
+  once next time, then read again (`cachedHarnessModels`). `HarnessChatGone`.
+
+### Fixed
+- A chat the runner no longer has (closed to make room, runner 2.0.1, or after a restart) starts again with the chat so
+  far: the person sees only the answer.
+- The model picked stays picked when a chat starts (the picker went back to the first model of the catalog; the
+  question went to the model picked anyway).
+- The models of the runner are read again when the settings close (a subscription connected or taken away) and when
+  the person comes back to the tab: no reload needed.
+
 ## [0.31.0] - 2026-12-02
 
 ### Added

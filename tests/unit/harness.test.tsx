@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@llmnative/react';
-import { createHarnessExecutor, runHostTool, useAgent, type AgentDefinition, type AgentExecutorTurn, type AgentTool, type AgenticoHarness, type AgenticoHarnessTurn } from '../../src';
+import { createHarnessExecutor, HarnessChatGone, runHostTool, useAgent, type AgentDefinition, type AgentExecutorTurn, type AgentTool, type AgenticoHarness, type AgenticoHarnessTurn } from '../../src';
 import { AgenticoHarnessContext } from '../../src/presentation/harnessContext';
 
 // CR-024: models of the host that run their own loop of tools, for every agent without an executor of its own.
@@ -140,6 +140,30 @@ describe('an agent on the harness', () => {
         expect(turns[1].prompt).toBe('Brief for acme.com: a landing page\n\n## The chat so far\n\nPerson: a landing page\n\nAgent: Here it is.\n\n---\n\nmake it green');
     });
 
+    it('the chat gone from the harness (the runner made room): a new one with the chat so far, the person sees only the answer', async () => {
+        const { harness, turns } = fakeHarness();
+        let gone = false;
+        const turn = harness.turn;
+        harness.turn = async (next) => {
+            if (gone && !next.first) {
+                turns.push(next);
+                throw new HarnessChatGone();
+            }
+            return turn(next);
+        };
+        const executor = createHarnessExecutor(definition(), harness, { labels, earlier: () => [
+            { id: 'u1', kind: 'user', label: 'You', status: 'done', detail: 'a landing page' },
+            { id: 't1', kind: 'thinking', label: '', status: 'done', detail: 'reply 1' },
+        ] });
+        await executor.turn(executorTurn({ text: 'a landing page' }));
+        gone = true;
+        const answer = await executor.turn(executorTurn({ first: false, text: 'make it blue' }));
+        expect(answer.text).toBe('reply 3');
+        expect(turns[2]).toMatchObject({ first: true });
+        expect(turns[2].chatId).not.toBe(turns[0].chatId);
+        expect(turns[2].prompt).toBe('Brief for acme.com: a landing page\n\n## The chat so far\n\nPerson: a landing page\n\nAgent: reply 1\n\n---\n\nmake it blue');
+    });
+
     it('is offered next to the AI catalog for an agent without an executor, and answers the turns of its models', async () => {
         const { harness, turns } = fakeHarness();
         const wrapper = ({ children }: { children: React.ReactNode }) => (
@@ -154,5 +178,7 @@ describe('an agent on the harness', () => {
         await act(async () => { expect(await pending).toEqual({ said: 'reply 1' }); });
         expect(result.current.remoteModels.map((model) => model.value)).toEqual(['runner:claude-code/sonnet']);
         expect(turns[0].prompt).toBe('Brief for acme.com: a landing page');
+        // The model picked stays picked once the chat has started (not taken back to the first of the catalog).
+        expect(result.current.selectedModel).toBe('runner:claude-code/sonnet');
     });
 });

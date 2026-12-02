@@ -4,7 +4,7 @@
 // calls the tools back in the app.
 import { noCreditUntil, RunnerError, type RunnerChatModel, type RunnerClient, type RunnerModels } from '@llmnative/runner/client';
 import type { AgentExecutorModel } from '../domain/agentDefinition';
-import type { AgenticoHarness, AgenticoHarnessTurn } from '../domain/harness';
+import { HarnessChatGone, type AgenticoHarness, type AgenticoHarnessTurn } from '../domain/harness';
 import type { AgenticoRunnerDefault } from './agenticoBackend';
 
 export type RunnerHarnessTexts = {
@@ -85,7 +85,7 @@ export function createRunnerHarness(
     texts: RunnerHarnessTexts,
     initial: AgentExecutorModel[] = [],
     loadDefaults?: () => Promise<Record<string, AgenticoRunnerDefault>>,
-): AgenticoHarness & { refresh(): Promise<AgentExecutorModel[]> } {
+): AgenticoHarness & { refresh(): Promise<AgentExecutorModel[]>; models(): AgentExecutorModel[] } {
     let models = initial;
     let defaults: Record<string, AgenticoRunnerDefault> = {};
     return {
@@ -132,6 +132,8 @@ export function createRunnerHarness(
                 }
             } catch (error) {
                 if (turn.signal.aborted) throw error;
+                // The runner closed the chat (to make room, or it restarted): Agentico starts it again.
+                if (!turn.first && error instanceof RunnerError && error.status === 404 && error.code === 'no-chat') throw new HarnessChatGone();
                 throw failureOf(error, texts);
             }
             if (reasoning) turn.onReasoning(reasoning, { done: true });

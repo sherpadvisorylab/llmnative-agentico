@@ -141,6 +141,7 @@ export { registerSubagentControls, getSubagentControls, type SubagentControls, t
 // CR-024: the harness of the host
 export {
     createHarnessExecutor,
+    HarnessChatGone,
     harnessTranscript,
     runHostTool,
     type AgenticoHarness,
