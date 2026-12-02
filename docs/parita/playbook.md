@@ -50,7 +50,7 @@ migrazione si fa sugli stessi repository e sulla stessa finestra.
 | # | Funzionalità | Verifica | Prima | Dopo |
 |---|---|---|---|---|
 | E1 | Dispatcher dei turni: priorità, parallelismo, failure → blocked, Interrupted, ripresa, risposte alle domande | `runner/dispatcher`, `domain/runnerTurns`, `domain/openQuestions`, `domain/waitingQuestions`, `server/dispatcher` | ✅ | |
-| E2 | Dispatcher come modulo del runner (`/v1/modules/playbook/*`, webhook `/hooks/playbook/<company>/webhook`) | `runner/module`, `server/runnerSync` | ✅ | |
+| E2 | Dispatcher come modulo del runner (`/v1/modules/playbook/*`, webhook `/hooks/playbook/<company>/webhook`) | `runner/module`, `server/runnerSync` | ✅ | ✅ fase 1: tenant `<company>` (modulo 0.61.0 con `renameTenant`); `/state` 200 per le 4 organizzazioni |
 | E3 | Provider e modelli per agente, ordine e cambio account a credito finito; abbonamento Claude Code; effort | `domain/claudeCode`, `runner/claudeCode`, `runner/copyClaudeAccounts`, `server/ai` | ✅ | |
 | E4 | Gate CI e crediti CI | `domain/ciGate`, `domain/ciCredits`, `runner/ciGate`, `server/ci`, `server/ciCredits`, `server/ciStatus`, `domain/projectCi` | ✅ | |
 | E5 | Ciclo di release con QA, release watch e rollout watch (CD) | `server/release`, `server/releaseWatch`, `server/rolloutWatch`, `server/deploy` | ✅ | |
@@ -77,7 +77,7 @@ migrazione si fa sugli stessi repository e sulla stessa finestra.
 |---|---|---|---|---|
 | G1 | Jonny (`project-chat`): 20 tools (sapere, CR, CI, journal, attività, turni, impostazioni, bozze e apertura di CR, priorità, pausa, rilasci, deploy), 5 con approvazione | `application/projectChat`, `presentation/projectThreadEvents`, `server/chatSources` | ✅ | |
 | G2 | Sotto agente `design` nel pannello | `domain/design` | ✅ | |
-| G3 | Server di Agentico nello studio (`/api/agentico/<company>`, `tenantOwned`, abbinamento dei runner, chiavi dei tenant), chat in `.data/chats` | `server/agentico`, `server/api` | ✅ | |
+| G3 | Server di Agentico nello studio (`/api/agentico/<company>`, `tenantOwned`, abbinamento dei runner, chiavi dei tenant), chat in `.data/chats` | `server/agentico`, `server/api` | ✅ | ✅ fase 1: app `playbook`, organizzazione = company, progetto = repository; test 702/702 |
 | G4 | Statistiche e KPI, uso di GitHub, log dei turni, valutazione ESLOC/COCOMO con le tariffe umane | `domain/stats`, `domain/statsContext`, `domain/githubUsageStats`, `domain/humanRates`, `runner/usage`, `runner/turnLogs`, `runner/githubUsage`, `runner/valuation`, `server/usage` | ✅ | |
 | G5 | Attività di un progetto e azioni sulle issue | `domain/activity`, `domain/issueActions`, `server/issueActions`, `domain/turnSteps` | ✅ | |
 | G6 | Notifiche | `server/notifications` | ✅ | |
@@ -96,7 +96,18 @@ migrazione si fa sugli stessi repository e sulla stessa finestra.
 - **P2 Pacchetto per l'IDE**: scarica il pacchetto di un progetto per Claude Code e verifica skill, `.playbook/*`, memoria via MCP e chiave nel `.env`.
 - **P3 Jonny**: in chat apri una bozza di CR e approvala, consulta CI e attività, avvia e chiudi un rilascio di prova.
 
+## Fase 1 (2 dicembre 2026)
+Fatta in produzione: immagine del runner di Playbook 0.61.0 (modulo che tiene il tenant di ogni company e lo segue
+con `renameTenant`) su `sherpalab` e `codemegreen` (backup di `.env` e `compose.yaml`, su `codemegreen` aggiornato solo
+il servizio del runner, non supermemory); `migrate-tenants --apply` con backup `/data/backup-pre-playbook-migration.tgz`:
+`playbook-sherpalab`, `playbook-voltab-energy`, `playbook-consuletica` (fuso con `consuletica` del CRM: gli stessi 3
+abbonamenti, nessun doppione) e `playbook-codemegreenlab` sulle loro company; `playbook` (la macchina) resta. Studio:
+commit `ce0ee33`, dati migrati con `scripts/migra-agentico.mjs --apply` (copia in `records.json.bak-pre-cr031`), i 4
+contenitori `playbook-<company>` (un documento di verifica ciascuno) copiati sotto `<company>`. Verifica: per ogni
+organizzazione Agentico raggiunge il suo tenant e il dispatcher risponde. Restano: il turno vero (E8/P1), i vecchi
+contenitori da togliere con `removeMoved`.
+
 ## Note per la migrazione
 - `docs/playbook-model.md` §8.7 e la parte di `AGENTS.md` sugli accessi `pa_` sono superate: il dispatcher non fa più chat per altri progetti. Vanno aggiornate.
-- Il modulo del runner è `FROM llmnative-runner:1.4.0`, mentre il runner è alla 1.5.0: si allinea in fase 0.
-- Il namespace di oggi è `playbook-<company>`. Il nuovo è `organizzazione/progetto` (D1), con lo spostamento della memoria come strumento.
+- Il modulo del runner è su llmnative-runner 2.0.0 (immagine 0.61.0).
+- Namespace migrati il 2 dicembre 2026: `<company>` per record e tenant, `<company>:<repo>` per la memoria (già usato).
