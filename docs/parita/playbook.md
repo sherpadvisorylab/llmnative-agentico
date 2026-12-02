@@ -56,7 +56,7 @@ migrazione si fa sugli stessi repository e sulla stessa finestra.
 | E5 | Ciclo di release con QA, release watch e rollout watch (CD) | `server/release`, `server/releaseWatch`, `server/rolloutWatch`, `server/deploy` | ✅ | |
 | E6 | Local run | `server/localRuns` | ✅ | |
 | E7 | Installer, auto-update, Coolify del runner (passano nel pacchetto runner, D7) | `server/installer`, `server/autoUpdate`, `server/coolify`, `presentation/serverAutoUpdate`, `runner/docker` | ✅ | |
-| E8 | Un turno vero su un'issue di prova, dall'etichetta `needs:` al commento con l'uso | prova manuale P1 | ⬜ | |
+| E8 | Un turno vero su un'issue di prova, dall'etichetta `needs:` al commento con l'uso | prova manuale P1 | ⬜ | ✅ 2/12/2026, sherpalab/testt#3: analyst con l'abbonamento del tenant `sherpalab` (`t:36f7a3fc`, claude-sonnet-5-5), claim, uscita con `transition` su `analyst-blocked-human` (domande aperte giuste: niente pagina Contatti, orari mancanti), commento con l'uso (0,095 $, 43 s) |
 
 ## Sapere, memoria, progettazione
 
@@ -104,7 +104,7 @@ il servizio del runner, non supermemory); `migrate-tenants --apply` con backup `
 abbonamenti, nessun doppione) e `playbook-codemegreenlab` sulle loro company; `playbook` (la macchina) resta. Studio:
 commit `ce0ee33`, dati migrati con `scripts/migra-agentico.mjs --apply` (copia in `records.json.bak-pre-cr031`), i 4
 contenitori `playbook-<company>` (un documento di verifica ciascuno) copiati sotto `<company>`. Verifica: per ogni
-organizzazione Agentico raggiunge il suo tenant e il dispatcher risponde. Restano: il turno vero (E8/P1), i vecchi
+organizzazione Agentico raggiunge il suo tenant e il dispatcher risponde. Il turno vero (E8) è passato su sherpalab/testt#3. Restano i vecchi
 contenitori da togliere con `removeMoved`.
 
 ## Note per la migrazione
