@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useProxy } from '@llmnative/react';
 import type { SubagentManifest } from '../domain/subagentManifest';
 import { getDestinationRegistry } from '../domain/destinationRegistry';
+import { subagentAppOptions } from '../domain/subagentRegistry';
 import { JSON_EXPORT_DESTINATION_ID, jsonExportDestination } from '../domain/jsonExportDestination';
 import type { ResultDestination } from '../domain/resultDestination';
 import { interpolate } from '@llmnative/react';
@@ -53,7 +54,7 @@ export function ResultDestinationPicker({
     // conoscere da solo.
     const registry = getDestinationRegistry();
     const destinationMap = new Map<string, ResultDestination>();
-    manifest.destinationIds.forEach((id: string) => { const d = registry[id]; if (d) destinationMap.set(id, d); });
+    (subagentAppOptions(manifest).destinationIds ?? []).forEach((id: string) => { const d = registry[id]; if (d) destinationMap.set(id, d); });
     (extraDestinations ?? []).forEach((d) => destinationMap.set(d.id, d));
     destinationMap.set(jsonExportDestination.id, jsonExportDestination);
     const destinations = Array.from(destinationMap.values());

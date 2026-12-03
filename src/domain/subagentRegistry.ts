@@ -7,13 +7,49 @@
 // livello di modulo, prima che qualunque componente sotto AgenticoProvider possa leggerli.
 import type { SubagentManifest } from './subagentManifest';
 
+/**
+ * CR-035: what the app decides about a subagent in its browser, out of the card: where its index is, where its results
+ * may go, and those applied by themselves.
+ */
+export interface SubagentAppOptions {
+    /** The route of the durable index of what it made (the card of a tools page navigates there). */
+    indexPath?: string;
+    /** The ids of the `ResultDestination`s that take its result ('json-export' is always offered). */
+    destinationIds?: string[];
+    /** Those of `destinationIds` applied by themselves to every result. */
+    autoApplyDestinationIds?: string[];
+}
+
 let registry: ReadonlyArray<SubagentManifest<any, any, any>> = [];
+let appOptions: Readonly<Record<string, SubagentAppOptions>> = {};
+const warned = new Set<string>();
 
 /** Chiamata dall'host UNA VOLTA, a livello di modulo (non dentro un componente React) — un
  * secondo giro SOSTITUISCE il registro precedente, non lo somma: niente doppie registrazioni
- * accidentali (es. da un hot-reload) da dover deduplicare a valle. */
-export function registerSubagents(manifests: ReadonlyArray<SubagentManifest<any, any, any>>): void {
+ * accidentali (es. da un hot-reload) da dover deduplicare a valle. `options`: what the app decides
+ * about each subagent, by its id (CR-035). */
+export function registerSubagents(manifests: ReadonlyArray<SubagentManifest<any, any, any>>, options: Readonly<Record<string, SubagentAppOptions>> = {}): void {
     registry = manifests;
+    appOptions = options;
+}
+
+/**
+ * The options of the app for a subagent: those given to `registerSubagents`, else the fields of the manifest of before
+ * (read for a minor, with a warning once per subagent).
+ */
+export function subagentAppOptions(manifest: SubagentManifest<any, any, any>): SubagentAppOptions {
+    const given = appOptions[manifest.id] ?? {};
+    const old: SubagentAppOptions = {
+        ...(manifest.indexPath !== undefined ? { indexPath: manifest.indexPath } : {}),
+        ...(manifest.destinationIds !== undefined ? { destinationIds: manifest.destinationIds } : {}),
+        ...(manifest.autoApplyDestinationIds !== undefined ? { autoApplyDestinationIds: manifest.autoApplyDestinationIds } : {}),
+    };
+    const fromManifest = (Object.keys(old) as Array<keyof SubagentAppOptions>).filter((key) => given[key] === undefined);
+    if (fromManifest.length && !warned.has(manifest.id) && typeof console !== 'undefined') {
+        warned.add(manifest.id);
+        console.warn(`[agentico] ${manifest.id}: ${fromManifest.join(', ')} in the manifest is deprecated — give it to registerSubagents(manifests, { '${manifest.id}': { … } })`);
+    }
+    return { ...old, ...given };
 }
 
 /** Letto da codice che ha bisogno dell'INTERO elenco (es. la Grid di ToolsPage, il catalogo CLI

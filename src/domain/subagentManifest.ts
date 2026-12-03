@@ -87,6 +87,11 @@ export interface SubagentManifest<TParams = any, TContext = any, TResult = any> 
     icon: string;
     /** Prosa più lunga — cosa fa e come, sezione DESCRIPTION del CLI help. */
     description: string;
+    /**
+     * CR-035: the version of its card, written by who writes the subagent. The card (`subagentSpec`) and its
+     * fingerprint `id@version#hash` come from this manifest; absent: `'1'`.
+     */
+    version?: string;
     /** Le capability offerte — oggi tipicamente un solo comando primario per subagent. */
     commands: SubagentCommand[];
     /** Route dell'indice DUREVOLE di questo subagent — dove vivono le entità che ha prodotto/
@@ -95,18 +100,24 @@ export interface SubagentManifest<TParams = any, TContext = any, TResult = any> 
      * scritto per questo, theme/html-to-liquid riusano le pagine già esistenti e più ricche —
      * ThemesPage/LibraryComponentsPage via Grid — invece di duplicarle in una lista povera solo
      * per uniformità visiva). Ogni subagent DEVE dichiararlo: `ToolsPage` naviga sempre qui al
-     * click sulla card (non esiste un fallback generico allo storico-run — vedi menu.ts). */
-    indexPath: string;
+     * click sulla card (non esiste un fallback generico allo storico-run — vedi menu.ts).
+     * @deprecated CR-035: an option of the app, not of the card — `registerSubagents(manifests, { [id]: { indexPath } })`.
+     * Still read here for a minor, with a warning. */
+    indexPath?: string;
     /** Id dei ResultDestination (vedi destinationRegistry.ts) che accettano il TResult di
      * questo subagent — 'json-export' è sempre valido per qualunque TResult e non va elencato
-     * qui esplicitamente (vedi ResultDestinationPicker). */
-    destinationIds: string[];
+     * qui esplicitamente (vedi ResultDestinationPicker).
+     * @deprecated CR-035: an option of the app — `registerSubagents(manifests, { [id]: { destinationIds } })`. Still
+     * read here for a minor, with a warning. */
+    destinationIds?: string[];
     /** Sottoinsieme di `destinationIds` applicato AUTOMATICAMENTE (da SubagentRunner) a ogni
      * risultato/aggiornamento — non richiede un click su ResultDestinationPicker. Per subagent
      * dove il risultato stesso È il dato definitivo (oggi solo redirects: vedi
      * redirectsSaveDestination/docs/30-redirects-system.md), non un export opzionale che
      * l'utente sceglie se e quando applicare. Assente/vuoto = comportamento invariato (solo
-     * apply manuale via picker). */
+     * apply manuale via picker).
+     * @deprecated CR-035: an option of the app — `registerSubagents(manifests, { [id]: { autoApplyDestinationIds } })`.
+     * Still read here for a minor, with a warning. */
     autoApplyDestinationIds?: string[];
     /** Sottoinsieme dei tool cross-agent condivisi (domain/services/tools/ — read_sitemap,
      * scrape_page, list_csv_columns, extract_csv_column) che QUESTO subagent usa davvero, per

@@ -183,6 +183,10 @@ modelli predefiniti vanno aggiornati con la stessa lista.
 - **D4 — gli esiti salvati per `runId`.** Agentico tiene l'esito di ogni `runId` in `agentico_runs`. Gli
   `idempotenzeAgenti` del CRM si leggono come ripiego finché c'è un lancio vecchio da riconoscere, senza copia dei
   dati.
+  **Eccezione per il CRM (3/12/2026):** il CRM tiene l'idempotenza in `idempotenzeAgenti` e l'esecutore gira senza
+  `agentico_runs`. L'esito si scrive nello stesso batch del caso in `codaCasi`, e l'anonimizzazione lo cancella per
+  `soggettoId` perché contiene dati personali: `agentico_runs` non ha né l'uno né l'altro. Il CRM passa ad Agentico con
+  il registro delle attività della fase 4, che porta conservazione e anonimizzazione.
 
 ### Piano di realizzazione
 
@@ -197,19 +201,22 @@ modelli predefiniti vanno aggiornati con la stessa lista.
 
 ### Criteri di accettazione
 
-- [ ] AC1: una scheda ha la sua impronta `id@version#hash`; cambiare un'istruzione o uno schema cambia l'hash.
-- [ ] AC2: `runAgent` dà `ok` | `below-threshold` | `error` con `confidence`, `reason`, `usage` (modello, connessione,
+- [x] AC1: una scheda ha la sua impronta `id@version#hash`; cambiare un'istruzione o uno schema cambia l'hash.
+- [x] AC2: `runAgent` dà `ok` | `below-threshold` | `error` con `confidence`, `reason`, `usage` (modello, connessione,
   token, impronta) e `attempts`; sotto soglia passa al ripiego, come il CRM oggi.
-- [ ] AC3: lo stesso `runId` non esegue due volte e restituisce l'esito salvato.
-- [ ] AC4: un ingresso o una risposta fuori schema danno `error` con il motivo; una registrazione con uno schema fuori
+- [x] AC3: lo stesso `runId` non esegue due volte e restituisce l'esito salvato.
+- [x] AC4: un ingresso o una risposta fuori schema danno `error` con il motivo; una registrazione con uno schema fuori
   dal sottoinsieme è rifiutata.
-- [ ] AC5: un tool di scrittura da un trigger con la regola `queue` non scrive e torna in `writes` con
+- [x] AC5: un tool di scrittura da un trigger con la regola `queue` non scrive e torna in `writes` con
   `needs-approval`; con `apply` scrive.
-- [ ] AC6: un'app registra, aggiorna e ritira un agente da dati; lo vede solo l'ambito per cui è registrato.
+- [x] AC6: un'app registra, aggiorna e ritira un agente da dati; lo vede solo l'ambito per cui è registrato.
+  AC1–AC6: Agentico 0.39.0, test `tests/server/agents.test.ts` e `tests/server/agentRegistry.test.ts`.
 - [ ] AC7: gli otto agenti del CRM girano sul contratto con gli stessi esiti sui test esistenti, e le misure per
-  tentativo non peggiorano.
+  tentativo non peggiorano. Esiti: CRM PR consuletica/crm#371 (adattatore, schede, stesso prompt e schema al modello,
+  1003/1011 in locale, gli 8 falliti di ambiente Windows). Restano il merge, il rilascio e le misure per tentativo.
 - [ ] AC8: le schede del CMS non hanno più `indexPath`, `destinationIds` e `autoApplyDestinationIds`, e il CMS funziona
-  come prima (prove P1–P5 di `parita/cms.md` sui sotto agenti).
+  come prima (prove P1–P5 di `parita/cms.md` sui sotto agenti). Agentico 0.40.0: `subagentSpec`,
+  `subagentFingerprint`, i tre campi in `registerSubagents(manifests, options)`; CMS 585/585. Restano le prove.
 
 ### Verifica
 

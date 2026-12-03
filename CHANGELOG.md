@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-03
+
+### Added
+- CR-035, step 4: a subagent of the browser is its card plus the part of the browser. `subagentSpec(manifest)` gives the
+  card of a `SubagentManifest` (its Zod schemas in the subset of JSON Schema: what the subset cannot say is left out),
+  `subagentFingerprint(manifest)` its `id@version#hash`; `SubagentManifest.version` (absent: `'1'`).
+- `registerSubagents(manifests, options)`: what the app decides about each subagent, by its id — `indexPath`,
+  `destinationIds`, `autoApplyDestinationIds` (`SubagentAppOptions`); `subagentAppOptions(manifest)` reads them.
+
+### Deprecated
+- `indexPath`, `destinationIds` and `autoApplyDestinationIds` in a `SubagentManifest`: still read for a minor (now
+  optional), with one warning per subagent. Give them to `registerSubagents` instead.
+
 ## [0.39.0] - 2026-12-03
 
 ### Added

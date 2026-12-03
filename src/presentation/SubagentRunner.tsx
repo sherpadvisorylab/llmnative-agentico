@@ -6,6 +6,7 @@ import { useAgent, type AgentActivityEntry } from './useAgent';
 import { useAgentico } from './AgenticoContext';
 import type { SubagentManifest } from '../domain/subagentManifest';
 import { getDestinationRegistry } from '../domain/destinationRegistry';
+import { subagentAppOptions } from '../domain/subagentRegistry';
 import type { ResultDestination } from '../domain/resultDestination';
 import { ResultDestinationPicker } from './ResultDestinationPicker';
 import { getSubagentReport, type SubagentSelection } from './reports/subagentReportRegistry';
@@ -141,7 +142,7 @@ export function SubagentRunner({
     // verso un provider ancora placeholder.
     useEffect(() => {
         if (!result || !scope) return;
-        const autoIds = manifest.autoApplyDestinationIds ?? [];
+        const autoIds = subagentAppOptions(manifest).autoApplyDestinationIds ?? [];
         // Se un componente vivo per QUESTO subagent dichiara un `pinnedEntityId` (es.
         // RedirectsEditor, aperto su un host specifico — vedi ComponentAnchor.pinnedEntityId),
         // lo si inoltra alla destinazione: una destinazione con logica di identità propria (es.

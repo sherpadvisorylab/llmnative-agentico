@@ -31,7 +31,8 @@ export {
 } from './domain/messageParts';
 export type { SubagentCommand, SubagentManifest, SubagentComponentContext } from './domain/subagentManifest';
 export { defineSubagent } from './domain/defineSubagent';
-export { registerSubagents, getSubagentRegistry, findSubagentManifest } from './domain/subagentRegistry';
+export { registerSubagents, getSubagentRegistry, findSubagentManifest, subagentAppOptions, type SubagentAppOptions } from './domain/subagentRegistry';
+export { subagentSpec, subagentFingerprint } from './domain/subagentSpec';
 export { registerCrossAgentTools, createCrossAgentTools, type CrossAgentToolContext, type CrossAgentToolFactory } from './domain/crossAgentTools';
 export { toJsonSchema, toMcpTool, type McpTool } from './domain/mcpTool';
 // CR-035: the card of an agent, its schemas (a subset of JSON Schema) and the one contract of a run.
