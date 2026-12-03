@@ -2,8 +2,8 @@
 // person, on the runner of their namespace, through the server of Agentico (it checks the person and adds the key of
 // the namespace). Agentico gives the brief and the tools of the agent; the harness runs the chat on the runner and
 // calls the tools back in the app.
-import { noCreditUntil, RunnerError, type RunnerChatModel, type RunnerClient, type RunnerModels } from '@llmnative/runner/client';
-import type { AgentExecutorModel } from '../domain/agentDefinition';
+import { noCreditUntil, RunnerError, type RunnerChatModel, type RunnerClient, type RunnerModels, type RunnerOutcome } from '@llmnative/runner/client';
+import type { AgentExecutorModel, AgentRunOutcome } from '../domain/agentDefinition';
 import { HarnessChatGone, type AgenticoHarness, type AgenticoHarnessTurn } from '../domain/harness';
 import type { AgenticoRunnerDefault } from './agenticoBackend';
 
@@ -88,6 +88,32 @@ export function createRunnerHarness(
 ): AgenticoHarness & { refresh(): Promise<AgentExecutorModel[]>; models(): AgentExecutorModel[] } {
     let models = initial;
     let defaults: Record<string, AgenticoRunnerDefault> = {};
+    // CR-034: the names of the accounts on the runner (the person's and the tenant's), read when an outcome names one
+    // not known yet: the runner says only the id of the account that paid (D2), the name is the app's to show.
+    let accountNames: Map<string, string> | null = null;
+    const nameOf = async (account: string): Promise<string | undefined> => {
+        const id = account.replace(/^[ut]:/, '');
+        if (!accountNames?.has(id)) {
+            try {
+                const { accounts } = await client.accounts.list();
+                accountNames = new Map(accounts.filter((item) => item.label).map((item) => [item.id, item.label as string]));
+            } catch {
+                accountNames ??= new Map();
+            }
+        }
+        return accountNames?.get(id);
+    };
+    /** The outcome of the runner as the chat shows it: its provider and account by name. */
+    const outcomeOf = async (raw: RunnerOutcome | undefined): Promise<AgentRunOutcome | undefined> => {
+        if (!raw) return undefined;
+        const accountLabel = raw.paidBy ? await nameOf(raw.paidBy.account) : undefined;
+        return {
+            status: raw.status,
+            ...(raw.usage ? { usage: raw.usage } : {}),
+            ...(raw.paidBy ? { paidBy: { ...raw.paidBy, providerLabel: PROVIDER_NAMES[raw.paidBy.provider] ?? raw.paidBy.provider, ...(accountLabel ? { accountLabel } : {}) } } : {}),
+            ...(raw.model ? { model: raw.model } : {}),
+        };
+    };
     return {
         models: () => models,
         defaultModel: () => defaultHarnessModel(models, defaults),
@@ -103,6 +129,7 @@ export function createRunnerHarness(
             const model = withReasoning(picked, defaults[picked.provider]?.reasoning);
             let text = '';
             let reasoning = '';
+            let outcome: RunnerOutcome | undefined;
             try {
                 if (turn.first) await client.chats.start(turn.chatId, turn.tools);
                 const events = client.chats.send(turn.chatId, {
@@ -126,9 +153,11 @@ export function createRunnerHarness(
                         const answer = await turn.callTool(event.name, event.input);
                         await client.chats.answerCall(turn.chatId, event.id, answer);
                     } else if (event.type === 'error') {
+                        outcome = event.outcome;
                         const until = noCreditUntil(event);
                         throw until ? new Error(texts.noCredit(timeOf(until))) : new Error(texts.failed(event.message));
                     } else if (event.type === 'done') {
+                        outcome = event.outcome;
                         break;
                     }
                 }
@@ -139,7 +168,8 @@ export function createRunnerHarness(
                 throw failureOf(error, texts);
             }
             if (reasoning) turn.onReasoning(reasoning, { done: true });
-            return { text };
+            const said = await outcomeOf(outcome);
+            return { text, ...(said ? { outcome: said } : {}) };
         },
         async close(chatId: string) {
             await client.chats.close(chatId).catch(() => false);

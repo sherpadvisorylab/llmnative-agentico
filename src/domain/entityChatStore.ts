@@ -9,6 +9,7 @@
 // (decisione esplicita — non una cronologia di tentativi). Un salvataggio SENZA nessuna
 // estrazione coinvolta (edit manuale) non tocca lo store — vedi commitEntityChat, che è un no-op
 // quando non c'è un taskId da cui pescare uno snapshot.
+import type { AgentRunOutcome } from './agentDefinition';
 import type { AIConversationTurn } from '@llmnative/react';
 import type { AgentMessagePart } from './messageParts';
 import { agenticoEn } from '../i18n/en';
@@ -24,6 +25,8 @@ export interface EntityChatActivityEntry {
     kind:    'user' | 'thinking' | 'tool' | 'event';
     /** CR-033: on an event, where it opens in the host app. */
     href?:   string;
+    /** CR-034: on a turn of the agent, its tokens and who paid. */
+    outcome?: AgentRunOutcome;
     label:   string;
     status:  'running' | 'done' | 'error' | 'stopped';
     detail?: string;

@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-03
+
+### Added
+- CR-034, step 1: the outcome of a turn (`AgentRunOutcome`: status, tokens with the cache apart, who paid, model). An
+  executor and a harness may return it with the reply (`outcome`); the runner harness reads it from the runner (2.2)
+  and names the provider and the account (the runner says only the id of the account, the name is read from its list
+  of accounts). The turn keeps it (`AgentActivityEntry.outcome`, saved with the chat) and the chat shows it under the
+  reply: "Claude Code · Max · 12k in · 310 out (11k from the cache)"; without the name of the account, its kind.
+
+### Changed
+- Dependency `@llmnative/runner` ^2.2.0.
+
 ## [0.33.1] - 2026-12-03
 
 ### Added

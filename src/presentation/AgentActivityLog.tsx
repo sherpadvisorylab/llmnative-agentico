@@ -615,6 +615,7 @@ function ActivityRow({ entry, questions, hiddenPartId, skip }: { entry: AgentAct
         return (
             <li className="text-xs text-muted-foreground">
                 {shown > 0 && <MessageParts entry={entry} questions={questions} hiddenPartId={hiddenPartId} skip={skip} />}
+                {entry.status === 'done' && entry.outcome && <TurnOutcome outcome={entry.outcome} />}
                 {showStatus && (
                     <div className={`flex items-start gap-1.5 ${shown > 0 ? 'mt-1' : ''}`}>
                         <span className="pt-px"><ActivityStatusIcon status={entry.status} /></span>
@@ -659,6 +660,24 @@ function ActivityRow({ entry, questions, hiddenPartId, skip }: { entry: AgentAct
             )}
         </li>
     );
+}
+
+/** CR-034: under a reply, where it ran and what it used: who paid (the account by its name, else its kind) and the tokens. */
+function TurnOutcome({ outcome }: { outcome: NonNullable<AgentActivityEntry['outcome']> }) {
+    const t = useAgenticoI18n();
+    const count = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+    const paid = outcome.paidBy
+        ? interpolate(t.turnPaidBy, {
+            provider: outcome.paidBy.providerLabel ?? outcome.paidBy.provider,
+            account: outcome.paidBy.accountLabel ?? (outcome.paidBy.kind === 'key' ? t.turnPaidKey : t.turnPaidSubscription),
+        })
+        : '';
+    const usage = outcome.usage;
+    const tokens = usage ? interpolate(t.turnTokens, { input: count(usage.inputTokens), output: count(usage.outputTokens) }) : '';
+    const cache = usage?.cacheReadTokens ? interpolate(t.turnCache, { cache: count(usage.cacheReadTokens) }) : '';
+    const line = [paid, [tokens, cache].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+    if (!line) return null;
+    return <div className="mt-1 text-[11px] text-muted-foreground/80" data-turn-outcome="">{line}</div>;
 }
 
 /** CR-018: what the summary next to the name of the agent sums up, open: its reasoning and its steps as they are. */

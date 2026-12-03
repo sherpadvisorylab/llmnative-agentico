@@ -201,9 +201,21 @@ export type AgentModelGroupBadge = { label: string; variant?: 'info' | 'success'
 /** A model an executor offers in the composer. */
 export type AgentExecutorModel = { label: string; value: string; group?: string; groupBadge?: AgentModelGroupBadge };
 
+/**
+ * CR-034: how a turn ended, said by where it ran (e.g. the runner): the tokens (`inputTokens` holds those of the cache),
+ * who paid — the account and its kind, with the name the app knows it by — and the model.
+ */
+export type AgentRunOutcome = {
+    status: 'ok' | 'no-credit' | 'failed' | 'stopped';
+    usage?: { inputTokens: number; outputTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number; reasoningTokens?: number; costUsd?: number };
+    paidBy?: { provider: string; account: string; kind: 'subscription' | 'key'; providerLabel?: string; accountLabel?: string };
+    model?: string;
+};
+
 /** The host side of a remote agent: one call per turn, resolved when its reply is complete. */
 export interface AgentExecutor<TParams, TContext, TResult> {
-    turn(turn: AgentExecutorTurn<TParams, TContext>): Promise<{ text: string; result?: TResult }>;
+    /** `outcome` (CR-034): how the turn ended, its tokens and who paid, when the executor knows. */
+    turn(turn: AgentExecutorTurn<TParams, TContext>): Promise<{ text: string; result?: TResult; outcome?: AgentRunOutcome }>;
     /** The models the person can pick in the composer, at any time: what one means is the host's
      * (e.g. the model of the remote session from the next message). Absent = no picker. */
     models?(params: TParams): AgentExecutorModel[];

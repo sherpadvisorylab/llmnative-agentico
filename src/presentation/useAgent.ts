@@ -20,7 +20,7 @@ import { useAgenticoSettings } from './AgenticoSettingsContext';
 import { useAgenticoHarness } from './harnessContext';
 import { createHarnessExecutor } from '../domain/harness';
 import type { AIAttachment, AIConversationTurn, AIModelDescriptor, AIProviderAdapter, AIToolResult } from '@llmnative/react';
-import type { AgentDefinition, AgentExecutorModel, AgentExecutorPartOptions, AgentExecutorStep, AgentModelGroupBadge, AgentTool, LatestAttachmentsRef } from '../domain/agentDefinition';
+import type { AgentDefinition, AgentExecutorModel, AgentExecutorPartOptions, AgentExecutorStep, AgentModelGroupBadge, AgentTool, LatestAttachmentsRef, AgentRunOutcome } from '../domain/agentDefinition';
 import {
     DEFAULT_REASONING_PART_ID, DEFAULT_TEXT_PART_ID, formatQuestionAnswers, messagePartsText, upsertMessagePart,
     type AgentCard, type AgentCardOutcome, type AgentCardPart, type AgentMessagePart, type AgentQuestion, type AgentQuestionAnswer, type AgentQuestionsAnswers, type AgentReasoningPart,
@@ -100,6 +100,8 @@ export interface AgentActivityEntry {
     retry?: boolean;
     /** CR-033: on an event, where it opens in the host app (e.g. the entity a step saved). */
     href?: string;
+    /** CR-034: on a turn of the agent, how it ended where it ran: its tokens and who paid. */
+    outcome?: AgentRunOutcome;
     /** CR-018: on a message of the person, who wrote it (the `author` of useAgent). */
     author?: ChatAuthor;
     /** CR-019: when it was born (ms). Absent on entries saved before 0.18.0. */
@@ -522,6 +524,8 @@ export function useAgent<TParams, TContext, TResult>(
                 onText, onReasoning, onStep, onQuestions, onCard,
             });
             finish('done', reply.text);
+            // CR-034: the tokens of the turn and who paid, under the reply.
+            if (reply.outcome) setActivity((prev) => prev.map((entry) => (entry.id === thinkingId ? { ...entry, outcome: reply.outcome } : entry)));
             session.history = [
                 ...session.history,
                 ...(askedText ? [{ role: 'user' as const, content: askedText }] : []),

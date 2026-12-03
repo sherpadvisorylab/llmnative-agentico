@@ -5,6 +5,7 @@
 // steps, cards: `runHostTool`) and the parsing of the agent itself.
 import type { AIAttachment } from '@llmnative/react';
 import type {
+    AgentRunOutcome,
     AgentDefinition,
     AgentExecutor,
     AgentExecutorModel,
@@ -57,7 +58,7 @@ export interface AgenticoHarness {
     /** CR-030: the model a chat starts with on the harness, one of `models()`; none: the chat starts on the catalog. */
     defaultModel?(): string | undefined;
     /** A turn; rejects with the words for the person when it cannot run (no credit, no subscription…). */
-    turn(turn: AgenticoHarnessTurn): Promise<{ text: string }>;
+    turn(turn: AgenticoHarnessTurn): Promise<{ text: string; outcome?: AgentRunOutcome }>;
     /** A chat on the harness that is over (the person started again, or left). */
     close?(chatId: string): Promise<void> | void;
 }
@@ -143,6 +144,18 @@ export class HarnessChatGone extends Error {
         super('chat-gone');
         this.name = 'HarnessChatGone';
     }
+}
+
+/** CR-034: two runs of one turn as one outcome: the tokens summed, the rest of the last one. */
+function sumOutcomes(first: AgentRunOutcome | undefined, last: AgentRunOutcome | undefined): AgentRunOutcome | undefined {
+    if (!first?.usage || !last?.usage) return last ?? first;
+    const add = (a?: number, b?: number) => (a === undefined && b === undefined ? undefined : (a ?? 0) + (b ?? 0));
+    const usage: NonNullable<AgentRunOutcome['usage']> = { inputTokens: first.usage.inputTokens + last.usage.inputTokens, outputTokens: first.usage.outputTokens + last.usage.outputTokens };
+    for (const key of ['cacheReadTokens', 'cacheWriteTokens', 'reasoningTokens', 'costUsd'] as const) {
+        const value = add(first.usage[key], last.usage[key]);
+        if (value !== undefined) usage[key] = value;
+    }
+    return { ...last, usage };
 }
 
 const newChatId = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -234,7 +247,9 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
                 final = { ...next, text: before + next.text };
             }
             const result = definition.parseResponse(final.text, turn.params, turn.context);
-            return { text: final.text, ...(result !== null && result !== undefined ? { result } : {}) };
+            // CR-034: the outcome of the turn; with a second run (tools loaded), the tokens of both.
+            const outcome = final === reply ? reply.outcome : sumOutcomes(reply.outcome, final.outcome);
+            return { text: final.text, ...(result !== null && result !== undefined ? { result } : {}), ...(outcome ? { outcome } : {}) };
         },
     };
 }

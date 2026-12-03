@@ -254,6 +254,13 @@ export interface AgenticoDict {
     stepDone: string;
     stepSaved: string;
     stepClosed: string;
+    /** CR-034: under a reply, who paid: `{provider}` and `{account}` (its name, else turnPaidSubscription or turnPaidKey). */
+    turnPaidBy: string;
+    turnPaidSubscription: string;
+    turnPaidKey: string;
+    /** CR-034: the tokens of a reply, `{input}` and `{output}`; turnCache: `{cache}` read from the cache. */
+    turnTokens: string;
+    turnCache: string;
     /** CR-033: the line in the chat when the person moves to another page; `{page}` = its name or path. */
     pageChanged: string;
     newChat: string;

@@ -40,6 +40,112 @@
 | [CR-031](#cr-031--tre-livelli-app-organizzazione-progetto-namespace-organizzazioneprogetto) | Tre livelli: app, organizzazione, progetto; namespace `organizzazione/progetto` | Alta | CR-025, CR-027, CR-028, runner | ✅ |
 | [CR-032](#cr-032--harness-del-runner-chat-riaperta-modello-scelto-tenuto-modelli-aggiornati) | Harness del runner: chat riaperta, modello scelto tenuto, modelli aggiornati | Alta | CR-024, CR-026, CR-031 | ✅ |
 | [CR-033](#cr-033--una-sessione-che-segue-la-pagina-contesto-e-strumenti-a-ogni-messaggio-storico-delle-sessioni) | Una sessione che segue la pagina: contesto e strumenti a ogni messaggio, storico delle sessioni | Alta | CR-011, CR-018, CR-023, CR-032, runner 2.1.0 | ✅ |
+| [CR-034](#cr-034--runner-agnostico-esito-strutturato-contesto-del-lancio-system-prompt-aggiornamento-e-coolify) | Runner agnostico: esito strutturato, contesto del lancio, system prompt, aggiornamento e Coolify | Alta | CR-031, CR-033, runner 2.1.0 | 🔄 |
+
+---
+
+## CR-034 — Runner agnostico: esito strutturato, contesto del lancio, system prompt, aggiornamento e Coolify
+
+**Stato:** 🔄 in progress
+**Issue:** [#34](https://github.com/sherpadvisorylab/llmnative-agentico/issues/34); runner [#3](https://github.com/sherpadvisorylab/llmnative-runner/issues/3)
+**Priorità:** Alta
+**Dipende da:** CR-031, CR-033; runner 2.1.0
+**Piano:** `docs/piano-riordino.md`, fase 2
+
+### Motivazione
+
+Il runner deve servire le app senza conoscerle e dire per ogni lancio come è andato, in modo leggibile da una macchina.
+Oggi (runner 2.1.0):
+- l'esito è testo. Le completion riportano i token (dal JSON di Claude Code), le chat no (`done` non porta nulla), e
+  nessuno dei due dice quale account o chiave ha pagato. Il credito esaurito si riconosce con espressioni regolari sulle
+  ultime 40 righe di quello che l'harness ha stampato (`providers.ts`): fragile, e dipende dalla lingua e dalla versione
+  dell'harness;
+- il lancio non porta il suo contesto (organizzazione, progetto, memoria): l'app lo mette nel prompt, o non arriva;
+- non c'è un system prompt: istruzioni, strumenti e ingresso vanno tutti nel messaggio, in un ordine che cambia, quindi la
+  cache dei provider rende poco;
+- i default di modello ed effort per abbonamento stanno in Agentico (CR-030), non sul runner né per il Cloud;
+- versione, aggiornamento e installazione con Coolify vivono nello studio di Playbook (`server/dispatcher/autoUpdate.ts`,
+  `coolify.ts`, `install/installer.ts`): le altre app non li hanno.
+
+L'esito strutturato serve anche alla fase 4 (registro delle attività, costi per connessione, budget) e alla fase 5
+(avviso "Passa a…" quando una fonte non risponde).
+
+### Scope
+
+1. **Esito strutturato (runner).** Ogni completion e ogni messaggio di chat finisce con un esito:
+   `{ status: 'ok' | 'no-credit' | 'failed' | 'stopped', usage: { inputTokens, outputTokens, cacheReadTokens? },
+   paidBy: { provider, account, kind: 'subscription' | 'key' }, model, until? }`. Nella chat è l'evento `done` (o un
+   evento `error` con lo stesso `status`); nella completion è nella risposta. Gli account sono indicati con il loro id sul
+   runner, mai con una chiave o un token.
+   - Il credito esaurito si legge dai dati strutturati dell'harness dove ci sono (Claude Code: il `result` del suo
+     stream-json e il codice di uscita; opencode: il suo output JSON). Le espressioni regolari restano solo come ripiego
+     per un harness che non dice niente di strutturato, e il log segnala quando è stato usato il ripiego.
+2. **Contesto del lancio (runner).** `context` nel lancio, un oggetto piccolo (organizzazione, progetto, memoria con il
+   namespace, `runId`): il runner lo valida per forma e dimensione, lo passa all'harness (variabile `RUNNER_CONTEXT`) e lo
+   scrive come etichetta nel log, senza interpretarlo. Sostituisce le intestazioni `x-runner-app`/`x-runner-project`, che
+   restano lette per compatibilità.
+3. **System prompt (runner).** `system` nel lancio, passato con il flag dell'harness (Claude Code
+   `--append-system-prompt`, opencode il suo equivalente), separato dal messaggio. In Agentico l'ordine diventa stabile:
+   istruzioni e strumenti nel system prompt, la conversazione e l'ingresso nel messaggio.
+4. **Default sul runner e sul Cloud (runner + Agentico).** I default di modello ed effort per abbonamento (CR-030) si
+   salvano sul runner, per tenant, così valgono per ogni app che lo usa; Agentico li legge da lì e tiene gli stessi
+   default per le connessioni del Cloud.
+5. **Versione, aggiornamento, scollegamento (runner + Agentico).** Il porting di `autoUpdate` da Playbook nel pacchetto
+   del runner: `POST /v1/admin/update { version }` scarica le immagini e si riavvia con la versione chiesta, con il ritorno
+   alla precedente se non diventa sano (come abbiamo fatto a mano il 3 dicembre). Nel pannello di Agentico, sulla scheda
+   del runner: la versione, "Aggiorna a x.y.z" quando ce n'è una nuova, e "Scollega" (toglie il runner dal workspace e
+   revoca la sua chiave).
+6. **Coolify (runner + Agentico).** Il porting di `coolify.ts` e della parte Coolify di `installer.ts` nel pacchetto del
+   runner: quarta strada di installazione accanto a quelle che ci sono, offerta da "Aggiungi un runner" in Agentico.
+
+Fuori scope: il registro delle attività e i costi (fase 4: questa CR dà loro i dati), la cascata dei modelli e il menu per
+fonte (fase 5), il pacchetto per impronta (fase 6).
+
+### Compatibilità
+
+Runner 3.0.0 per i cambi di forma dell'esito, con i campi di prima ancora presenti per una minore: un client 2.x continua
+a funzionare (legge `text`, `usage` delle completion, `done`). Agentico legge l'esito nuovo quando c'è e il vecchio
+altrimenti. Playbook passa ad aggiornamento e Coolify del pacchetto del runner e toglie il suo codice dopo (con la sua
+parità).
+
+### Decisioni (confermate il 3/12/2026)
+
+- **D1 — l'ordine.** Prima l'esito strutturato (1), che serve alla fase 4; poi contesto e system prompt (2–3);
+  poi default (4); infine aggiornamento, scollegamento e Coolify (5–6), che spostano codice da Playbook.
+- **D2 — `paidBy` e la privacy.** L'id dell'account sul runner e il suo tipo, mai l'etichetta scritta dalla
+  persona né un'email: chi lo legge (le app, il registro) risolve il nome da sé.
+- **D3 — aggiornamento automatico.** Dal pannello solo a richiesta di un admin; l'aggiornamento automatico (come
+  fa oggi Playbook per i suoi runner) resta un'opzione del runner, spenta di default.
+
+### Piano di realizzazione
+
+1. Runner: esito strutturato (completion e chat), lettura del credito dai dati dell'harness, test con l'output vero di
+   Claude Code e opencode.
+2. Agentico: l'harness e il backend leggono l'esito; il passo della chat mostra chi ha pagato e i token.
+3. Runner + Agentico: `context` e `system`; ordine stabile del prompt.
+4. Default sul runner; lettura in Agentico.
+5. Aggiornamento e scollegamento: porting da Playbook, scheda del runner nel pannello.
+6. Coolify come quarta installazione.
+Release a ogni passo che chiude qualcosa (runner minori, poi 3.0.0 quando cambia la forma; Agentico 0.34.x).
+
+### Criteri di accettazione
+
+- [ ] AC1: una chat e una completion su Claude Code restituiscono `status`, token (anche quelli dalla cache) e `paidBy`.
+- [ ] AC2: un account senza credito dà `no-credit` con `until` letto dai dati dell'harness, senza espressioni regolari; il
+  ripiego con le espressioni regolari compare nel log quando serve.
+- [ ] AC3: `context` arriva all'harness ed è nel log come etichetta; un `context` troppo grande è rifiutato.
+- [ ] AC4: `system` arriva come system prompt dell'harness, non nel messaggio.
+- [ ] AC5: i default di un abbonamento salvati da un'app valgono per un'altra app sullo stesso tenant.
+- [ ] AC6: dal pannello un admin aggiorna il runner a una versione nuova; se non diventa sano torna alla precedente.
+- [ ] AC7: "Scollega" toglie il runner dal workspace e revoca la sua chiave.
+- [ ] AC8: un runner si installa con Coolify da "Aggiungi un runner".
+- [ ] AC9: un client 2.x funziona con il runner nuovo.
+
+### Verifica
+
+Test del runner con output registrati degli harness (successo, credito esaurito, errore); test di Agentico su lettura
+dell'esito e ordine del prompt; prova vera: una chat del CMS su Claude Code mostra chi ha pagato e i token; un
+aggiornamento e un ritorno indietro su un runner di prova.
 
 ---
 
