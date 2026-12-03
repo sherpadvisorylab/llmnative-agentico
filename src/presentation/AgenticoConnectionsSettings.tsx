@@ -1,7 +1,7 @@
 // CR-026: the tabs Connections, Memory and Projects of the settings, on the server of Agentico (CR-025). The macro
 // connections are boxes that open a modal: Cloud (the AI providers of the framework), one per runner of the project,
 // Add a runner (installed or connected with the challenge on the runner). Switches, never checkboxes.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     AIConnections,
     ActionButton,
@@ -151,6 +151,8 @@ function RunnerModal({ backend, runner, platform, onClose }: { backend: Agentico
     const [latest, setLatest] = useState<string | null>(null);
     const [asking, setAsking] = useState(false);
     const [reloadKey, setReloadKey] = useState(0);
+    /** Whether an update goes on (read by the reads of its state, which outlive a render). */
+    const updating = useRef(false);
     useEffect(() => {
         let live = true;
         backend.fleet.status(runner.id).then((value) => {
@@ -158,7 +160,10 @@ function RunnerModal({ backend, runner, platform, onClose }: { backend: Agentico
             setStatus(value);
             // It answers again (after an update that restarted it): what it said while away is old.
             setError(null);
-        }, (failure) => { if (live) setError(reason(failure)); });
+        }, (failure) => {
+            // While it updates it restarts, and its proxy answers 502 for a while: expected, not an error to show.
+            if (live && !updating.current) setError(reason(failure));
+        });
         return () => { live = false; };
     }, [backend, runner.id, reloadKey]);
     // CR-034 (runner 2.6): the resource of Coolify that runs it, when linked here.
@@ -171,6 +176,7 @@ function RunnerModal({ backend, runner, platform, onClose }: { backend: Agentico
     const update = (status as unknown as { update?: AgenticoRunnerUpdate } | null)?.update;
     const updatable = Boolean((status as { updatable?: boolean } | null)?.updatable);
     const running = update?.status === 'running';
+    updating.current = running || asking;
     // While it updates the runner goes away and comes back: read again every few seconds until it says how it went.
     useEffect(() => {
         if (!running && !asking) return;

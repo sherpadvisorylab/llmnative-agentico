@@ -131,4 +131,33 @@ describe('the settings on the server of Agentico', () => {
         expect(await screen.findByText('Updated through Coolify: runner-cms on coolify.')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Unlink' })).toBeInTheDocument();
     });
+
+    it('while a runner updates, its restart (the proxy answers 502) is not shown as an error; then how it went (CR-034)', async () => {
+        const base = { agentImage: 'x', updatable: true, load: { chats: 0, answering: 0, completions: 0, maxChats: 4 }, machine: { totalBytes: 1, availableBytes: 1, cpus: 2 }, tenants: [] };
+        const answers: Array<() => unknown> = [
+            () => ({ ...base, version: '2.5.0', update: { status: 'running', from: '2.5.0', to: '2.6.0', at: '2026-12-03T18:10:00Z' } }),
+            () => { throw new Error('http-502'); },
+            () => ({ ...base, version: '2.6.0', update: { status: 'done', from: '2.5.0', to: '2.6.0', at: '2026-12-03T18:11:00Z' } }),
+        ];
+        let read = 0;
+        const backend = backendFor({ user: { id: 'bea' }, role: 'platform', project: 'cms' }, {
+            runner: true,
+            server: { connectRunner: () => ({ platform: { status: async () => answers[Math.min(read++, answers.length - 1)]() } }) as never },
+        });
+        render(<Open />, { wrapper: wrap({ backend, hidden: ['defaultModel', 'reasoning', 'providers', 'chatTitles', 'threadEvents'] }) });
+        fireEvent.click(screen.getByText('open'));
+        const dialog = await screen.findByRole('dialog');
+        await waitFor(() => expect(within(dialog).getByText('Connections')).toBeInTheDocument());
+        fireEvent.click(within(dialog).getByText('Connections'));
+        fireEvent.click(await within(dialog).findByText('runner'));
+        expect(await screen.findByText(/Updating from 2.5.0 to 2.6.0/)).toBeInTheDocument();
+        // Watched all along: the error would show between the 502 and the next read, then go.
+        let shown = false;
+        const watch = new MutationObserver(() => { if (/does not answer/.test(document.body.textContent ?? '')) shown = true; });
+        watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+        expect(await screen.findByText('Updated from 2.5.0 to 2.6.0.', {}, { timeout: 12_000 })).toBeInTheDocument();
+        watch.disconnect();
+        expect(read).toBeGreaterThanOrEqual(3);
+        expect(shown).toBe(false);
+    }, 20_000);
 });

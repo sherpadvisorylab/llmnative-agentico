@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.38.1] - 2026-12-03
+
+### Fixed
+- While a runner updates, the card no longer says "The runner does not answer: http-502": it restarts, and its proxy
+  answers 502 for a few seconds. Once the update is over, a runner that does not answer is said again.
+
 ## [0.38.0] - 2026-12-03
 
 ### Added
