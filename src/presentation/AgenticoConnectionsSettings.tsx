@@ -25,7 +25,7 @@ import {
 import type { AIConnectionsProps } from '@llmnative/react';
 import type { RunnerProvider, RunnerStatus } from '@llmnative/runner/client';
 import { AddRunner, RunnerAccounts, textsFor, type RunnerEntry } from '@llmnative/runner/ui';
-import type { AgenticoBackend, AgenticoMe, AgenticoMemory, AgenticoMemoryCheck, AgenticoMemoryNamespace, AgenticoNamespaceRow, AgenticoRunnerDefault, AgenticoRunnerUpdate } from '../backend/agenticoBackend';
+import type { AgenticoBackend, AgenticoMe, AgenticoMemory, AgenticoMemoryCheck, AgenticoMemoryNamespace, AgenticoNamespaceRow, AgenticoRunnerCoolify, AgenticoRunnerDefault, AgenticoRunnerUpdate } from '../backend/agenticoBackend';
 import { useAgenticoI18n } from '../i18n';
 import { nameOfHost } from './hostName';
 
@@ -153,15 +153,22 @@ function RunnerModal({ backend, runner, platform, onClose }: { backend: Agentico
     const [reloadKey, setReloadKey] = useState(0);
     useEffect(() => {
         let live = true;
-        backend.fleet.status(runner.id).then((value) => { if (live) setStatus(value); }, (failure) => { if (live) setError(reason(failure)); });
+        backend.fleet.status(runner.id).then((value) => {
+            if (!live) return;
+            setStatus(value);
+            // It answers again (after an update that restarted it): what it said while away is old.
+            setError(null);
+        }, (failure) => { if (live) setError(reason(failure)); });
         return () => { live = false; };
     }, [backend, runner.id, reloadKey]);
+    // CR-034 (runner 2.6): the resource of Coolify that runs it, when linked here.
+    const [coolify, setCoolify] = useState<AgenticoRunnerCoolify | undefined>((runner as RunnerEntry & { coolify?: AgenticoRunnerCoolify }).coolify);
     useEffect(() => {
         let live = true;
         backend.runnerUpdates.latest().then((value) => { if (live) setLatest(value); }, () => undefined);
         return () => { live = false; };
     }, [backend]);
-    const update = (status as (RunnerStatus & { update?: AgenticoRunnerUpdate; updatable?: boolean }) | null)?.update;
+    const update = (status as unknown as { update?: AgenticoRunnerUpdate } | null)?.update;
     const updatable = Boolean((status as { updatable?: boolean } | null)?.updatable);
     const running = update?.status === 'running';
     // While it updates the runner goes away and comes back: read again every few seconds until it says how it went.
@@ -209,7 +216,10 @@ function RunnerModal({ backend, runner, platform, onClose }: { backend: Agentico
                             ? interpolate(t.runnerUpdating, { from: update.from, to: update.to })
                             : update.status === 'done'
                                 ? interpolate(t.runnerUpdated, { from: update.from, to: update.to })
-                                : interpolate(t.runnerUpdateFailed, { to: update.to, from: update.from, why: update.error === 'pull' ? t.runnerUpdateError_pull : update.error === 'unhealthy' ? t.runnerUpdateError_unhealthy : t.runnerUpdateError_start })}
+                                : update.error === 'timeout'
+                                    // Coolify puts nothing back by itself: what is there is to be seen in its panel.
+                                    ? interpolate(t.runnerUpdateTimeout, { to: update.to })
+                                    : interpolate(t.runnerUpdateFailed, { to: update.to, from: update.from, why: update.error === 'pull' ? t.runnerUpdateError_pull : update.error === 'unhealthy' ? t.runnerUpdateError_unhealthy : t.runnerUpdateError_start })}
                     </Alert>
                 )}
                 <DescriptionList items={[
@@ -228,6 +238,9 @@ function RunnerModal({ backend, runner, platform, onClose }: { backend: Agentico
                     },
                     { label: t.runnerLoad, value: status ? interpolate(t.runnerLoadValue, { chats: status.load.chats, max: status.load.maxChats }) : '…' },
                 ]} />
+                {status && (coolify || !updatable) && (
+                    <RunnerCoolifyLink backend={backend} runnerId={runner.id} coolify={coolify} onChange={(next) => { setCoolify(next); setReloadKey((value) => value + 1); }} />
+                )}
                 <Form appearance="empty" showNotice={false} onSubmit={() => false}>
                     <div className="flex flex-col gap-2">
                         {platform && !(runner as RunnerEntry & { owners?: string[] }).owners?.length && <Switch name="isDefault" label={t.runnerSetDefault} defaultValue={runner.isDefault ? 'on' : ''} onChange={({ value }: { value?: unknown }) => void set({ isDefault: Boolean(value) })} />}
@@ -263,6 +276,83 @@ function RunnerModal({ backend, runner, platform, onClose }: { backend: Agentico
                 </ModalYesNo>
             )}
         </Modal>
+    );
+}
+
+/**
+ * CR-034 (runner 2.6): a runner on Coolify is updated through Coolify — its panel, a token of its API, the UUID of the
+ * resource. The token goes to the server of Agentico and stays there.
+ */
+function RunnerCoolifyLink({ backend, runnerId, coolify, onChange }: {
+    backend: AgenticoBackend;
+    runnerId: string;
+    coolify: AgenticoRunnerCoolify | undefined;
+    onChange: (coolify: AgenticoRunnerCoolify | undefined) => void;
+}) {
+    const t = useAgenticoI18n();
+    const [open, setOpen] = useState(false);
+    const [values, setValues] = useState({ url: coolify?.url ?? '', serviceUuid: coolify?.serviceUuid ?? '', token: '' });
+    const [error, setError] = useState<string | null>(null);
+    const field = (name: keyof typeof values) => ({ value }: { value?: unknown }) => setValues((current) => ({ ...current, [name]: String(value ?? '') }));
+    const ready = values.url.trim() && values.serviceUuid.trim() && (coolify || values.token.trim());
+    return (
+        <section className="flex flex-col gap-2 rounded-md border border-border p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm">
+                    {coolify ? interpolate(t.runnerCoolifyLinked, { name: coolify.name ?? coolify.serviceUuid, url: nameOfHost(coolify.url) }) : t.runnerCoolifyHint}
+                </span>
+                <span className="flex gap-2">
+                    {!open && <ActionButton variant="outline-primary" icon="link" label={coolify ? t.runnerCoolifyEdit : t.runnerCoolifyLink} onClick={() => setOpen(true)} />}
+                    {coolify && !open && (
+                        <ActionButton variant="link" label={t.runnerCoolifyUnlink} onClick={async () => {
+                            try {
+                                await backend.runnerUpdates.unlinkCoolify(runnerId);
+                                onChange(undefined);
+                            } catch (failure) {
+                                setError(reason(failure));
+                            }
+                        }} />
+                    )}
+                </span>
+            </div>
+            {error && <Alert variant="danger">{interpolate(t.runnerCoolifyError, { error })}</Alert>}
+            {open && (
+                <>
+                    <Form appearance="empty" showNotice={false} onSubmit={() => false}>
+                        <div className="flex flex-col gap-2">
+                            <TextInput name="coolifyUrl" label={t.runnerCoolifyUrl} placeholder="https://coolify.example.com" defaultValue={values.url} onChange={field('url')} />
+                            <TextInput name="coolifyService" label={t.runnerCoolifyService} feedback={t.runnerCoolifyServiceHint} defaultValue={values.serviceUuid} onChange={field('serviceUuid')} />
+                            <Password
+                                name="coolifyToken"
+                                label={t.runnerCoolifyToken}
+                                autoComplete="off"
+                                placeholder={coolify ? t.memoryKeySaved : undefined}
+                                feedback={coolify ? t.memoryKeyKeep : t.runnerCoolifyTokenHint}
+                                onChange={field('token')}
+                            />
+                        </div>
+                    </Form>
+                    <span className="flex gap-2">
+                        <LoadingButton variant="primary" label={t.runnerCoolifySave} disabled={!ready} onClick={async () => {
+                            setError(null);
+                            try {
+                                const linked = await backend.runnerUpdates.linkCoolify(runnerId, {
+                                    url: values.url.trim(),
+                                    serviceUuid: values.serviceUuid.trim(),
+                                    ...(values.token.trim() ? { token: values.token.trim() } : {}),
+                                });
+                                setOpen(false);
+                                setValues((current) => ({ ...current, token: '' }));
+                                onChange(linked);
+                            } catch (failure) {
+                                setError(reason(failure));
+                            }
+                        }} />
+                        <ActionButton variant="link" label={t.settingsClose} onClick={() => setOpen(false)} />
+                    </span>
+                </>
+            )}
+        </section>
     );
 }
 

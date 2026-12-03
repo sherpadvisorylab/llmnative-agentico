@@ -130,6 +130,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 ...(options.connectRunner ? { connect: options.connectRunner } : {}),
                 ...(options.install ? { install: options.install } : {}),
                 ...(options.now ? { now: options.now } : {}),
+                coolifyFetch: fetchImpl,
             });
             fleets.set(project, fleet);
         }
@@ -472,6 +473,22 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 }
             }
             if (id && sub === 'update' && method === 'GET') return json(200, { update: await fleet.selfUpdateState(id, viewer) });
+            // CR-034 (runner 2.6): the resource of Coolify of a runner, to update it through Coolify. The token stays here.
+            if (id && sub === 'coolify' && method === 'PUT') {
+                const given = await body(request);
+                const runner = await fleet.linkCoolify(id, {
+                    url: String(given.url ?? ''),
+                    serviceUuid: String(given.serviceUuid ?? ''),
+                    ...(typeof given.token === 'string' ? { token: given.token } : {}),
+                }, viewer);
+                log('runner coolify linked', { runner: id, by: identity.user.id });
+                return json(200, { runner });
+            }
+            if (id && sub === 'coolify' && method === 'DELETE') {
+                await fleet.unlinkCoolify(id, viewer);
+                log('runner coolify unlinked', { runner: id, by: identity.user.id });
+                return json(200, { ok: true });
+            }
         }
 
         // ── Memories: the platform administers them all, the admin of a namespace its own (CR-027) ───────────

@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-03
+
+### Added
+- CR-034, step 5: runners on Coolify (runner 2.6). The card of a runner that does not update itself can be linked to its
+  resource of Coolify (address, UUID of the resource, a token of the API of Coolify — checked there, kept as a secret of
+  the server, never sent back); then "Update to x.y.z" sets the version in Coolify and deploys the resource again, and the
+  card follows it until the runner answers with the new version (15 minutes, then it says to look at the deployment in
+  Coolify). Routes `PUT|DELETE runners/:id/coolify`; `AgenticoBackend.runnerUpdates.linkCoolify`, `unlinkCoolify`.
+
 ## [0.37.0] - 2026-12-03
 
 ### Added

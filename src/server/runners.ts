@@ -4,7 +4,7 @@
 // tenant is the organization, shared with the other apps of the suite; before, it was paired with the project and
 // owned `<project>` and `<project>-…` (runner 1.2).
 import { RunnerClient, RunnerError, type RunnerKey, type RunnerPairingPoll, type RunnerPairingRequest, type RunnerPermission, type RunnerStatus, type RunnerTenant } from '@llmnative/runner/client';
-import { installOverSsh, type InstallProgress, type SshTarget } from '@llmnative/runner/setup';
+import { checkCoolify, CoolifyError, installOverSsh, updateOnCoolify, type InstallProgress, type SshTarget } from '@llmnative/runner/setup';
 import type { AgenticoRecords, AgenticoSecrets } from './ports';
 
 export const RUNNERS = 'agentico_runners';
@@ -27,12 +27,22 @@ export interface RunnerRecord {
      * project, administered by the platform, that any namespace may be put on.
      */
     owners?: string[];
+    /** CR-034 (runner 2.6): the resource of Coolify that runs it, to update it through Coolify (the token is a secret). */
+    coolify?: RunnerCoolify;
     createdAt: number;
     updatedAt: number;
 }
 
-/** What the pages see of a runner: never its key. */
-export type RunnerEntry = { id: string; name: string; url: string; isDefault: boolean; draining: boolean; owners?: string[] };
+/** CR-034: a runner on Coolify — the panel, the resource, and the update asked last (Coolify keeps no outcome). */
+export interface RunnerCoolify {
+    url: string;
+    serviceUuid: string;
+    name?: string;
+    update?: { from: string; to: string; at: string };
+}
+
+/** What the pages see of a runner: never its key, nor the token of its Coolify. */
+export type RunnerEntry = { id: string; name: string; url: string; isDefault: boolean; draining: boolean; owners?: string[]; coolify?: { url: string; serviceUuid: string; name?: string } };
 
 /** Who looks at the runners: the platform (all of them), or the admin of a namespace (its own). */
 export type RunnerViewer = { platform: true } | { platform: false; namespace: string };
@@ -83,7 +93,10 @@ export interface RunnerConnection {
 }
 
 /** CR-034: an update of a runner by itself (runner 2.5): running, done, or failed with why (the previous version back). */
-export type RunnerSelfUpdate = { status: 'running' | 'done' | 'failed'; from: string; to: string; at: string; error?: 'pull' | 'unhealthy' | 'start' };
+export type RunnerSelfUpdate = { status: 'running' | 'done' | 'failed'; from: string; to: string; at: string; error?: 'pull' | 'unhealthy' | 'start' | 'timeout' };
+
+/** CR-034: how long a runner on Coolify has to answer with the new version before the update counts as failed. */
+export const COOLIFY_UPDATE_TIMEOUT_MS = 15 * 60_000;
 
 export type FleetErrorCode = 'invalid' | 'not-found' | 'conflict';
 
@@ -105,6 +118,19 @@ const ADMIN_KEY_PERMISSIONS: RunnerPermission[] = [...NAMESPACE_KEY_PERMISSIONS,
 const platformSecret = (runnerId: string) => `runner/${runnerId}/platform`;
 const pairingSecret = (pairingId: string) => `runner-pairing/${pairingId}`;
 const namespaceSecret = (namespace: string, runnerId: string) => `namespace/${namespace}/runner/${runnerId}`;
+const coolifySecret = (runnerId: string) => `runner/${runnerId}/coolify`;
+
+/** The address of a panel of Coolify: https, without the path of its API. */
+export function normalizeCoolifyUrl(value: string): string {
+    let parsed: URL;
+    try {
+        parsed = new URL(value.trim().replace(/\/+$/, '').replace(/\/api\/v1$/, ''));
+    } catch {
+        throw new FleetError('invalid', 'INVALID_COOLIFY_URL');
+    }
+    if (parsed.protocol !== 'https:' || (parsed.pathname !== '/' && parsed.pathname !== '') || parsed.search || parsed.hash) throw new FleetError('invalid', 'INVALID_COOLIFY_URL');
+    return parsed.origin;
+}
 
 export function normalizeRunnerUrl(value: string): string {
     let parsed: URL;
@@ -117,7 +143,27 @@ export function normalizeRunnerUrl(value: string): string {
     return parsed.origin;
 }
 
-const entryOf = (record: RunnerRecord): RunnerEntry => ({ id: record.id, name: record.name, url: record.url, isDefault: record.isDefault, draining: record.draining, ...(record.owners?.length ? { owners: [...record.owners] } : {}) });
+const entryOf = (record: RunnerRecord): RunnerEntry => ({
+    id: record.id,
+    name: record.name,
+    url: record.url,
+    isDefault: record.isDefault,
+    draining: record.draining,
+    ...(record.owners?.length ? { owners: [...record.owners] } : {}),
+    ...(record.coolify ? { coolify: { url: record.coolify.url, serviceUuid: record.coolify.serviceUuid, ...(record.coolify.name ? { name: record.coolify.name } : {}) } } : {}),
+});
+
+/** CR-034: how the update of a runner on Coolify goes, from the version the runner answers with (null: it does not answer). */
+function coolifyUpdateState(coolify: RunnerCoolify | undefined, version: string | null, at: number): RunnerSelfUpdate | null {
+    const update = coolify?.update;
+    if (!update) return null;
+    if (version === update.to) return { status: 'done', ...update };
+    if (at - Date.parse(update.at) > COOLIFY_UPDATE_TIMEOUT_MS) return { status: 'failed', ...update, error: 'timeout' };
+    return { status: 'running', ...update };
+}
+
+/** A refusal of an update, as the runner gives one: the route answers 409 with its code. */
+const refusal = (code: string) => Object.assign(new Error(code), { code });
 
 export type FleetDeps = {
     /** The app (`crm`, `cms`, `playbook`); the project of the keys of the runner before CR-031. */
@@ -130,6 +176,8 @@ export type FleetDeps = {
     secrets: AgenticoSecrets;
     connect?: (url: string, key?: string) => RunnerConnection;
     install?: typeof installOverSsh;
+    /** CR-034: how the API of Coolify is called (the fetch of the server; a fake one in the tests). */
+    coolifyFetch?: typeof fetch;
     newId?: () => string;
     now?: () => number;
 };
@@ -285,23 +333,87 @@ export function createFleet(deps: FleetDeps) {
             if ((await records.list<NamespaceRecord>(NAMESPACES)).some((item) => item.runnerId === id)) throw new FleetError('conflict', 'RUNNER_HAS_NAMESPACES');
             if (record.keyId) await connectTo(record).then((runner) => runner.platform.revokePlatformKey(record.keyId!)).catch(() => false);
             await secrets.delete(platformSecret(id));
+            await secrets.delete(coolifySecret(id));
             await records.delete(RUNNERS, id);
         },
 
+        /** Its state; a runner on Coolify linked here is updatable, and its update is the one asked through Coolify. */
         async status(id: string, viewer?: RunnerViewer): Promise<RunnerStatus> {
-            return (await connectTo(await runnerOf(id, viewer))).platform.status();
+            const record = await runnerOf(id, viewer);
+            const status = await (await connectTo(record)).platform.status();
+            if (!record.coolify) return status;
+            const update = coolifyUpdateState(record.coolify, status.version, now());
+            return { ...status, updatable: true, ...(update ? { update } : {}) } as RunnerStatus;
         },
 
-        /** CR-034: asks the runner to update itself to `version` (refused by it when busy, already running, the same…). */
+        /**
+         * CR-034: links a runner to the resource of Coolify that runs it (runner 2.6), checked with Coolify first. The
+         * token stays a secret; without one, the one linked before is kept.
+         */
+        async linkCoolify(id: string, input: { url?: string; token?: string; serviceUuid?: string }, viewer?: RunnerViewer): Promise<RunnerEntry> {
+            const record = await runnerOf(id, viewer);
+            const url = normalizeCoolifyUrl(String(input.url ?? ''));
+            const serviceUuid = String(input.serviceUuid ?? '').trim();
+            if (!/^[A-Za-z0-9_-]{4,64}$/.test(serviceUuid)) throw new FleetError('invalid', 'INVALID_COOLIFY_SERVICE');
+            const token = String(input.token ?? '').trim() || (record.coolify ? await secrets.get(coolifySecret(id)) : null);
+            if (!token) throw new FleetError('invalid', 'COOLIFY_TOKEN_REQUIRED');
+            let checked: Awaited<ReturnType<typeof checkCoolify>>;
+            try {
+                checked = await checkCoolify({ url, token, serviceUuid }, deps.coolifyFetch);
+            } catch (failure) {
+                if (failure instanceof CoolifyError) throw new FleetError('invalid', `COOLIFY_${failure.code.toUpperCase().replace('-', '_')}`);
+                throw failure;
+            }
+            await secrets.set(coolifySecret(id), token);
+            const next: RunnerRecord = { ...record, coolify: { url, serviceUuid, ...(checked.service.name ? { name: checked.service.name } : {}) }, updatedAt: now() };
+            await records.put(RUNNERS, next);
+            return entryOf(next);
+        },
+
+        /** CR-034: the runner is no longer updated through Coolify from here (its token is forgotten). */
+        async unlinkCoolify(id: string, viewer?: RunnerViewer): Promise<void> {
+            const record = await runnerOf(id, viewer);
+            await secrets.delete(coolifySecret(id));
+            const { coolify: _gone, ...rest } = record;
+            await records.put<RunnerRecord>(RUNNERS, { ...rest, updatedAt: now() });
+        },
+
+        /**
+         * CR-034: updates a runner to `version`: by itself (runner 2.5, refused by it when busy, the same…), or through
+         * Coolify when it is linked to its resource (the variable of the version set, the resource deployed again).
+         */
         async selfUpdate(id: string, version: string, viewer?: RunnerViewer): Promise<RunnerSelfUpdate> {
-            const platform = (await connectTo(await runnerOf(id, viewer))).platform as RunnerConnection['platform'];
+            const record = await runnerOf(id, viewer);
+            const runner = await connectTo(record);
+            if (record.coolify) {
+                if (!/^\d+\.\d+\.\d+$/.test(version)) throw refusal('invalid');
+                const from = (await runner.platform.status()).version;
+                if (from === version) throw refusal('same');
+                if (coolifyUpdateState(record.coolify, from, now())?.status === 'running') throw refusal('running');
+                try {
+                    await updateOnCoolify({ url: record.coolify.url, token: await keyOf(coolifySecret(id)), serviceUuid: record.coolify.serviceUuid }, version, deps.coolifyFetch);
+                } catch (failure) {
+                    if (failure instanceof CoolifyError) throw refusal(`coolify-${failure.code}`);
+                    throw failure;
+                }
+                const update = { from, to: version, at: new Date(now()).toISOString() };
+                await records.put<RunnerRecord>(RUNNERS, { ...record, coolify: { ...record.coolify, update }, updatedAt: now() });
+                return { status: 'running', ...update };
+            }
+            const platform = runner.platform as RunnerConnection['platform'];
             if (!platform.update) throw new FleetError('conflict', 'RUNNER_CANNOT_UPDATE');
             return platform.update(version);
         },
 
-        /** CR-034: how the last update of a runner went (null: none asked yet). */
+        /** CR-034: how the last update of a runner went (null: none asked yet); on Coolify, from the version it answers with. */
         async selfUpdateState(id: string, viewer?: RunnerViewer): Promise<RunnerSelfUpdate | null> {
-            const platform = (await connectTo(await runnerOf(id, viewer))).platform as RunnerConnection['platform'];
+            const record = await runnerOf(id, viewer);
+            const runner = await connectTo(record);
+            if (record.coolify) {
+                const version = await runner.platform.status().then((status) => status.version, () => null);
+                return coolifyUpdateState(record.coolify, version, now());
+            }
+            const platform = runner.platform as RunnerConnection['platform'];
             return platform.updateState ? platform.updateState() : null;
         },
 

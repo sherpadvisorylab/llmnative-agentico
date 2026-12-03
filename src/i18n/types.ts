@@ -172,6 +172,20 @@ export interface AgenticoDict {
     runnerUpdateError_start: string;
     /** CR-034: said next to a default of a subscription once it is saved (they save as they change). */
     runnerDefaultSaved: string;
+    /** CR-034 (runner 2.6): a runner on Coolify, updated through Coolify. */
+    runnerUpdateTimeout: string;
+    runnerCoolifyHint: string;
+    runnerCoolifyLinked: string;
+    runnerCoolifyLink: string;
+    runnerCoolifyEdit: string;
+    runnerCoolifyUnlink: string;
+    runnerCoolifyUrl: string;
+    runnerCoolifyService: string;
+    runnerCoolifyServiceHint: string;
+    runnerCoolifyToken: string;
+    runnerCoolifyTokenHint: string;
+    runnerCoolifySave: string;
+    runnerCoolifyError: string;
     runnerVersion: string;
     runnerLoad: string;
     runnerLoadValue: string;

@@ -91,6 +91,17 @@ function setup(extra: { tenantOwned?: { runners?: boolean; memories?: boolean };
         if (url === 'https://runner.test/v1/accounts' && (init.method ?? 'GET') === 'GET') return Response.json({ scope: 'tenant', accounts: [{ provider: 'claude-code', id: 'a1', label: 'Max di Consuletica', at: '2026-12-01', scope: 'tenant', noCreditUntil: null, token: 'sk-ant-should-never-pass' }, { provider: 'opencode-go', id: 'b2', at: '2026-12-01', scope: 'tenant' }] });
         if (url.startsWith('https://runner.test/v1/')) return new Response('{"type":"done"}\n', { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
         if (url.startsWith('https://api.openai.com/')) return Response.json({ ok: true });
+        // CR-034 (runner 2.6): the API of a Coolify that knows the token `coolify-token` and the resource `svc123`.
+        if (url.startsWith('https://coolify.test/api/v1/')) {
+            if (new Headers(init.headers).get('authorization') !== 'Bearer coolify-token') return new Response('{}', { status: 401 });
+            const path = url.slice('https://coolify.test/api/v1'.length);
+            if (path === '/version') return new Response('4.0.0');
+            if (path === '/services/svc123') return Response.json({ uuid: 'svc123', name: 'runner-cms' });
+            if (path === '/services/svc123/envs' && (init.method ?? 'GET') === 'GET') return Response.json([{ key: 'MAX_CHATS', value: '6' }]);
+            if (path === '/services/svc123/envs') return Response.json({ uuid: 'env1' }, { status: 201 });
+            if (path === '/deploy?uuid=svc123' && init.method === 'POST') return Response.json({ deployments: [{ deployment_uuid: 'dep1' }] });
+            return new Response('{}', { status: 404 });
+        }
         // CR-034: the latest release of the runner, as npm has it.
         if (url === 'https://registry.npmjs.org/@llmnative%2frunner/latest') return Response.json({ name: '@llmnative/runner', version: '2.5.0' });
         return new Response('{}', { status: 404 });
@@ -215,6 +226,37 @@ describe('the server of Agentico', () => {
         expect(runner.calls.filter((c) => c.what === 'update').map((c) => c.args[0])).toEqual(['2.5.0']);
         expect((await call(boss, 'POST', `/runners/${runnerId}/update`, { version: '1.0.0' })).json).toEqual({ error: 'same' });
         expect((await call(boss, 'GET', `/runners/${runnerId}/update`)).json.update).toMatchObject({ status: 'done', to: '2.5.0' });
+        // CR-034 (runner 2.6): a runner on Coolify — linked to its resource (checked there), updated through Coolify.
+        const link = { url: 'https://coolify.test/', serviceUuid: 'svc123', token: 'coolify-token' };
+        expect((await call(ana, 'PUT', `/runners/${runnerId}/coolify`, link)).status).toBe(403);
+        expect((await call(boss, 'PUT', `/runners/${runnerId}/coolify`, { ...link, token: 'wrong' })).json).toEqual({ error: 'COOLIFY_REJECTED' });
+        expect((await call(boss, 'PUT', `/runners/${runnerId}/coolify`, { ...link, serviceUuid: 'nope99' })).json).toEqual({ error: 'COOLIFY_NOT_FOUND' });
+        expect((await call(boss, 'PUT', `/runners/${runnerId}/coolify`, { ...link, url: 'http://coolify.test' })).json).toEqual({ error: 'INVALID_COOLIFY_URL' });
+        const linked = await call(boss, 'PUT', `/runners/${runnerId}/coolify`, link);
+        expect(linked.json.runner.coolify).toEqual({ url: 'https://coolify.test', serviceUuid: 'svc123', name: 'runner-cms' });
+        // The token stays a secret: no page reads it back.
+        const listed = await call(boss, 'GET', '/runners');
+        expect(listed.json.runners[0].coolify).toEqual({ url: 'https://coolify.test', serviceUuid: 'svc123', name: 'runner-cms' });
+        expect(listed.text).not.toContain('coolify-token');
+        // Linked again without a token: the one before is kept.
+        expect((await call(boss, 'PUT', `/runners/${runnerId}/coolify`, { url: link.url, serviceUuid: link.serviceUuid })).status).toBe(200);
+        expect((await call(boss, 'GET', `/runners/${runnerId}/status`)).json).toMatchObject({ version: '1.2.0', updatable: true });
+        const before = fetched.length;
+        const viaCoolify = await call(boss, 'POST', `/runners/${runnerId}/update`, { version: '2.6.0' });
+        expect(viaCoolify.status).toBe(202);
+        expect(viaCoolify.json.update).toMatchObject({ status: 'running', from: '1.2.0', to: '2.6.0' });
+        const toCoolify = fetched.slice(before).filter((item) => item.url.startsWith('https://coolify.test/'));
+        expect(toCoolify.map((item) => `${item.init.method ?? 'GET'} ${item.url.slice('https://coolify.test/api/v1'.length)}`)).toEqual(['GET /services/svc123/envs', 'POST /services/svc123/envs', 'POST /deploy?uuid=svc123']);
+        expect(JSON.parse(String(toCoolify[1].init.body))).toEqual({ key: 'RUNNER_VERSION', value: '2.6.0' });
+        // Not the runner asked this time; while it goes, another is refused; the same version too.
+        expect(runner.calls.filter((c) => c.what === 'update').map((c) => c.args[0])).toEqual(['2.5.0', '1.0.0']);
+        expect((await call(boss, 'POST', `/runners/${runnerId}/update`, { version: '2.6.1' })).json).toEqual({ error: 'running' });
+        expect((await call(boss, 'POST', `/runners/${runnerId}/update`, { version: '1.2.0' })).json).toEqual({ error: 'same' });
+        expect((await call(boss, 'GET', `/runners/${runnerId}/update`)).json.update).toMatchObject({ status: 'running', to: '2.6.0' });
+        expect((await call(boss, 'GET', `/runners/${runnerId}/status`)).json.update).toMatchObject({ status: 'running', to: '2.6.0' });
+        expect(JSON.stringify(lines)).not.toContain('coolify-token');
+        expect((await call(boss, 'DELETE', `/runners/${runnerId}/coolify`)).status).toBe(200);
+        expect((await call(boss, 'GET', '/runners')).json.runners[0].coolify).toBeUndefined();
         // The name of an account of the namespace (runner 1.4.0).
         await call(admin, 'PATCH', '/runner-namespace/v1/accounts/claude-code/a1', { label: 'ana@example.com' });
         expect(fetched.at(-1)!.url).toBe('https://runner.test/v1/accounts/claude-code/a1');

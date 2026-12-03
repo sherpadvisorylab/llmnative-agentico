@@ -41,7 +41,9 @@ export type AgenticoNamespaceRow = { namespace: string; tenant?: string; name?: 
 /** CR-030: how the chats of the namespace use a subscription of its runner: the model they start with, how much it reasons. */
 export type AgenticoRunnerDefault = { model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max' };
 /** CR-034: an update of a runner by itself (runner 2.5). */
-export type AgenticoRunnerUpdate = { status: 'running' | 'done' | 'failed'; from: string; to: string; at: string; error?: 'pull' | 'unhealthy' | 'start' };
+export type AgenticoRunnerUpdate = { status: 'running' | 'done' | 'failed'; from: string; to: string; at: string; error?: 'pull' | 'unhealthy' | 'start' | 'timeout' };
+/** CR-034 (runner 2.6): the resource of Coolify of a runner, as the pages see it (never its token). */
+export type AgenticoRunnerCoolify = { url: string; serviceUuid: string; name?: string };
 export type AgenticoMemoryHit = { id?: string; title?: string; content: string; score?: number };
 
 export class AgenticoBackendError extends Error {
@@ -82,6 +84,9 @@ export interface AgenticoBackend {
         latest(): Promise<string | null>;
         start(runnerId: string, version: string): Promise<AgenticoRunnerUpdate>;
         state(runnerId: string): Promise<AgenticoRunnerUpdate | null>;
+        /** Links a runner to its resource of Coolify (checked there); without a token, the one linked before is kept. */
+        linkCoolify(runnerId: string, link: { url: string; serviceUuid: string; token?: string }): Promise<AgenticoRunnerCoolify | undefined>;
+        unlinkCoolify(runnerId: string): Promise<void>;
     };
     /** Cloud: the providers of the framework with the keys of the namespace (or of another, for the platform). */
     connections(namespace?: string): AIConnectionStore;
@@ -211,6 +216,8 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
             latest: async () => (await call<{ version: string | null }>('GET', '/runners/latest')).version,
             start: async (runnerId, version) => (await call<{ update: AgenticoRunnerUpdate }>('POST', `/runners/${encodeURIComponent(runnerId)}/update`, { version })).update,
             state: async (runnerId) => (await call<{ update: AgenticoRunnerUpdate | null }>('GET', `/runners/${encodeURIComponent(runnerId)}/update`)).update,
+            linkCoolify: async (runnerId, link) => (await call<{ runner: { coolify?: AgenticoRunnerCoolify } }>('PUT', `/runners/${encodeURIComponent(runnerId)}/coolify`, link)).runner.coolify,
+            unlinkCoolify: async (runnerId) => { await call('DELETE', `/runners/${encodeURIComponent(runnerId)}/coolify`); },
         },
         runnerAccountNames: async () => (await call<{ accounts: Array<{ provider: string; id: string; label?: string }> }>('GET', '/runner-account-names')).accounts,
         connections,

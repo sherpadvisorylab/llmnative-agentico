@@ -9,9 +9,11 @@ import { createAgenticoServer, memoryStores, type AgenticoIdentity } from '../..
 
 // CR-026: the tabs Connections, Memory and Projects of the settings, on a real server of Agentico in memory.
 
-function backendFor(identity: AgenticoIdentity, options: { runner?: boolean; tenantOwned?: boolean } = {}) {
+function backendFor(identity: AgenticoIdentity, options: { runner?: boolean; tenantOwned?: boolean; server?: Partial<Parameters<typeof createAgenticoServer>[0]> } = {}) {
     const stores = memoryStores();
     if (options.runner) void stores.records.put('agentico_runners', { id: 'r1', name: 'Runner', url: 'https://runner.test', isDefault: true, draining: false, createdAt: 1, updatedAt: 1 });
+    // A runner reached through a fake connection has its platform key.
+    if (options.runner && options.server?.connectRunner) void stores.secrets.set('runner/r1/platform', 'rk_test_platform');
     const server = createAgenticoServer({
         identity: async () => identity,
         ...stores,
@@ -21,6 +23,7 @@ function backendFor(identity: AgenticoIdentity, options: { runner?: boolean; ten
         fetch: (async () => new Response('{}', { status: 404 })) as typeof fetch,
         tenants: async () => [{ id: 'acme', name: 'Acme' }],
         ...(options.tenantOwned ? { tenantOwned: { runners: true, memories: true } } : {}),
+        ...options.server,
     });
     return createAgenticoBackend({ baseUrl: 'https://host.test/api/agentico', fetch: ((input: string | URL | Request, init?: RequestInit) => server.handle(new Request(input, init))) as typeof fetch });
 }
@@ -95,5 +98,37 @@ describe('the settings on the server of Agentico', () => {
         fireEvent.click(await within(dialog).findByText('runner'));
         expect(await screen.findAllByText('runner')).not.toHaveLength(0);
         expect(screen.queryByRole('button', { name: 'Rename' })).not.toBeInTheDocument();
+    });
+
+    it('a runner that does not update itself (Coolify) is linked to its resource of Coolify from its card (CR-034)', async () => {
+        const status = { version: '2.5.0', agentImage: 'x', updatable: false, load: { chats: 0, answering: 0, completions: 0, maxChats: 4 }, machine: { totalBytes: 1, availableBytes: 1, cpus: 2 }, tenants: [] };
+        const coolify = (async (input: string | URL | Request, init: RequestInit = {}) => {
+            const url = String(input);
+            if (new Headers(init.headers).get('authorization') !== 'Bearer tok') return new Response('{}', { status: 401 });
+            if (url === 'https://coolify.test/api/v1/version') return new Response('4.0.0');
+            if (url === 'https://coolify.test/api/v1/services/svc123') return Response.json({ uuid: 'svc123', name: 'runner-cms' });
+            return new Response('{}', { status: 404 });
+        }) as typeof fetch;
+        const backend = backendFor({ user: { id: 'bea' }, role: 'platform', project: 'cms' }, {
+            runner: true,
+            server: {
+                fetch: coolify,
+                connectRunner: () => ({ platform: { status: async () => status } }) as never,
+            },
+        });
+        render(<Open />, { wrapper: wrap({ backend, hidden: ['defaultModel', 'reasoning', 'providers', 'chatTitles', 'threadEvents'] }) });
+        fireEvent.click(screen.getByText('open'));
+        const dialog = await screen.findByRole('dialog');
+        await waitFor(() => expect(within(dialog).getByText('Connections')).toBeInTheDocument());
+        fireEvent.click(within(dialog).getByText('Connections'));
+        fireEvent.click(await within(dialog).findByText('runner'));
+        expect(await screen.findByText('On Coolify? Link its resource to update it from here.')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Link Coolify' }));
+        fireEvent.change(document.querySelector('input[name="coolifyUrl"]')!, { target: { value: 'https://coolify.test' } });
+        fireEvent.change(document.querySelector('input[name="coolifyService"]')!, { target: { value: 'svc123' } });
+        fireEvent.change(document.querySelector('input[name="coolifyToken"]')!, { target: { value: 'tok' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Check and link' }));
+        expect(await screen.findByText('Updated through Coolify: runner-cms on coolify.')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Unlink' })).toBeInTheDocument();
     });
 });
