@@ -2,11 +2,11 @@
 
 Fase 0 di `../piano-riordino.md` (§4 e §6.1). Ogni funzionalità agentica del CRM, con come si verifica e lo stato
 prima e dopo la migrazione al nuovo Agentico. La migrazione del CRM si chiude solo con tutte le righe verdi e le misure
-entro il 10% della base.
+per tentativo entro il 10% della base (vedi *Criterio delle misure*).
 
 - **Repository**: quello del CRM (Firebase: Functions Node 22 `.mjs`, Firestore, web React/Vite).
 - **Test**: `npm test` dalla radice. Avvia gli emulatori auth, firestore e storage, poi `node --test` su `scripts/*.test.mjs` e `tests/*.test.mjs`; il modello è finto (`tests/helpers/modello-finto.mjs`).
-- **Misure**: `node scripts/misure-agenti.mjs 7` dal repository del CRM. Legge solo il Registro degli agenti, che non contiene dati personali.
+- **Misure**: `node scripts/misure-agenti.mjs <giorni>` dal repository del CRM. Legge solo il Registro degli agenti, che non contiene dati personali.
 
 Legenda stato: ✅ verificato · ⬜ da verificare · ❌ rotto · — non applicabile.
 
@@ -25,9 +25,44 @@ Misure di produzione, 7 giorni fino al 2026-12-02 (52 righe del registro):
 | `profilatore` | 0,4 | 3 | 3 ok | 0 | 2.615 / 275 | 0,0002 |
 | `agentico` (chat) | 0,1 | 1 | 1 ok | 0 | 193 / 534 | 0,0003 |
 
+### Base per tentativo
+
+Ricavata dalla tabella sopra (7 giorni fino al 2026-12-02). Il costo per tentativo viene dagli €/giorno arrotondati, quindi è
+indicativo; i token sono esatti.
+
+| Agente | Tentativi | Esiti ok | Ripieghi | Token in / tentativo | Token out / tentativo | € / tentativo |
+|---|---|---|---|---|---|---|
+| `classificatoreLead` | 44 | 95,5% (42; 2 sotto soglia) | 4,5% (2) | 2.363 | 264 | ≈ 0,0013 |
+| `classificatoreMail` | 4 | 100% | 0% | 1.099 | 122 | ≈ 0,0005 |
+| `profilatore` | 3 | 100% | 0% | 872 | 92 | ≈ 0,0005 |
+| `agentico` (chat) | 1 | 100% | 0% | 193 | 534 | ≈ 0,0021 |
+
 Su 30 giorni (73 righe): `classificatoreLead` 65 tentativi (63 ok, 2 sotto soglia, 2 ripieghi), `classificatoreMail` 4,
 `profilatore` 3, `agentico` 1; nessun lancio di `smistatoreMail`, `lettorePratica` e `revisorePosta` in un mese. Per
 questi tre la parità si prova con i test, non con le misure.
+
+## Criterio delle misure (deciso il 2026-12-03)
+
+Le misure si confrontano **per tentativo**, non per giorno: i lanci al giorno e gli euro al giorno dicono quanto lavoro
+arriva (lead e mail), non se la migrazione ha cambiato il comportamento degli agenti.
+
+- **Quando**: appena `classificatoreLead` ha almeno **30 tentativi** dopo la migrazione (deploy del 2026-12-02), senza
+  aspettare una settimana di calendario. La finestra parte dal 2026-12-02: `node scripts/misure-agenti.mjs <giorni>` con i
+  giorni da allora.
+- **Cosa**: per `classificatoreLead`, entro il 10% della base per tentativo: quota di esiti ok, quota di ripieghi, token
+  in e out per tentativo, costo per tentativo. Gli esiti sono conteggi piccoli: un ripiego o un "sotto soglia" in più su 30
+  tentativi vale ~3 punti, quindi lo scarto sulle quote si legge insieme alle righe del registro, non da solo.
+- **Gli altri agenti**: `classificatoreMail`, `profilatore` e la chat di `agentico` hanno troppo pochi lanci per una
+  media (3–4 a settimana): per loro bastano esiti tutti ok o sotto soglia, senza errori, nella stessa finestra. La parità
+  dei loro comportamenti è già provata dai test.
+- **Se una misura esce dal 10%**: si guardano le righe del registro che la spostano (una richiesta molto lunga, un modello
+  diverso) prima di considerarla una regressione.
+
+### Controlli dopo la migrazione
+
+| Data | Finestra | Tentativi `classificatoreLead` | Esito |
+|---|---|---|---|
+| 2026-12-03 | 2 giorni (dal 2026-12-01) | 2 | Parziale: 5 voci in tutto (2 `classificatoreLead`, 3 `classificatoreMail`), tutte ok, nessun ripiego. Troppo pochi tentativi per il confronto (servono 30) |
 
 ## Agenti
 
