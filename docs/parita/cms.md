@@ -54,7 +54,7 @@ Legenda stato: ✅ verificato · ⬜ da verificare · ❌ rotto · ➕ test da a
 | C2 | Eventi di thread dei redirects | `tests/integration/redirects/redirectsThreadEvents.test.ts` | ✅ | |
 | C3 | Regole di pagina (`CMS_AGENTICO_ROUTING`) e modifiche del routing salvate per tenant (`/agenticoConfig/routing`) | `tests/unit/agentico/cmsRouting.test.ts`, `tests/integration/agentico/agenticoRouting.test.ts` | ✅ | |
 | C4 | Dove si salva: chat `/agenticoChats/{uid}/chats/{subagent__entity}`, impostazioni personali `/agenticoSettings/{uid}`, vecchio localStorage `llmnative.cms.entityChat` | `tests/integration/agentico/agenticoStorage.test.ts` | ✅ | |
-| C5 | Pannello in `layouts/Default.tsx`, toggle nell'header, apertura da `ThemeToolPage`, `redirects/ToolPage`, `SitePage`; `startOrchestrator` da `SiteEditorPage` e `ComponentEditPage` | prova manuale P4 | ⬜ | |
+| C5 | Pannello in `layouts/Default.tsx`, toggle nell'header, apertura da `ThemeToolPage`, `redirects/ToolPage`, `SitePage`; `startOrchestrator` da `SiteEditorPage` e `ComponentEditPage` | prova manuale P4 | ✅ prova P4 | Dopo CR-033: una sessione che segue la pagina; editor di temi e redirect non aprono più la chat dell'entità sopra la sessione (CMS `dd139a7`) |
 
 ## Connessioni, runner, memoria, ruoli
 
@@ -80,7 +80,7 @@ Si fanno sul CMS in locale, prima e dopo la migrazione, con lo stesso tenant e l
 ### Esito (2 dicembre 2026, dopo la fase 1)
 - **P1** ✅ tema di anthropic.com estratto e salvato (dopo il runner 2.0.2: il brief del tema superava il limite di 20k caratteri del messaggio).
 - **P2** ✅ libreria, editor e ingresso senza AI. Difetti trovati e corretti: componente nuovo senza documento principale ed Elimina che lasciava lo storico (CMS `80fd513`), nome generico "Imported component" (CMS `5f8c0c6`), nome del tool con il trattino rifiutato dal runner (runner 2.0.3), chat riaperta senza risultato né destinazioni applicate (Agentico 0.32.3).
-- **P4** ◐ pannello e routing per pagina sì (corretto il routing della lista componenti, CMS `4521893`); la chat che segue la pagina e lo storico delle sessioni generiche vanno in CR-033.
+- **P4** ✅ pannello e routing per pagina (routing della lista componenti corretto, CMS `4521893`); dopo CR-033 (Agentico 0.33.0–0.33.1, runner 2.1.0, CMS `dd139a7`, `39527d0`) una sola sessione che segue la pagina, strumenti caricati su richiesta, sotto agenti come passi con link all'entità salvata, sessioni generiche nello storico.
 - **P5** ✅ connessioni, runner e memoria del tenant; turno con l'abbonamento Claude Code del runner (dopo Agentico 0.32.0–0.32.1: modello scelto tenuto, modelli del runner aggiornati).
 - **P3** ✅ generazione, salvataggio sull'host aperto (dopo la correzione di "Save changes" nel CMS), export CSV e `.htaccess`. Il rifiuto di un altro host è provato dai test, non dalla chat.
 

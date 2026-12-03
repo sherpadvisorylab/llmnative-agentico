@@ -39,13 +39,13 @@
 | [CR-028](#cr-028--runner-di-proprietà-dei-namespace) | Runner di proprietà dei namespace, e `tenantOwned` dell'host | Alta | CR-027 | ✅ |
 | [CR-031](#cr-031--tre-livelli-app-organizzazione-progetto-namespace-organizzazioneprogetto) | Tre livelli: app, organizzazione, progetto; namespace `organizzazione/progetto` | Alta | CR-025, CR-027, CR-028, runner | ✅ |
 | [CR-032](#cr-032--harness-del-runner-chat-riaperta-modello-scelto-tenuto-modelli-aggiornati) | Harness del runner: chat riaperta, modello scelto tenuto, modelli aggiornati | Alta | CR-024, CR-026, CR-031 | ✅ |
-| [CR-033](#cr-033--una-sessione-che-segue-la-pagina-contesto-e-strumenti-a-ogni-messaggio-storico-delle-sessioni) | Una sessione che segue la pagina: contesto e strumenti a ogni messaggio, storico delle sessioni | Alta | CR-011, CR-018, CR-023, CR-032, runner 2.1.0 | 🔄 |
+| [CR-033](#cr-033--una-sessione-che-segue-la-pagina-contesto-e-strumenti-a-ogni-messaggio-storico-delle-sessioni) | Una sessione che segue la pagina: contesto e strumenti a ogni messaggio, storico delle sessioni | Alta | CR-011, CR-018, CR-023, CR-032, runner 2.1.0 | ✅ |
 
 ---
 
 ## CR-033 — Una sessione che segue la pagina: contesto e strumenti a ogni messaggio, storico delle sessioni
 
-**Stato:** 🔄 in progress
+**Stato:** ✅ done (0.33.0, 0.33.1)
 **Issue:** [#33](https://github.com/sherpadvisorylab/llmnative-agentico/issues/33); runner [#2](https://github.com/sherpadvisorylab/llmnative-runner/issues/2)
 **Priorità:** Alta
 **Dipende da:** CR-011 (titoli), CR-018 (thread), CR-023 (routing), CR-032; runner 2.1.0 (strumenti per messaggio, CR gemella sul runner)
@@ -130,18 +130,18 @@ usano l'orchestratore nel browser, quindi per loro cambia solo lo storico.
 
 ### Criteri di accettazione
 
-- [ ] AC1: avviata la chat sui temi e passati alla lista dei componenti, alla domanda "creami un componente da questo
+- [x] AC1: avviata la chat sui temi e passati alla lista dei componenti, alla domanda "creami un componente da questo
   HTML" l'orchestratore usa html-to-liquid senza aprire una nuova chat.
-- [ ] AC2: il cambio di pagina compare nella chat come evento; il messaggio successivo porta il contesto della pagina
+- [x] AC2: il cambio di pagina compare nella chat come evento; il messaggio successivo porta il contesto della pagina
   nuova, quello vecchio no.
-- [ ] AC3: su una pagina dove il redirects manager non è offerto, "usa il redirects manager" lo carica con
+- [x] AC3: su una pagina dove il redirects manager non è offerto, "usa il redirects manager" lo carica con
   `load_tools` e lo usa; senza richiesta esplicita non viene caricato. Uno strumento disabilitato non compare mai.
-- [ ] AC4: sul runner, un messaggio con strumenti diversi da quelli dell'avvio usa quelli nuovi senza riavviare la chat.
-- [ ] AC5: una conversazione con il solo orchestratore compare nello storico con un titolo, e si riapre.
-- [ ] AC6: "Nuova chat" chiude la sessione e ne apre una vuota; la precedente resta nello storico.
-- [ ] AC7: dopo un passo di html-to-liquid salvato in libreria si continua a parlare con l'orchestratore nella stessa
+- [x] AC4: sul runner, un messaggio con strumenti diversi da quelli dell'avvio usa quelli nuovi senza riavviare la chat.
+- [x] AC5: una conversazione con il solo orchestratore compare nello storico con un titolo, e si riapre.
+- [x] AC6: "Nuova chat" chiude la sessione e ne apre una vuota; la precedente resta nello storico.
+- [x] AC7: dopo un passo di html-to-liquid salvato in libreria si continua a parlare con l'orchestratore nella stessa
   chat; la chat per entità del componente esiste ancora e si riapre dalla lista dell'host.
-- [ ] AC8: il passo di un sotto agente usa il modello della sessione.
+- [x] AC8: il passo di un sotto agente usa il modello della sessione.
 
 ### Realizzazione (3/12/2026)
 
@@ -158,6 +158,10 @@ usano l'orchestratore nel browser, quindi per loro cambia solo lo storico.
   chiude il passo. L'orchestratore ignora la chiusura del suo task mentre un passo prende il pannello.
 
 ### Verifica
+
+Prova a mano nel CMS (3/12/2026), con Claude Code sul runner 2.1.0: chat che segue la pagina tra Temi e Components,
+html-to-liquid caricato dai Temi con `load_tools`, passo salvato in libreria con il link al componente (0.33.1),
+"Torna alla chat", sessione nello storico riaperta. Suite 36 file / 175 test.
 
 Test unitari per contesto per messaggio, `load_tools`, sessioni salvate e passi; test del runner per `tools` per
 messaggio; suite e build di Agentico e runner; nel CMS typecheck e suite con 0.33.0, poi P4 ripetuta a mano.
