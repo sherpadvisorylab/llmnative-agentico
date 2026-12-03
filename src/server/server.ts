@@ -86,7 +86,14 @@ export function scopeOf(identity: AgenticoIdentity, naming: 'legacy' | 'organiza
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 
 /** The routes of a person on the runner (as forwardToRunner of the runner allows them). */
-const PERSON_ROUTE = /^\/v1\/(info|models|complete|accounts(\/.*)?|chats(\/.*)?)$/;
+/** CR-034: a default of Agentico (`reasoning`) as the runner keeps it (`effort`, 2.4), and back. */
+const toRunnerDefault = (value: RunnerDefault) => ({ ...(value.model ? { model: value.model } : {}), ...(value.reasoning ? { effort: value.reasoning } : {}) });
+const fromRunnerDefault = (value: { model?: string; effort?: string }): RunnerDefault => {
+    const effort = value.effort === 'xhigh' ? 'high' : value.effort;
+    return { ...(value.model ? { model: value.model } : {}), ...(effort && ['low', 'medium', 'high', 'max'].includes(effort) ? { reasoning: effort as RunnerDefault['reasoning'] } : {}) };
+};
+
+const PERSON_ROUTE = /^\/v1\/(info|models|complete|defaults(\/.*)?|accounts(\/.*)?|chats(\/.*)?)$/;
 const CHAT_ROUTE = /^\/v1\/chats\/([a-f0-9]{8})(\/.*)?$/;
 /** Where the proxy of the browser may not go, whatever the placeholder says. */
 const PROXY_HEADERS_DROPPED = new Set(['host', 'cookie', 'content-length', 'connection', 'origin', 'referer', 'x-llmnative-proxy']);
@@ -162,7 +169,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
 
     /** A request to the runner of the namespace, as a person (or as the namespace, for its own accounts). */
     async function toRunner(request: Request, identity: AgenticoIdentity, path: string, asNamespace: boolean): Promise<Response> {
-        if (!PERSON_ROUTE.test(path) || (asNamespace && !path.startsWith('/v1/accounts'))) return json(404, { error: 'not found' });
+        if (!PERSON_ROUTE.test(path) || (asNamespace && !path.startsWith('/v1/accounts') && !path.startsWith('/v1/defaults'))) return json(404, { error: 'not found' });
         if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) return json(404, { error: 'not found' });
         const scope = scopeOf(identity, naming);
         const namespace = scope.key;
@@ -345,9 +352,31 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         }
 
         // ── The defaults of the subscriptions of the namespace (CR-030): read by its people, set by its admin ──────
+        // CR-034: kept on the runner (2.4), so that every app of the organization reads the same; the record of the namespace
+        // stays as the copy for a runner before 2.4 (or none), and its defaults go to the runner the first time it has none.
         if (area === 'runner-defaults' && !id) {
             const namespace = own;
-            if (method === 'GET') return json(200, { defaults: (await namespaceRecord(namespace)).defaults ?? {} });
+            const onRunner = async (verb: 'GET' | 'PUT', path: string, payload?: unknown): Promise<Record<string, RunnerDefault> | null> => {
+                const answer = await toRunner(new Request(request.url, { method: verb, ...(payload ? { body: JSON.stringify(payload), headers: { 'content-type': 'application/json' } } : {}) }), identity, path, true);
+                if (!answer.ok) return null;
+                const read = await answer.json().catch(() => ({})) as { defaults?: Record<string, { model?: string; effort?: string }> };
+                return Object.fromEntries(Object.entries(read.defaults ?? {}).map(([provider, value]) => [provider, fromRunnerDefault(value)]));
+            };
+            if (method === 'GET') {
+                const record = await namespaceRecord(namespace);
+                const kept = record.defaults ?? {};
+                const runner = await onRunner('GET', '/v1/defaults');
+                if (!runner) return json(200, { defaults: kept });
+                // The first time: the defaults set before 2.4 go to the runner.
+                if (!Object.keys(runner).length && Object.keys(kept).length) {
+                    // A copy that did not reach the runner leaves the defaults of the record, never none.
+                    let moved: Record<string, RunnerDefault> | null = null;
+                    for (const [provider, value] of Object.entries(kept)) moved = await onRunner('PUT', `/v1/defaults/${encodeURIComponent(provider)}`, toRunnerDefault(value)) ?? moved;
+                    log('runner defaults moved to the runner', { namespace, providers: Object.keys(kept).length });
+                    return json(200, { defaults: moved ?? kept });
+                }
+                return json(200, { defaults: runner });
+            }
             if (method === 'PUT') {
                 need(identity, 'admin');
                 const given = await body(request);
@@ -361,8 +390,9 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 if (Object.keys(value).length) defaults[provider] = value;
                 else delete defaults[provider];
                 await records.put(NAMESPACES, { ...record, defaults });
-                log('runner defaults set', { namespace, provider, by: identity.user.id });
-                return json(200, { defaults });
+                const runner = await onRunner('PUT', `/v1/defaults/${encodeURIComponent(provider)}`, toRunnerDefault(value));
+                log('runner defaults set', { namespace, provider, by: identity.user.id, ...(runner ? { onRunner: true } : {}) });
+                return json(200, { defaults: runner ?? defaults });
             }
         }
 

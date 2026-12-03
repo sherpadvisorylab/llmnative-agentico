@@ -63,6 +63,7 @@ function setup(extra: { tenantOwned?: { runners?: boolean; memories?: boolean };
     const stores = memoryStores();
     const runner = fakeRunner(runnerOptions);
     const fetched: Array<{ url: string; init: RequestInit }> = [];
+    const runnerDefaults: Record<string, { model?: string; effort?: string }> = {};
     const lines: string[] = [];
     let who: AgenticoIdentity | null = ana;
     const fetchImpl = (async (input: string | URL | Request, init: RequestInit = {}) => {
@@ -77,6 +78,9 @@ function setup(extra: { tenantOwned?: { runners?: boolean; memories?: boolean };
             return Response.json({ id: 'doc-1' });
         }
         // The accounts of a namespace, as the runner lists them to its key (with fields the names never let through).
+        // CR-034: the defaults of the tenant on the runner (2.4).
+        if (url === 'https://runner.test/v1/defaults' && (init.method ?? 'GET') === 'GET') return Response.json({ defaults: runnerDefaults });
+        if (url.startsWith('https://runner.test/v1/defaults/') && init.method === 'PUT') { const provider = decodeURIComponent(url.split('/').pop()!); const value = JSON.parse(new TextDecoder().decode(init.body as ArrayBuffer)); if (value.model || value.effort) runnerDefaults[provider] = value; else delete runnerDefaults[provider]; return Response.json({ defaults: runnerDefaults }); }
         if (url === 'https://runner.test/v1/accounts' && (init.method ?? 'GET') === 'GET') return Response.json({ scope: 'tenant', accounts: [{ provider: 'claude-code', id: 'a1', label: 'Max di Consuletica', at: '2026-12-01', scope: 'tenant', noCreditUntil: null, token: 'sk-ant-should-never-pass' }, { provider: 'opencode-go', id: 'b2', at: '2026-12-01', scope: 'tenant' }] });
         if (url.startsWith('https://runner.test/v1/')) return new Response('{"type":"done"}\n', { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
         if (url.startsWith('https://api.openai.com/')) return Response.json({ ok: true });
@@ -104,7 +108,7 @@ function setup(extra: { tenantOwned?: { runners?: boolean; memories?: boolean };
         try { json = JSON.parse(text); } catch { /* a stream */ }
         return { status: response.status, json, text };
     };
-    return { server, call, stores, runner, fetched, lines };
+    return { server, call, stores, runner, fetched, lines, runnerDefaults };
 }
 
 describe('the server of Agentico', () => {
@@ -148,7 +152,7 @@ describe('the server of Agentico', () => {
     });
 
     it('runners: the platform connects one by asking it, with its project; a namespace goes on it; people reach it as themselves', async () => {
-        const { call, runner, fetched, lines } = setup();
+        const { call, runner, fetched, lines, stores, runnerDefaults } = setup();
         // Without tenantOwned the runners are the platform's: an admin is told so.
         expect((await call(admin, 'GET', '/runners')).status).toBe(403);
         const started = await call(boss, 'POST', '/runners/pairings', { url: 'https://runner.test' });
@@ -186,6 +190,12 @@ describe('the server of Agentico', () => {
         const forwarded = JSON.parse(new TextDecoder().decode(fetched.at(-1)!.init.body as ArrayBuffer));
         expect(forwarded.text).toBe('hi');
         expect(forwarded.context).toEqual({ runId: 'r-1', app: 'cms', organization: 'acme', memory: 'cms-acme' });
+        // CR-034: the defaults are the runner's (2.4): those set before it go there the first time; the next ones are written there.
+        await stores.records.put('agentico_namespaces', { id: 'cms-acme', ...((await stores.records.get('agentico_namespaces', 'cms-acme')) ?? {}), defaults: { 'claude-code': { model: 'opus', reasoning: 'high' } } });
+        expect((await call(ana, 'GET', '/runner-defaults')).json.defaults).toEqual({ 'claude-code': { model: 'opus', reasoning: 'high' } });
+        expect(runnerDefaults).toEqual({ 'claude-code': { model: 'opus', effort: 'high' } });
+        expect((await call(admin, 'PUT', '/runner-defaults', { provider: 'opencode-go', model: 'kimi-k2', reasoning: 'low' })).json.defaults).toEqual({ 'claude-code': { model: 'opus', reasoning: 'high' }, 'opencode-go': { model: 'kimi-k2', reasoning: 'low' } });
+        expect(runnerDefaults['opencode-go']).toEqual({ model: 'kimi-k2', effort: 'low' });
         // The name of an account of the namespace (runner 1.4.0).
         await call(admin, 'PATCH', '/runner-namespace/v1/accounts/claude-code/a1', { label: 'ana@example.com' });
         expect(fetched.at(-1)!.url).toBe('https://runner.test/v1/accounts/claude-code/a1');

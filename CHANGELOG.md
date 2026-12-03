@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-03
+
+### Changed
+- CR-034, step 3: the defaults of the subscriptions (CR-030) are kept on the runner (2.4), so that every app of the
+  organization reads the same. `runner-defaults` reads and writes them there (`reasoning` of Agentico = `effort` of the
+  runner); the first time a runner has none, those set before in the record of the namespace go there; the record stays
+  as the copy for a runner before 2.4, or when there is none. Dependency `@llmnative/runner` ^2.4.0.
+
 ## [0.35.0] - 2026-12-03
 
 ### Added
