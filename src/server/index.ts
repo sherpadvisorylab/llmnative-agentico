@@ -13,4 +13,13 @@ export type { Fleet, RunnerEntry, RunnerRecord, NamespaceRecord, RunnerDefault, 
 export { createMemories, MemoryError, MEMORIES, administers } from './memories';
 export type { Memories, MemoryEntry, MemoryCheck, MemoryHit, MemoryRecord, MemoryViewer } from './memories';
 export { migrateAgenticoNamespaces } from './migrate';
+// CR-035: the executor of the declarative agents, through the one contract.
+export { AGENT_RUNS, boundedInput, createAgentRunner, createToolGate, envelopeSchema } from './agents';
+export type { AgentCodeExecutor, AgentCodeOutcome, AgentModelPort, AgentRunHooks, AgentRunner, AgentRunnerDeps, AgentServerTool, AgentToolGate } from './agents';
+export { AGENTS, AgentRegistryError, createAgentRegistry } from './agentRegistry';
+export type { AgentCode, AgentEntry, AgentRegistry, AgentScope, AgentViewer } from './agentRegistry';
+export { AGENT_SCHEMA_KEYWORDS, agentSchemaError, checkAgentSchema, toAgentSchema, type AgentSchema } from '../domain/agentSchema';
+export { agentSpecContent, agentSpecHash, agentFingerprint, canonicalJson, checkAgentSpec, DEFAULT_ENVELOPE } from '../domain/agentSpec';
+export type { AgentSpec, AgentSpecCommand, AgentDefaults, AgentEnvelope, AgentTrigger } from '../domain/agentSpec';
+export type { AgentAttempt, AgentCaller, AgentPaidBy, AgentRun, AgentRunContext, AgentRunError, AgentRunRequest, AgentRunStatus, AgentRunUsage, AgentWrite } from '../domain/agentRun';
 export type { AgenticoMigration, AgenticoMigrationOptions, MemoryMove, NamespaceMove } from './migrate';

@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-03
+
+### Added
+- CR-035, steps 1 and 2: the card of an agent and one contract to run it on the server.
+  - `AgentSpec`: id, label, version, commands with their input and output schemas (a subset of JSON Schema,
+    `AgentSchema`: `checkAgentSchema`, `agentSchemaError`, `toAgentSchema` from Zod), tools, memory, defaults (model,
+    effort, threshold, fallback model, retries), triggers, pages. Its fingerprint `id@version#hash` (`agentFingerprint`);
+    the same version with another content is taken and logged.
+  - `AgentRunRequest` → `AgentRun` (`ok`, `below-threshold`, `needs-approval`, `error` with why), with usage, attempts and
+    fingerprint. `createAgentRunner` runs a declarative agent (its instruction, the input bounded to its schema, the
+    answer in an envelope with confidence and reason, retries, a fallback model under the threshold, trial and dry run)
+    or an agent written in code; hooks of the app (`settings`, `sections`, `onAttempt`, `earlierRun`, `writeRule`); the
+    outcome kept for its `runId` (`agentico_runs`) and given back the second time.
+  - The registry on the server: agents written in code (option `agents` of `createAgenticoServer`) and agents made from
+    data registered for the app, an organization or a project (`agentico_agents`), the most specific seen.
+  - Routes `GET agents`, `GET agents/:id` (instructions only for admins), `POST agents/:id/:command` (the context from
+    the session; only the app says a run comes from a trigger; the model chosen by admins), `PUT|DELETE agents/:id`.
+  - Tools of the server with their effect (`AgentServerTool`, `createToolGate`): an agent calls only those of its card;
+    a write launched by a trigger with the rule `queue` is not done and comes back in `writes` (`needs-approval`).
+
 ## [0.38.1] - 2026-12-03
 
 ### Fixed

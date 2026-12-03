@@ -71,7 +71,7 @@ poggiare: il registro delle attività e la revisione (fase 4) leggono l'esito de
 
 ### Scope
 
-1. **La scheda (manifest) generica.** Un tipo `AgentCard` in `src/domain`, usato da browser e server:
+1. **La scheda (manifest) generica.** Un tipo `AgentSpec` in `src/domain` (`AgentCard` è già la card dei messaggi della chat), usato da browser e server:
    - `id`, `label`, `icon`, `description`, `version`;
    - `commands`: per ognuno `name`, `summary`, `inputSchema`, `outputSchema`;
    - `tools`: i nomi dei tools che usa;
@@ -186,7 +186,7 @@ modelli predefiniti vanno aggiornati con la stessa lista.
 
 ### Piano di realizzazione
 
-1. Agentico: `AgentCard`, impronta, validatore dello schema, `runAgent` con l'esecutore dichiarativo e gli agganci,
+1. Agentico: `AgentSpec`, impronta, validatore dello schema, `runAgent` con l'esecutore dichiarativo e gli agganci,
    `agentico_runs`. Test sul contratto (esiti, soglia, tentativi, ripiego, idempotenza, `dryRun`, schema rifiutato).
 2. Agentico: registro sul server, registrazioni dinamiche con ambito, rotte `agents`. Tools con `effect`, `apply` e
    `queue` dai trigger. Release 0.39.0.

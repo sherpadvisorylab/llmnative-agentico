@@ -8,6 +8,9 @@ import { createConnections, type AdapterFactory } from './connections';
 import { createMemories, MemoryError, type MemoryEntry, type MemoryViewer } from './memories';
 import { APP_ID, inProject, memoryNamespace, namespaceOf, NamespaceError, ORGANIZATION_ID, organizationId, PROJECT_REF, tenantOf } from './namespace';
 import type { AgenticoIdentity, AgenticoKnownProject, AgenticoKnownTenant, AgenticoRecords, AgenticoRole, AgenticoSecrets } from './ports';
+import { createAgentRunner, type AgentModelPort, type AgentRunHooks, type AgentServerTool } from './agents';
+import { AgentRegistryError, createAgentRegistry, type AgentCode, type AgentEntry, type AgentScope } from './agentRegistry';
+import type { AgentRunRequest } from '../domain/agentRun';
 import { createFleet, FleetError, NAMESPACES, type NamespaceRecord, type RunnerConnection, type RunnerDefault, type RunnerEntry, type RunnerViewer } from './runners';
 
 export type AgenticoServerOptions = {
@@ -46,6 +49,13 @@ export type AgenticoServerOptions = {
     install?: Parameters<typeof createFleet>[0]['install'];
     log?: (event: string, details?: Record<string, unknown>) => void;
     now?: () => number;
+    /**
+     * CR-035: the agents of the app on the server, through the one contract (`agents` routes). `code`: those written
+     * in code (their cards, and their code when they have no instruction); `model`: the model port of the app for the
+     * declarative ones (D3: its own connections until phase 5); `tools`: its tools with their effect; `hooks`: what
+     * the app adds to a run. Absent: no agents here (the routes answer 404).
+     */
+    agents?: { code?: AgentCode[]; model?: AgentModelPort; tools?: AgentServerTool[]; hooks?: AgentRunHooks };
 };
 
 class HttpError extends Error {
@@ -136,6 +146,38 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         }
         return fleet;
     };
+
+    // CR-035: the registry of the agents and their executor.
+    const agentRegistry = options.agents ? createAgentRegistry({ records, code: options.agents.code ?? [], ...(options.now ? { now: () => new Date(options.now!()) } : {}), log }) : null;
+    const agentRunner = agentRegistry
+        ? createAgentRunner({
+            card: async (id, request) => (await agentRegistry.get(id, { organization: request.context?.organization, project: request.context?.project }))?.spec,
+            code: (id) => agentRegistry.code(id),
+            records,
+            log,
+            ...(options.agents!.model ? { model: options.agents!.model } : {}),
+            ...(options.agents!.tools ? { tools: options.agents!.tools } : {}),
+            ...(options.agents!.hooks ? { hooks: options.agents!.hooks } : {}),
+            ...(options.now ? { now: () => new Date(options.now!()) } : {}),
+        })
+        : null;
+    /** What a page sees of an agent: its card without its instructions (the app's prompt), unless it administers. */
+    const agentView = (entry: AgentEntry, full: boolean) => ({
+        id: entry.spec.id,
+        label: entry.spec.label,
+        ...(entry.spec.icon ? { icon: entry.spec.icon } : {}),
+        ...(entry.spec.description ? { description: entry.spec.description } : {}),
+        version: entry.spec.version,
+        fingerprint: entry.fingerprint,
+        origin: entry.origin,
+        scope: entry.scope,
+        commands: entry.spec.commands.map(({ instruction, ...command }) => ({ ...command, ...(full && instruction !== undefined ? { instruction } : {}), declarative: instruction !== undefined })),
+        tools: entry.spec.tools ?? [],
+        memory: entry.spec.memory ?? 'none',
+        ...(entry.spec.defaults ? { defaults: entry.spec.defaults } : {}),
+        ...(entry.spec.triggers ? { triggers: entry.spec.triggers } : {}),
+        ...(entry.spec.pages ? { pages: entry.spec.pages } : {}),
+    });
 
     /** Who may administer runners (or memories): the platform, and the admins of a namespace when the host lets them. */
     const administrator = (kind: 'runners' | 'memories'): AgenticoRole => (options.tenantOwned?.[kind] ? 'admin' : 'platform');
@@ -612,6 +654,78 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             log('namespace set', { namespace: id, by: identity.user.id });
             return json(200, { ok: true });
         }
+
+        // ── Agents (CR-035): the cards where the person is, the one contract, the registrations of agents made from data ──
+        if (area === 'agents') {
+            if (!agentRegistry || !agentRunner) return json(404, { error: 'not found' });
+            const viewer = { organization: scope.organization, project: scope.project };
+            const admin = RANK[identity.role] >= RANK.admin;
+            if (!id && method === 'GET') return json(200, { agents: (await agentRegistry.list(viewer)).map((entry) => agentView(entry, false)) });
+            if (id && !sub && method === 'GET') {
+                const entry = await agentRegistry.get(id, viewer);
+                return entry ? json(200, { agent: agentView(entry, admin) }) : json(404, { error: 'not found' });
+            }
+            if (id && sub && !subId && method === 'POST') {
+                const given = await body(request);
+                const asked = (given.options ?? {}) as Record<string, unknown>;
+                const platform = identity.role === 'platform';
+                const callerGiven = given.caller as { kind?: unknown; id?: unknown } | undefined;
+                // Only the app itself (its platform identity) says it is a trigger; a person is always themselves.
+                const caller = platform && callerGiven && ['trigger', 'chat', 'user'].includes(String(callerGiven.kind)) && typeof callerGiven.id === 'string'
+                    ? { kind: callerGiven.kind as 'trigger' | 'chat' | 'user', id: callerGiven.id }
+                    : { kind: 'user' as const, id: identity.user.id };
+                const contextGiven = (given.context ?? {}) as { page?: unknown; refs?: unknown };
+                const refs = contextGiven.refs && typeof contextGiven.refs === 'object' ? Object.fromEntries(Object.entries(contextGiven.refs as Record<string, unknown>).filter(([, value]) => typeof value === 'string').slice(0, 20)) as Record<string, string> : undefined;
+                const runRequest: AgentRunRequest = {
+                    agent: id,
+                    command: sub,
+                    input: given.input && typeof given.input === 'object' ? given.input as Record<string, unknown> : {},
+                    // Where the run happens is where the person is: never from the body.
+                    context: { ...(scope.organization ? { organization: scope.organization } : {}), ...(scope.project ? { project: scope.project } : {}), ...(typeof contextGiven.page === 'string' ? { page: contextGiven.page.slice(0, 300) } : {}), ...(refs ? { refs } : {}) },
+                    caller,
+                    options: {
+                        // The model and effort are chosen by who administers; a trial is the app's.
+                        ...(admin && typeof asked.model === 'string' ? { model: asked.model } : {}),
+                        ...(admin && ['low', 'medium', 'high', 'max'].includes(String(asked.effort)) ? { effort: asked.effort as 'low' } : {}),
+                        ...(asked.dryRun === true ? { dryRun: true } : {}),
+                        ...(platform && asked.trial === true ? { trial: true } : {}),
+                        ...(platform && Array.isArray(asked.guidelines) ? { guidelines: (asked.guidelines as unknown[]).filter((line): line is string => typeof line === 'string') } : {}),
+                    },
+                    ...(typeof given.runId === 'string' ? { runId: given.runId } : {}),
+                };
+                const run = await agentRunner.run(runRequest);
+                log('agent run', { agent: id, command: sub, caller: caller.kind, status: run.status, ...(run.error ? { error: run.error } : {}), ...(run.replayed ? { replayed: true } : {}) });
+                return json(run.error === 'unknown-agent' || run.error === 'unknown-command' ? 404 : 200, { run });
+            }
+            if (id && !sub && (method === 'PUT' || method === 'DELETE')) {
+                const given = method === 'PUT' ? await body(request) : Object.fromEntries(url.searchParams);
+                const kind = String(given.scope ?? 'project');
+                const platform = identity.role === 'platform';
+                need(identity, kind === 'app' ? 'platform' : 'admin');
+                // The platform names the organization and project; an admin registers for its own.
+                const organization = platform && typeof given.organization === 'string' ? given.organization : scope.organization;
+                const projectRef = platform && typeof given.project === 'string' ? given.project : scope.project;
+                let agentScope: AgentScope;
+                if (kind === 'app') agentScope = { kind: 'app' };
+                else if (kind === 'organization') {
+                    if (!organization) throw new HttpError(400, 'organization required');
+                    agentScope = { kind: 'organization', organization };
+                } else if (kind === 'project') {
+                    if (!projectRef) throw new HttpError(400, 'project required');
+                    agentScope = { kind: 'project', ...(organization ? { organization } : {}), project: projectRef };
+                } else throw new HttpError(400, 'scope: app, organization or project');
+                if (method === 'DELETE') {
+                    await agentRegistry.withdraw(id, agentScope);
+                    log('agent withdrawn', { agent: id, scope: agentScope.kind, by: identity.user.id });
+                    return json(200, { ok: true });
+                }
+                const spec = given.spec as { id?: unknown } | undefined;
+                if (!spec || spec.id !== id) throw new HttpError(400, 'spec.id must be the id of the route');
+                const entry = await agentRegistry.register(spec as never, agentScope, identity.user.id);
+                log('agent registered', { agent: id, scope: agentScope.kind, fingerprint: entry.fingerprint, by: identity.user.id });
+                return json(200, { agent: agentView(entry, true) });
+            }
+        }
         return json(404, { error: 'not found' });
     }
 
@@ -637,6 +751,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                     return json(status, { error: error.message });
                 }
                 if (error instanceof RunnerError) return json(502, { error: error.code });
+                if (error instanceof AgentRegistryError) return json(error.code === 'invalid' ? 400 : error.code === 'not-found' ? 404 : 409, { error: error.message, ...(error.problems.length ? { problems: error.problems } : {}) });
                 log('agentico server error', { path, error: error instanceof Error ? error.name : 'error' });
                 return json(500, { error: 'failed' });
             }

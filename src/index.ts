@@ -34,6 +34,11 @@ export { defineSubagent } from './domain/defineSubagent';
 export { registerSubagents, getSubagentRegistry, findSubagentManifest } from './domain/subagentRegistry';
 export { registerCrossAgentTools, createCrossAgentTools, type CrossAgentToolContext, type CrossAgentToolFactory } from './domain/crossAgentTools';
 export { toJsonSchema, toMcpTool, type McpTool } from './domain/mcpTool';
+// CR-035: the card of an agent, its schemas (a subset of JSON Schema) and the one contract of a run.
+export { AGENT_SCHEMA_KEYWORDS, agentSchemaError, checkAgentSchema, toAgentSchema, type AgentSchema } from './domain/agentSchema';
+export { agentSpecContent, agentSpecHash, agentFingerprint, canonicalJson, checkAgentSpec, DEFAULT_ENVELOPE } from './domain/agentSpec';
+export type { AgentSpec, AgentSpecCommand, AgentDefaults, AgentEnvelope, AgentTrigger } from './domain/agentSpec';
+export type { AgentAttempt, AgentCaller, AgentPaidBy, AgentRun, AgentRunContext, AgentRunError, AgentRunRequest, AgentRunStatus, AgentRunUsage, AgentWrite } from './domain/agentRun';
 export { renderSubagentCli, renderRegistryCli } from './domain/cli/renderManifestCli';
 export { applyMicroPrompts, MICRO_PROMPT_REGISTRY, SUMMARY_MICRO_PROMPT } from './domain/microPrompts';
 export type { MicroPrompt } from './domain/microPrompts';

@@ -1,0 +1,110 @@
+// CR-035: the one contract of a run of an agent — the same through every port (a function, HTTP, later MCP). Who calls
+// (a trigger, the chat, a person), what with, and how it went, readable by a machine.
+
+export type AgentCaller = { kind: 'trigger' | 'chat' | 'user'; id: string };
+
+/** Where the run happens: the organization and project, the page, the records it is about. Never secrets. */
+export interface AgentRunContext {
+    organization?: string;
+    project?: string;
+    page?: string;
+    /** References to records (e.g. `{ lead: 'L12' }`), and keys the app reads in its hooks. */
+    refs?: Record<string, string>;
+}
+
+export interface AgentRunRequest {
+    agent: string;
+    /** Absent: its first command. */
+    command?: string;
+    input: Record<string, unknown>;
+    context?: AgentRunContext;
+    caller: AgentCaller;
+    options?: {
+        /** A model reference, when the caller may choose it. */
+        model?: string;
+        effort?: 'low' | 'medium' | 'high' | 'max';
+        /** Checks the input and builds the prompt, without calling the model: `preview` says what it would send. */
+        dryRun?: boolean;
+        /**
+         * A trial (e.g. a reviewer trying new guidelines on past cases): no fallback model, the answer of the first
+         * whatever its confidence, the hooks told it is a trial. Never saved for its `runId`.
+         */
+        trial?: boolean;
+        /** Instead of the guidelines the app keeps (a trial of new ones). */
+        guidelines?: string[];
+    };
+    /** The same `runId` does not run twice: the outcome saved for it is given back. */
+    runId?: string;
+}
+
+export type AgentRunStatus = 'ok' | 'below-threshold' | 'needs-approval' | 'error';
+
+/** Why a run gave `error`. */
+export type AgentRunError = 'unknown-agent' | 'unknown-command' | 'invalid-input' | 'unavailable' | 'not-declarative';
+
+/** Who paid for a call: the runner (CR-034) or a key of the app. Never a key or a token. */
+export interface AgentPaidBy {
+    provider: string;
+    account?: string;
+    kind: 'subscription' | 'key';
+}
+
+/** One call to a model. */
+export interface AgentAttempt {
+    model: string;
+    /** The second phase, on the fallback model. */
+    fallback: boolean;
+    /** 1, 2…: the retries of the same phase. */
+    attempt: number;
+    status: 'ok' | 'below-threshold' | 'error';
+    confidence: number | null;
+    inputTokens: number;
+    outputTokens: number;
+    paidBy?: AgentPaidBy;
+    costUsd?: number;
+    /** Why it failed (`error`): e.g. out of the schema. */
+    error?: string;
+    at: string;
+}
+
+export interface AgentRunUsage {
+    /** The model of the answer kept (the last one tried otherwise). */
+    model?: string;
+    paidBy?: AgentPaidBy;
+    inputTokens: number;
+    outputTokens: number;
+    costUsd?: number;
+    durationMs: number;
+    /** `id@version#hash` of the card that ran. */
+    fingerprint: string;
+}
+
+/** A write a tool proposes and nobody applied yet (`needs-approval`). */
+export interface AgentWrite {
+    tool: string;
+    input: Record<string, unknown>;
+}
+
+export interface AgentRun {
+    status: AgentRunStatus;
+    agent: string;
+    command: string;
+    result?: unknown;
+    confidence?: number;
+    /** The reason the agent gave for its answer. */
+    reason?: string;
+    /** Why it is `error`, with `detail` saying where (never a secret). */
+    error?: AgentRunError;
+    detail?: string;
+    /** The answer kept came from the fallback model, or the fallback was tried. */
+    fallback: boolean;
+    writes?: AgentWrite[];
+    usage: AgentRunUsage;
+    attempts: AgentAttempt[];
+    /** dryRun: what the model would be sent. */
+    preview?: { system: string; message: string };
+    runId?: string;
+    /** Given back for a `runId` that had already run. */
+    replayed?: boolean;
+    at: string;
+}
