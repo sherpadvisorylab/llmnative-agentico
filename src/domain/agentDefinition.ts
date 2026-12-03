@@ -109,6 +109,15 @@ export interface AgentDefinition<TParams, TContext, TResult> {
      * still runs on each reply (what `run` and `sendMessage` resolve to). */
     conversational?: boolean;
     /**
+     * CR-034: the instructions of the agent that do not change from one message to the next (who it is, how it
+     * answers). Where the turn runs on a harness that takes a system prompt (the runner, 2.3), they go there on every
+     * turn, the same each time (the cache of the provider holds), and the first message is `buildFirstMessage`.
+     * Absent: everything in the message, as before. The AI catalog keeps the message as it is.
+     */
+    buildSystemPrompt?(params: TParams, context: TContext): string;
+    /** CR-034: with `buildSystemPrompt`, the first message without what the system prompt says; `text` = the request. */
+    buildFirstMessage?(params: TParams, context: TContext, text: string): string;
+    /**
      * CR-033: the tools may change within a turn (a tool loaded others: `load_tools` of the orchestrator). `version`
      * changes when they do: on the AI catalog the tools are read again before the next call of the model; on a
      * harness, whose tools are fixed for a message, the turn goes on once more with `continuePrompt`.

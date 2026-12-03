@@ -73,6 +73,8 @@ export interface AgenticoBackend {
     /** What tells this backend apart in the browser (`AgenticoBackendOptions.id`). */
     id?: string;
     me(): Promise<AgenticoMe>;
+    /** CR-034: the names of the accounts of the namespace on the runner, for the replies of the chat. */
+    runnerAccountNames(): Promise<Array<{ provider: string; id: string; label?: string }>>;
     /** Cloud: the providers of the framework with the keys of the namespace (or of another, for the platform). */
     connections(namespace?: string): AIConnectionStore;
     /** The runners of the project: the store of the screens of @llmnative/runner/ui. */
@@ -196,6 +198,8 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
     return {
         ...(options.id ? { id: options.id } : {}),
         me: () => call<AgenticoMe>('GET', '/me'),
+        /** CR-034: the names of the accounts of the namespace on the runner (provider, id, name), for the replies of the chat. */
+        runnerAccountNames: async () => (await call<{ accounts: Array<{ provider: string; id: string; label?: string }> }>('GET', '/runner-account-names')).accounts,
         connections,
         fleet,
         runner: () => runnerClient('runner'),

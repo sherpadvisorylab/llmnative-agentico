@@ -76,6 +76,8 @@ function setup(extra: { tenantOwned?: { runners?: boolean; memories?: boolean };
             if (init.method === 'PATCH') return new Response('{}', { status: 404 });
             return Response.json({ id: 'doc-1' });
         }
+        // The accounts of a namespace, as the runner lists them to its key (with fields the names never let through).
+        if (url === 'https://runner.test/v1/accounts' && (init.method ?? 'GET') === 'GET') return Response.json({ scope: 'tenant', accounts: [{ provider: 'claude-code', id: 'a1', label: 'Max di Consuletica', at: '2026-12-01', scope: 'tenant', noCreditUntil: null, token: 'sk-ant-should-never-pass' }, { provider: 'opencode-go', id: 'b2', at: '2026-12-01', scope: 'tenant' }] });
         if (url.startsWith('https://runner.test/v1/')) return new Response('{"type":"done"}\n', { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
         if (url.startsWith('https://api.openai.com/')) return Response.json({ ok: true });
         return new Response('{}', { status: 404 });
@@ -174,6 +176,16 @@ describe('the server of Agentico', () => {
         await call(admin, 'GET', '/runner-namespace/v1/accounts');
         expect(new Headers(fetched.at(-1)!.init.headers).get('x-runner-user')).toBeNull();
         expect((await call(admin, 'POST', '/runner-namespace/v1/chats', {})).status).toBe(404);
+        // CR-034: the names of the accounts of the namespace, for every person of it: provider, id and name, nothing else.
+        const names = await call(ana, 'GET', '/runner-account-names');
+        expect(names.json).toEqual({ accounts: [{ provider: 'claude-code', id: 'a1', label: 'Max di Consuletica' }, { provider: 'opencode-go', id: 'b2' }] });
+        expect(names.text).not.toContain('sk-ant');
+        expect(new Headers(fetched.at(-1)!.init.headers).get('x-runner-user')).toBeNull();
+        // CR-034: the context of a message said by the server (where the work is), never by the browser; of the client only its run.
+        await call(ana, 'POST', '/runner/v1/chats/abcdef12/messages', { text: 'hi', model: { provider: 'claude-code', model: 'sonnet' }, context: { runId: 'r-1', organization: 'someone-else', note: 'x'.repeat(500) } });
+        const forwarded = JSON.parse(new TextDecoder().decode(fetched.at(-1)!.init.body as ArrayBuffer));
+        expect(forwarded.text).toBe('hi');
+        expect(forwarded.context).toEqual({ runId: 'r-1', app: 'cms', organization: 'acme', memory: 'cms-acme' });
         // The name of an account of the namespace (runner 1.4.0).
         await call(admin, 'PATCH', '/runner-namespace/v1/accounts/claude-code/a1', { label: 'ana@example.com' });
         expect(fetched.at(-1)!.url).toBe('https://runner.test/v1/accounts/claude-code/a1');

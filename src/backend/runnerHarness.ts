@@ -85,6 +85,8 @@ export function createRunnerHarness(
     texts: RunnerHarnessTexts,
     initial: AgentExecutorModel[] = [],
     loadDefaults?: () => Promise<Record<string, AgenticoRunnerDefault>>,
+    // CR-034: the names of the accounts of the namespace (an account of the organization is not in the list of the person).
+    loadAccountNames?: () => Promise<Array<{ id: string; label?: string }>>,
 ): AgenticoHarness & { refresh(): Promise<AgentExecutorModel[]>; models(): AgentExecutorModel[] } {
     let models = initial;
     let defaults: Record<string, AgenticoRunnerDefault> = {};
@@ -94,12 +96,14 @@ export function createRunnerHarness(
     const nameOf = async (account: string): Promise<string | undefined> => {
         const id = account.replace(/^[ut]:/, '');
         if (!accountNames?.has(id)) {
-            try {
-                const { accounts } = await client.accounts.list();
-                accountNames = new Map(accounts.filter((item) => item.label).map((item) => [item.id, item.label as string]));
-            } catch {
-                accountNames ??= new Map();
-            }
+            const names = new Map<string, string>();
+            // The accounts of the person, then those of the namespace (each one may be out of reach: the other still counts).
+            const lists = await Promise.all([
+                client.accounts.list().then((read) => read.accounts, () => []),
+                loadAccountNames ? loadAccountNames().catch(() => []) : Promise.resolve([]),
+            ]);
+            for (const item of lists.flat()) if (item.label) names.set(item.id, item.label);
+            accountNames = names;
         }
         return accountNames?.get(id);
     };
@@ -137,6 +141,8 @@ export function createRunnerHarness(
                     model,
                     // CR-033 (runner 2.1): the tools of this turn, which follow the page; a runner before 2.1 keeps those of the start.
                     ...(turn.first ? {} : { tools: turn.tools }),
+                    // CR-034 (runner 2.3): the instructions that stay the same, as the system prompt; a runner before ignores it.
+                    ...(turn.system ? { system: turn.system } : {}),
                     ...(turn.attachments?.length ? { attachments: turn.attachments.map((file) => ({ name: file.name ?? 'file', mimeType: file.mimeType, base64: file.base64 })) } : {}),
                 }, turn.signal);
                 for await (const event of events) {

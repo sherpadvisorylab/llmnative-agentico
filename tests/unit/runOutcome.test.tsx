@@ -82,3 +82,95 @@ describe('the outcome of a turn on the runner', () => {
         expect(screen.getByText('Anthropic · key · 900 in · 40 out')).toBeInTheDocument();
     });
 });
+
+describe('the name of an account of the organization', () => {
+    it('not in the list of the person: read from the names of the namespace', async () => {
+        const client = {
+            chats: {
+                start: async () => ({ id: 'abcdef01' }),
+                send: () => (async function* () { yield { type: 'text', text: 'hi' }; yield { type: 'done', outcome: { ...outcome, paidBy: { ...outcome.paidBy, account: 't:07a8' } } }; })(),
+                answerCall: async () => true, stop: async () => true, close: async () => true,
+            },
+            // The person has an account of their own; the one that paid is the organization's.
+            accounts: { list: async () => ({ accounts: [{ provider: 'claude-code', id: 'mine', label: 'Mio', at: '', scope: 'user' }] }) },
+            models: async () => ({ providers: [] }),
+        };
+        const harness = createRunnerHarness(client as never, texts, [], undefined, async () => [{ id: '07a8', label: 'Max di Consuletica' }]);
+        const reply = await harness.turn({
+            chatId: 'abcdef01', first: true, prompt: 'hi', model: 'runner:claude-code/sonnet', tools: [], callTool: async () => ({ result: null }),
+            signal: new AbortController().signal, onText: () => {}, onReasoning: () => {}, onStep: () => {},
+        } as never);
+        expect(reply.outcome?.paidBy?.accountLabel).toBe('Max di Consuletica');
+    });
+});
+
+describe('the system prompt of a harness', () => {
+    it('the instructions that stay the same go as the system prompt of every turn, and the first message does not repeat them', async () => {
+        const { createHarnessExecutor } = await import('../../src');
+        const turns: Array<{ prompt: string; system?: string; first: boolean }> = [];
+        const harness: AgenticoHarness = {
+            models: () => [],
+            turn: async (turn) => { turns.push({ prompt: turn.prompt, system: turn.system, first: turn.first }); return { text: `reply ${turns.length}` }; },
+        };
+        const definition: AgentDefinition<{ goal: string }, { goal: string }, { said: string }> = {
+            buildContext: (params) => params,
+            buildPrompt: (params) => `INSTRUCTIONS\n${params.goal}`,
+            buildSystemPrompt: () => 'INSTRUCTIONS',
+            buildFirstMessage: (_params, _context, text) => `Request: ${text}`,
+            buildFollowUpPrompt: (text) => `Follow-up: ${text}`,
+            parseResponse: (raw) => ({ said: raw }), fallback: () => ({ said: '' }),
+        };
+        const executor = createHarnessExecutor(definition, harness, { labels: { approveQuestion: '', approve: '', reject: '', rejected: '' } });
+        const base = { params: { goal: 'a page' }, context: { goal: 'a page' }, signal: new AbortController().signal, onText: () => {}, onReasoning: () => {}, onStep: () => {}, onQuestions: async () => [] };
+        await executor.turn({ ...base, text: 'make a page', first: true } as never);
+        await executor.turn({ ...base, text: 'make it blue', first: false } as never);
+        expect(turns).toEqual([
+            { prompt: 'Request: make a page', system: 'INSTRUCTIONS', first: true },
+            { prompt: 'Follow-up: make it blue', system: 'INSTRUCTIONS', first: false },
+        ]);
+    });
+
+    it('the runner harness sends it with the message (runner 2.3)', async () => {
+        const sent: Array<{ system?: string }> = [];
+        const client = {
+            chats: {
+                start: async () => ({ id: 'abcdef01' }),
+                send: (_id: string, message: { system?: string }) => { sent.push(message); return (async function* () { yield { type: 'done' }; })(); },
+                answerCall: async () => true, stop: async () => true, close: async () => true,
+            },
+            accounts: { list: async () => ({ accounts: [] }) },
+            models: async () => ({ providers: [] }),
+        };
+        await createRunnerHarness(client as never, texts).turn({
+            chatId: 'abcdef01', first: true, prompt: 'hi', system: 'You are Agentico.', model: 'runner:claude-code/sonnet', tools: [], callTool: async () => ({ result: null }),
+            signal: new AbortController().signal, onText: () => {}, onReasoning: () => {}, onStep: () => {},
+        } as never);
+        expect(sent[0].system).toBe('You are Agentico.');
+    });
+
+    it('the orchestrator: who it is and how it answers in the system prompt; the page, the request and the tools in the message', async () => {
+        const { registerSubagents } = await import('../../src');
+        const { createOrchestratorAgentDefinition } = await import('../../src/domain/orchestrator/agenticoOrchestratorAgent');
+        const { getAgenticoPrompts } = await import('../../src/domain/prompts');
+        const { z } = await import('zod');
+        registerSubagents([{
+            id: 'liquid', label: 'Liquid', icon: 'code', description: 'Converts HTML.', indexPath: '/l', destinationIds: [],
+            commands: [{ name: 'run', summary: 'Convert', inputSchema: z.object({}), describeOutput: () => '' }],
+            definition: { buildContext: () => ({}), buildPrompt: () => '', buildFollowUpPrompt: () => '', parseResponse: () => null, fallback: () => ({}) },
+            toParams: (input: Record<string, unknown>) => input,
+        } as never]);
+        const orchestrator = createOrchestratorAgentDefinition({ unavailable: '', continueWithoutAi: '', preparing: '', collecting: '' });
+        const params = { userGoal: 'make a component', pageContext: 'Library › Components', scopedSubagentId: null, route: null };
+        const context = orchestrator.buildContext(params) as never;
+        const system = orchestrator.buildSystemPrompt!(params, context);
+        expect(system).toContain(getAgenticoPrompts().orchestratorIntro);
+        expect(system).not.toContain('Library › Components');
+        const first = orchestrator.buildFirstMessage!(params, context, 'make a component');
+        expect(first).toContain('Library › Components');
+        expect(first).toContain('make a component');
+        expect(first).toContain('liquid');
+        expect(first).not.toContain(getAgenticoPrompts().orchestratorIntro);
+        // Started again in the middle of the chat: no request (it is in the chat so far).
+        expect(orchestrator.buildFirstMessage!(params, context, '')).not.toContain(getAgenticoPrompts().userRequestHeading);
+    });
+});

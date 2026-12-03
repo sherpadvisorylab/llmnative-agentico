@@ -169,7 +169,29 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         const fleet = fleetOf(scope.app);
         const chat = CHAT_ROUTE.exec(path)?.[1];
         const starting = path === '/v1/chats' && request.method === 'POST';
-        const raw = request.method === 'GET' || request.method === 'DELETE' ? undefined : await request.arrayBuffer();
+        let raw = request.method === 'GET' || request.method === 'DELETE' ? undefined : await request.arrayBuffer();
+        // CR-034: the context of a launch (a message of a chat, an answer) said by the server, which knows where the work
+        // is: the app, the organization, the project, its memory (runner 2.3; a runner before ignores it). What the
+        // client gave of its own (a runId) stays; what names the place is always the server's.
+        const launching = request.method === 'POST' && (path === '/v1/complete' || /^\/v1\/chats\/[a-f0-9]{8}\/messages$/.test(path));
+        if (launching && raw && raw.byteLength) {
+            try {
+                const given = JSON.parse(new TextDecoder().decode(raw)) as Record<string, unknown>;
+                const asked = given.context && typeof given.context === 'object' && !Array.isArray(given.context) ? given.context as Record<string, unknown> : {};
+                // Of the client only what names its run, short (the runner refuses a context with long or nested fields).
+                const own = Object.fromEntries(['runId', 'agent'].flatMap((key) => (typeof asked[key] === 'string' && (asked[key] as string).length <= 120 ? [[key, asked[key]]] : [])));
+                const context = {
+                    ...own,
+                    app: scope.app,
+                    ...(scope.organization ? { organization: scope.organization } : {}),
+                    ...(scope.project ? { project: scope.project } : {}),
+                    ...(scope.memory ? { memory: scope.memory } : {}),
+                };
+                raw = new TextEncoder().encode(JSON.stringify({ ...given, context })).buffer as ArrayBuffer;
+            } catch {
+                // Not JSON: forwarded as it is, the runner answers it.
+            }
+        }
         const newChat = starting && raw ? (() => {
             try {
                 const parsed = JSON.parse(new TextDecoder().decode(raw)) as { id?: unknown };
@@ -306,6 +328,17 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
 
         // ── The runner of the namespace, for the person ─────────────────────────────────────────────────────
         if (area === 'runner') return toRunner(request, identity, `/${parts.slice(1).map(encodeURIComponent).join('/')}`, false);
+        // CR-034: the names of the accounts of the namespace on the runner, for its people: the reply of a turn names
+        // the account that paid by its id (D2), the chat shows its name. Only provider, id and name: nothing else.
+        if (area === 'runner-account-names' && !id && method === 'GET') {
+            const answer = await toRunner(new Request(request.url, { method: 'GET' }), identity, '/v1/accounts', true);
+            if (!answer.ok) return json(answer.status, { error: 'unreachable' });
+            const read = await answer.json().catch(() => ({})) as { accounts?: Array<{ provider?: unknown; id?: unknown; label?: unknown }> };
+            const accounts = (read.accounts ?? [])
+                .filter((account) => typeof account?.id === 'string' && typeof account.provider === 'string')
+                .map((account) => ({ provider: String(account.provider), id: String(account.id), ...(typeof account.label === 'string' && account.label ? { label: account.label.slice(0, 80) } : {}) }));
+            return json(200, { accounts });
+        }
         if (area === 'runner-namespace') {
             need(identity, 'admin');
             return toRunner(request, identity, `/${parts.slice(1).map(encodeURIComponent).join('/')}`, true);

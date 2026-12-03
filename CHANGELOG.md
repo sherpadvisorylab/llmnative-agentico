@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-03
+
+### Added
+- CR-034, step 2: the context and the system prompt of a launch (runner 2.3).
+  - The server says the context of every message of a chat and every answer it forwards to the runner: the app, the
+    organization, the project, its memory (from the identity, never from the browser; of the client only `runId` and
+    `agent`).
+  - `AgentDefinition.buildSystemPrompt` (the instructions that stay the same) and `buildFirstMessage` (the first message
+    without them): on a harness that takes a system prompt they go there on every turn (`AgenticoHarnessTurn.system`,
+    sent by the runner harness). The orchestrator puts who it is and how it answers there; the page, the request and
+    the tools stay in the message. The AI catalog keeps the message as it is (it takes no system prompt yet).
+- The name of the account that paid also for an account of the organization: the server lists the names of the
+  accounts of the namespace to its people (`GET runner-account-names`: provider, id, name), the runner harness reads
+  them next to those of the person (`AgenticoBackend.runnerAccountNames`).
+
+### Changed
+- Dependency `@llmnative/runner` ^2.3.0.
+
 ## [0.34.0] - 2026-12-03
 
 ### Added

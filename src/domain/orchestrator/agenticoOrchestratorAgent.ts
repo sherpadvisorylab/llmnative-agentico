@@ -145,6 +145,23 @@ export function createOrchestratorAgentDefinition(
 
         // CR-033: each message carries where the person is now and what is offered there (D1: a block at the head of
         // the message, never a system message that changes), read from the parameters of this turn.
+        // CR-034: who the orchestrator is and how it answers never change: the system prompt of a harness that takes one.
+        buildSystemPrompt() {
+            const prompts = getAgenticoPrompts();
+            return `${prompts.orchestratorIntro}\n\n${describeOrchestratorResponseContract()}`;
+        },
+
+        // CR-034: with the system prompt, the first message is where the person is, their request and what is offered.
+        buildFirstMessage(params, _context, text) {
+            const prompts = getAgenticoPrompts();
+            const loaded = loadedNow().subagentIds;
+            const where = params.pageContext ? `${prompts.currentPageHeading ?? prompts.pageContextHeading}\n${params.pageContext}\n\n---\n\n` : '';
+            const more = options.loaded ? loadableSection(params, loaded) : '';
+            // Started again in the middle of the chat (`text` empty): the request is in the chat so far, after this.
+            const request = text ? `${prompts.userRequestHeading}\n${text}\n\n` : '';
+            return `${where}${request}${prompts.toolsHeading}\n${renderRegistryCli(offeredSubagents(params, loaded))}${more}`;
+        },
+
         buildFollowUpPrompt(userText, params) {
             const prompts = getAgenticoPrompts();
             const where = params.pageContext ? `${prompts.currentPageHeading ?? prompts.pageContextHeading}\n${params.pageContext}\n\n---\n\n` : '';

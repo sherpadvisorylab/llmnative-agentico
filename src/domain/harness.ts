@@ -38,6 +38,8 @@ export interface AgenticoHarnessTurn {
     prompt: string;
     /** One of `AgenticoHarness.models()`. */
     model: string;
+    /** CR-034: the instructions of the agent that stay the same (the system prompt of the harness); absent: none. */
+    system?: string;
     /** The tools of the agent: the harness calls them back with `callTool`. */
     tools: AgenticoHarnessTool[];
     /** Runs a tool of the agent in the app, as on the AI catalog (approval, step, card). */
@@ -195,10 +197,12 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
                 chatId = newChatId();
             }
             const text = turn.text || (turn.answers ? turn.answers.answers.map((answer) => answer.values.join(', ')).join('\n') : '');
+            // CR-034: the instructions that stay the same, as the system prompt of every turn; the first message without them.
+            const system = definition.buildSystemPrompt?.(turn.params, turn.context);
             const promptOf = (starting: boolean, fresh: boolean) => {
                 if (!starting) return applyMicroPrompts(definition.buildFollowUpPrompt(text, turn.params, turn.context), definition.microPromptIds);
                 const before = harnessTranscript(turn.rewound?.activity ?? options.earlier?.() ?? []);
-                const brief = applyMicroPrompts(definition.buildPrompt(turn.params, turn.context), definition.microPromptIds);
+                const brief = applyMicroPrompts(system && definition.buildFirstMessage ? definition.buildFirstMessage(turn.params, turn.context, fresh ? text : '') : definition.buildPrompt(turn.params, turn.context), definition.microPromptIds);
                 // On the first turn of the chat the brief holds the request already (as on the AI catalog); in the
                 // middle of the chat, or taken back to a message, the message being sent comes after the chat so far.
                 return [
@@ -211,6 +215,7 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
                 chatId,
                 first: starting,
                 prompt: promptOf(starting, fresh),
+                ...(system ? { system } : {}),
                 model: turn.model ?? '',
                 tools: tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: toJsonSchema(tool.inputSchema) })),
                 callTool: (name, input) => runHostTool(tools, name, input, turn, options.labels),
@@ -236,6 +241,7 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
                     chatId,
                     first: false,
                     prompt: definition.reloadTools.continuePrompt,
+                    ...(system ? { system } : {}),
                     model: turn.model ?? '',
                     tools: more.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: toJsonSchema(tool.inputSchema) })),
                     callTool: (name, input) => runHostTool(more, name, input, turn, options.labels),
