@@ -40,13 +40,13 @@
 | [CR-031](#cr-031--tre-livelli-app-organizzazione-progetto-namespace-organizzazioneprogetto) | Tre livelli: app, organizzazione, progetto; namespace `organizzazione/progetto` | Alta | CR-025, CR-027, CR-028, runner | ✅ |
 | [CR-032](#cr-032--harness-del-runner-chat-riaperta-modello-scelto-tenuto-modelli-aggiornati) | Harness del runner: chat riaperta, modello scelto tenuto, modelli aggiornati | Alta | CR-024, CR-026, CR-031 | ✅ |
 | [CR-033](#cr-033--una-sessione-che-segue-la-pagina-contesto-e-strumenti-a-ogni-messaggio-storico-delle-sessioni) | Una sessione che segue la pagina: contesto e strumenti a ogni messaggio, storico delle sessioni | Alta | CR-011, CR-018, CR-023, CR-032, runner 2.1.0 | ✅ |
-| [CR-034](#cr-034--runner-agnostico-esito-strutturato-contesto-del-lancio-system-prompt-aggiornamento-e-coolify) | Runner agnostico: esito strutturato, contesto del lancio, system prompt, aggiornamento e Coolify | Alta | CR-031, CR-033, runner 2.1.0 | 🔄 |
+| [CR-034](#cr-034--runner-agnostico-esito-strutturato-contesto-del-lancio-system-prompt-aggiornamento-e-coolify) | Runner agnostico: esito strutturato, contesto del lancio, system prompt, aggiornamento e Coolify | Alta | CR-031, CR-033, runner 2.1.0 | ✅ |
 
 ---
 
 ## CR-034 — Runner agnostico: esito strutturato, contesto del lancio, system prompt, aggiornamento e Coolify
 
-**Stato:** 🔄 in progress
+**Stato:** ✅ done (Agentico 0.34.0–0.38.1; runner 2.2.0–2.6.0), 3 dicembre 2026
 **Issue:** [#34](https://github.com/sherpadvisorylab/llmnative-agentico/issues/34); runner [#3](https://github.com/sherpadvisorylab/llmnative-runner/issues/3)
 **Priorità:** Alta
 **Dipende da:** CR-031, CR-033; runner 2.1.0
@@ -130,22 +130,49 @@ Release a ogni passo che chiude qualcosa (runner minori, poi 3.0.0 quando cambia
 
 ### Criteri di accettazione
 
-- [ ] AC1: una chat e una completion su Claude Code restituiscono `status`, token (anche quelli dalla cache) e `paidBy`.
-- [ ] AC2: un account senza credito dà `no-credit` con `until` letto dai dati dell'harness, senza espressioni regolari; il
-  ripiego con le espressioni regolari compare nel log quando serve.
-- [ ] AC3: `context` arriva all'harness ed è nel log come etichetta; un `context` troppo grande è rifiutato.
-- [ ] AC4: `system` arriva come system prompt dell'harness, non nel messaggio.
-- [ ] AC5: i default di un abbonamento salvati da un'app valgono per un'altra app sullo stesso tenant.
-- [ ] AC6: dal pannello un admin aggiorna il runner a una versione nuova; se non diventa sano torna alla precedente.
-- [ ] AC7: "Scollega" toglie il runner dal workspace e revoca la sua chiave.
-- [ ] AC8: un runner si installa con Coolify da "Aggiungi un runner".
-- [ ] AC9: un client 2.x funziona con il runner nuovo.
+- [x] AC1: una chat e una completion su Claude Code restituiscono `status`, token (anche quelli dalla cache) e `paidBy`.
+  Runner 2.2.0, Agentico 0.34.0; provato nel CMS (la riga sotto la risposta con account e token; il nome dell'account
+  dalla 0.35.0).
+- [x] AC2: un account senza credito dà `no-credit` con `until` letto dai dati dell'harness, senza espressioni regolari; il
+  ripiego con le espressioni regolari compare nel log quando serve. Claude Code: `rate_limit_event` con `status:
+  rejected` e `resetsAt`, `api_error_status` 402; opencode: `--format json`, `error` con `statusCode`; ripiego nel log come
+  `creditFrom`. Verificato con output registrati degli harness, non con un account davvero senza credito.
+- [x] AC3: `context` arriva all'harness ed è nel log come etichetta; un `context` troppo grande è rifiutato. Runner
+  2.3.0 (≤12 campi, ≤2 KB, `RUNNER_CONTEXT`); provato con un messaggio del CMS e il log del runner.
+- [x] AC4: `system` arriva come system prompt dell'harness, non nel messaggio. Claude Code `--append-system-prompt-file`,
+  opencode un agente `runner` col prompt da file; Agentico 0.35.0 (`buildSystemPrompt` / `buildFirstMessage`).
+- [x] AC5: i default di un abbonamento salvati da un'app valgono per un'altra app sullo stesso tenant. Runner 2.4.0
+  (`GET /v1/defaults`, `PUT /v1/defaults/<provider>`, per tenant), Agentico 0.36.0 li legge e scrive lì e porta quelli
+  di prima.
+- [x] AC6: dal pannello un admin aggiorna il runner a una versione nuova; se non diventa sano torna alla precedente.
+  Runner 2.5.0 (`POST /v1/platform/update`, non `/v1/admin/update`: è della chiave di piattaforma), Agentico 0.37.0.
+  Provato il 3 dicembre sul runner del CMS, da 2.5.0 a 2.6.0 (`update.json` `done`, `.env.bak-2.5.0`, l'aiutante
+  sparito). Il ritorno alla precedente è provato dai test (lo script vero con docker finto), non dal vivo.
+- [x] AC7: "Scollega" toglie il runner dal workspace e revoca la sua chiave. Agentico 0.37.0 (prima "Rimuovi"); test.
+- [x] AC8: un runner si installa con Coolify da "Aggiungi un runner". Runner 2.6.0 ("Su Coolify": il compose, i passi, poi
+  indirizzo e codice); Agentico 0.38.0 collega un runner alla sua risorsa di Coolify e lo aggiorna da lì (variabile
+  `RUNNER_VERSION`, nuovo deploy; il token resta tra i segreti del server).
+- [x] AC9: un client 2.x funziona con il runner nuovo. Tutto aggiunto senza cambiare forme: nessun 3.0.0 è servito.
 
 ### Verifica
 
 Test del runner con output registrati degli harness (successo, credito esaurito, errore); test di Agentico su lettura
 dell'esito e ordine del prompt; prova vera: una chat del CMS su Claude Code mostra chi ha pagato e i token; un
 aggiornamento e un ritorno indietro su un runner di prova.
+
+### Esito (3 dicembre 2026)
+
+Fatti i sei punti. Dalla prova vera dell'aggiornamento, 0.38.1: mentre il runner si riavvia il suo proxy risponde 502 e la
+scheda non lo mostra più come errore.
+
+Restano fuori, per dopo:
+- **Default del Cloud** (punto 4, seconda metà): i default restano sul runner; quelli delle connessioni del Cloud vanno
+  con la fase 5 (cascata dei modelli, connessioni del workspace).
+- **System prompt per i modelli del catalogo del framework**: il system prompt separato vale per il runner; per i
+  modelli del Cloud serve che il framework lo accetti a parte (una CR del framework).
+- **Playbook** passa ad aggiornamento e Coolify del pacchetto del runner (`autoUpdate.ts`, `coolify.ts`, `installer.ts`
+  dello studio) e toglie il suo codice, con la sua parità; i suoi runner restano aggiornati come oggi fino ad allora.
+- Il ritorno alla versione precedente e un runner davvero su Coolify non sono ancora stati provati dal vivo.
 
 ---
 
