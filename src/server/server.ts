@@ -93,6 +93,18 @@ const fromRunnerDefault = (value: { model?: string; effort?: string }): RunnerDe
     return { ...(value.model ? { model: value.model } : {}), ...(effort && ['low', 'medium', 'high', 'max'].includes(effort) ? { reasoning: effort as RunnerDefault['reasoning'] } : {}) };
 };
 
+/** CR-034: the latest release of the runner, as npm has it, read at most once an hour. */
+let latestRelease: { version: string | null; at: number } | null = null;
+async function latestRunnerRelease(fetchImpl: typeof fetch): Promise<string | null> {
+    if (latestRelease && Date.now() - latestRelease.at < 60 * 60_000) return latestRelease.version;
+    const read = await fetchImpl('https://registry.npmjs.org/@llmnative%2frunner/latest', { headers: { accept: 'application/json' } })
+        .then((answer) => (answer.ok ? answer.json() as Promise<{ version?: unknown }> : null))
+        .catch(() => null);
+    const version = typeof read?.version === 'string' && /^\d+\.\d+\.\d+$/.test(read.version) ? read.version : null;
+    latestRelease = { version, at: Date.now() };
+    return version;
+}
+
 const PERSON_ROUTE = /^\/v1\/(info|models|complete|defaults(\/.*)?|accounts(\/.*)?|chats(\/.*)?)$/;
 const CHAT_ROUTE = /^\/v1\/chats\/([a-f0-9]{8})(\/.*)?$/;
 /** Where the proxy of the browser may not go, whatever the placeholder says. */
@@ -443,6 +455,23 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 return json(200, { ok: true });
             }
             if (id && sub === 'status' && method === 'GET') return json(200, await fleet.status(id, viewer));
+            // CR-034: the latest release of the runner (npm), and the update of a runner by itself (runner 2.5).
+            if (id === 'latest' && !sub && method === 'GET') return json(200, { version: await latestRunnerRelease(fetchImpl) });
+            if (id && sub === 'update' && method === 'POST') {
+                const given = await body(request);
+                const version = String(given.version ?? '');
+                try {
+                    const update = await fleet.selfUpdate(id, version, viewer);
+                    log('runner update', { runner: id, to: version, by: identity.user.id });
+                    return json(202, { update });
+                } catch (failure) {
+                    // The runner refused it (busy, running, same, not-compose…): its reason, as it gave it.
+                    const code = (failure as { code?: string }).code;
+                    if (failure instanceof FleetError) throw failure;
+                    return json(409, { error: typeof code === 'string' ? code : 'refused' });
+                }
+            }
+            if (id && sub === 'update' && method === 'GET') return json(200, { update: await fleet.selfUpdateState(id, viewer) });
         }
 
         // ── Memories: the platform administers them all, the admin of a namespace its own (CR-027) ───────────

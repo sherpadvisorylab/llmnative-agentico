@@ -161,6 +161,17 @@ export interface AgenticoDict {
     runnerDraining: string;
     runnerAdd: string;
     runnerAddDescription: string;
+    /** CR-034: the update of a runner by itself (runner 2.5). */
+    runnerUpdateTo: string;
+    runnerUpdateManual: string;
+    runnerUpdating: string;
+    runnerUpdated: string;
+    runnerUpdateFailed: string;
+    runnerUpdateError_pull: string;
+    runnerUpdateError_unhealthy: string;
+    runnerUpdateError_start: string;
+    /** CR-034: said next to a default of a subscription once it is saved (they save as they change). */
+    runnerDefaultSaved: string;
     runnerVersion: string;
     runnerLoad: string;
     runnerLoadValue: string;

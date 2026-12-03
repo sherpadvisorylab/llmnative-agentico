@@ -76,8 +76,14 @@ export interface RunnerConnection {
         createKey(tenant: string, input?: { name?: string; permissions?: RunnerPermission[] }): Promise<{ key: string; record: RunnerKey }>;
         revokeKey(tenant: string, id: string): Promise<boolean>;
         revokePlatformKey(id: string): Promise<boolean>;
+        /** CR-034 (runner 2.5): the runner updates itself; absent on a client before 2.5. */
+        update?(version: string): Promise<RunnerSelfUpdate>;
+        updateState?(): Promise<RunnerSelfUpdate | null>;
     };
 }
+
+/** CR-034: an update of a runner by itself (runner 2.5): running, done, or failed with why (the previous version back). */
+export type RunnerSelfUpdate = { status: 'running' | 'done' | 'failed'; from: string; to: string; at: string; error?: 'pull' | 'unhealthy' | 'start' };
 
 export type FleetErrorCode = 'invalid' | 'not-found' | 'conflict';
 
@@ -284,6 +290,19 @@ export function createFleet(deps: FleetDeps) {
 
         async status(id: string, viewer?: RunnerViewer): Promise<RunnerStatus> {
             return (await connectTo(await runnerOf(id, viewer))).platform.status();
+        },
+
+        /** CR-034: asks the runner to update itself to `version` (refused by it when busy, already running, the same…). */
+        async selfUpdate(id: string, version: string, viewer?: RunnerViewer): Promise<RunnerSelfUpdate> {
+            const platform = (await connectTo(await runnerOf(id, viewer))).platform as RunnerConnection['platform'];
+            if (!platform.update) throw new FleetError('conflict', 'RUNNER_CANNOT_UPDATE');
+            return platform.update(version);
+        },
+
+        /** CR-034: how the last update of a runner went (null: none asked yet). */
+        async selfUpdateState(id: string, viewer?: RunnerViewer): Promise<RunnerSelfUpdate | null> {
+            const platform = (await connectTo(await runnerOf(id, viewer))).platform as RunnerConnection['platform'];
+            return platform.updateState ? platform.updateState() : null;
         },
 
         /**

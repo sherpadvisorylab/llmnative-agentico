@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-03
+
+### Added
+- CR-034, step 4: the update of a runner from the panel (runner 2.5). The card of the runner shows its version and,
+  when npm has a newer one and the runner can update itself, "Update to x.y.z" (an admin of the runners); then how it
+  goes (it restarts, its chats start again by themselves) and how it went (done, or failed with why: the previous version
+  back). A runner it cannot update (Coolify, by hand) says the new version is out. Routes `GET runners/latest`,
+  `POST|GET runners/:id/update`; `AgenticoBackend.runnerUpdates`; fleet `selfUpdate`, `selfUpdateState`.
+- "Saved" next to the default of a subscription once it is saved (the fields save as they change).
+
+### Changed
+- "Remove" of a runner is "Disconnect", and says what it does: it leaves the workspace, its platform key is revoked, the
+  runner and its data stay on its server.
+
 ## [0.36.0] - 2026-12-03
 
 ### Changed

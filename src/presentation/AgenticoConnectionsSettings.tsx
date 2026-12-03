@@ -25,7 +25,7 @@ import {
 import type { AIConnectionsProps } from '@llmnative/react';
 import type { RunnerProvider, RunnerStatus } from '@llmnative/runner/client';
 import { AddRunner, RunnerAccounts, textsFor, type RunnerEntry } from '@llmnative/runner/ui';
-import type { AgenticoBackend, AgenticoMe, AgenticoMemory, AgenticoMemoryCheck, AgenticoMemoryNamespace, AgenticoNamespaceRow, AgenticoRunnerDefault } from '../backend/agenticoBackend';
+import type { AgenticoBackend, AgenticoMe, AgenticoMemory, AgenticoMemoryCheck, AgenticoMemoryNamespace, AgenticoNamespaceRow, AgenticoRunnerDefault, AgenticoRunnerUpdate } from '../backend/agenticoBackend';
 import { useAgenticoI18n } from '../i18n';
 import { nameOfHost } from './hostName';
 
@@ -129,6 +129,14 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack }: { backen
     );
 }
 
+/** CR-034: whether `a` is a release after `b` (x.y.z). */
+function newerVersion(a: string, b: string): boolean {
+    const parts = (value: string) => value.split('-')[0].split('.').map((part) => Number(part) || 0);
+    const [x, y] = [parts(a), parts(b)];
+    for (let index = 0; index < 3; index += 1) if ((x[index] ?? 0) !== (y[index] ?? 0)) return (x[index] ?? 0) > (y[index] ?? 0);
+    return false;
+}
+
 /** One runner of the project: its state, its accounts for the namespace, default and draining, remove. */
 function RunnerModal({ backend, runner, platform, onClose }: { backend: AgenticoBackend; runner: RunnerEntry; platform: boolean; onClose: () => void }) {
     const t = useAgenticoI18n();
@@ -139,11 +147,41 @@ function RunnerModal({ backend, runner, platform, onClose }: { backend: Agentico
     // A modal of the accounts (the name of one) over this one: this one dims behind it.
     const [stacked, setStacked] = useState(false);
     const defaults = useRunnerDefaults(backend);
+    // CR-034: the latest release of the runner, and its update by itself (runner 2.5).
+    const [latest, setLatest] = useState<string | null>(null);
+    const [asking, setAsking] = useState(false);
+    const [reloadKey, setReloadKey] = useState(0);
     useEffect(() => {
         let live = true;
         backend.fleet.status(runner.id).then((value) => { if (live) setStatus(value); }, (failure) => { if (live) setError(reason(failure)); });
         return () => { live = false; };
-    }, [backend, runner.id]);
+    }, [backend, runner.id, reloadKey]);
+    useEffect(() => {
+        let live = true;
+        backend.runnerUpdates.latest().then((value) => { if (live) setLatest(value); }, () => undefined);
+        return () => { live = false; };
+    }, [backend]);
+    const update = (status as (RunnerStatus & { update?: AgenticoRunnerUpdate; updatable?: boolean }) | null)?.update;
+    const updatable = Boolean((status as { updatable?: boolean } | null)?.updatable);
+    const running = update?.status === 'running';
+    // While it updates the runner goes away and comes back: read again every few seconds until it says how it went.
+    useEffect(() => {
+        if (!running && !asking) return;
+        const timer = setTimeout(() => setReloadKey((value) => value + 1), 4000);
+        return () => clearTimeout(timer);
+    }, [running, asking, reloadKey]);
+    const newer = latest && status?.version && newerVersion(latest, status.version) ? latest : null;
+    const startUpdate = async (version: string) => {
+        setAsking(true);
+        setError(null);
+        try {
+            await backend.runnerUpdates.start(runner.id, version);
+            setReloadKey((value) => value + 1);
+        } catch (failure) {
+            setError(reason(failure));
+        }
+        setAsking(false);
+    };
     const set = (patch: { isDefault?: boolean; draining?: boolean }) => backend.fleet.update(runner.id, patch).catch((failure) => setError(reason(failure)));
     const runnerClient = useMemo(() => backend.runnerOfNamespace(), [backend]);
 
@@ -164,9 +202,30 @@ function RunnerModal({ backend, runner, platform, onClose }: { backend: Agentico
         >
             <div className="flex flex-col gap-4">
                 {error && <Alert variant="danger">{interpolate(t.runnerUnreachable, { error })}</Alert>}
+                {update && (
+                    // CR-034: how the last update went (the runner keeps it after it restarts).
+                    <Alert variant={update.status === 'failed' ? 'danger' : update.status === 'done' ? 'success' : 'info'}>
+                        {update.status === 'running'
+                            ? interpolate(t.runnerUpdating, { from: update.from, to: update.to })
+                            : update.status === 'done'
+                                ? interpolate(t.runnerUpdated, { from: update.from, to: update.to })
+                                : interpolate(t.runnerUpdateFailed, { to: update.to, from: update.from, why: update.error === 'pull' ? t.runnerUpdateError_pull : update.error === 'unhealthy' ? t.runnerUpdateError_unhealthy : t.runnerUpdateError_start })}
+                    </Alert>
+                )}
                 <DescriptionList items={[
                     { label: 'URL', value: runner.url },
-                    { label: t.runnerVersion, value: status?.version ?? '…' },
+                    {
+                        label: t.runnerVersion,
+                        value: (
+                            <span className="inline-flex flex-wrap items-center gap-2">
+                                <span>{status?.version ?? '…'}</span>
+                                {newer && updatable && !running && (
+                                    <ActionButton variant="primary" icon="download" disabled={asking} label={interpolate(t.runnerUpdateTo, { version: newer })} onClick={() => void startUpdate(newer)} />
+                                )}
+                                {newer && !updatable && status && <span className="text-xs text-muted-foreground">{interpolate(t.runnerUpdateManual, { version: newer })}</span>}
+                            </span>
+                        ),
+                    },
                     { label: t.runnerLoad, value: status ? interpolate(t.runnerLoadValue, { chats: status.load.chats, max: status.load.maxChats }) : '…' },
                 ]} />
                 <Form appearance="empty" showNotice={false} onSubmit={() => false}>
@@ -225,15 +284,23 @@ function useRunnerDefaults(backend: AgenticoBackend) {
         }
     }, [backend]);
     useEffect(() => { void reload(); }, [reload]);
+    // CR-034: the provider saved last, said for a moment next to its fields (they save as they change: no button).
+    const [savedNow, setSavedNow] = useState<string | null>(null);
+    useEffect(() => {
+        if (!savedNow) return;
+        const timer = setTimeout(() => setSavedNow(null), 2500);
+        return () => clearTimeout(timer);
+    }, [savedNow]);
     const save = async (provider: string, value: AgenticoRunnerDefault) => {
         try {
             setValues(await backend.runnerDefaults.set(provider, value));
             setError(null);
+            setSavedNow(provider);
         } catch (failure) {
             setError(reason(failure));
         }
     };
-    return { values, models, error, reload, save };
+    return { values, models, error, reload, save, savedNow };
 }
 
 /** CR-030: under a subscription of the runner, the model the chats of Agentico start with on it and how much it reasons. */
@@ -248,7 +315,10 @@ function RunnerDefaults({ provider, defaults }: { provider: RunnerProvider; defa
     };
     return (
         <div className="flex flex-col gap-2 border-t border-border pt-3">
-            <h6 className="text-sm font-semibold">{t.runnerDefaultsTitle}</h6>
+            <h6 className="flex items-center gap-2 text-sm font-semibold">
+                {t.runnerDefaultsTitle}
+                {defaults.savedNow === provider && <span className="inline-flex items-center gap-1 text-xs font-normal text-success" role="status"><Icon name="check" size={12} />{t.runnerDefaultSaved}</span>}
+            </h6>
             <p className="text-xs text-muted-foreground">{t.runnerDefaultsIntro}</p>
             {defaults.error && <Alert variant="danger">{interpolate(t.connectionsError, { error: defaults.error })}</Alert>}
             <Form appearance="empty" showNotice={false} defaultValues={{ model: saved.model ?? '', reasoning: saved.reasoning ?? '' }} onSubmit={() => false}>

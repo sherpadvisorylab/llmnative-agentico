@@ -40,6 +40,8 @@ export type AgenticoMemoryCheck = { ok: true } | { ok: false; error: 'rejected' 
 export type AgenticoNamespaceRow = { namespace: string; tenant?: string; name?: string; runner?: { id: string; name?: string }; memory?: { id: string; name?: string } };
 /** CR-030: how the chats of the namespace use a subscription of its runner: the model they start with, how much it reasons. */
 export type AgenticoRunnerDefault = { model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max' };
+/** CR-034: an update of a runner by itself (runner 2.5). */
+export type AgenticoRunnerUpdate = { status: 'running' | 'done' | 'failed'; from: string; to: string; at: string; error?: 'pull' | 'unhealthy' | 'start' };
 export type AgenticoMemoryHit = { id?: string; title?: string; content: string; score?: number };
 
 export class AgenticoBackendError extends Error {
@@ -75,6 +77,12 @@ export interface AgenticoBackend {
     me(): Promise<AgenticoMe>;
     /** CR-034: the names of the accounts of the namespace on the runner, for the replies of the chat. */
     runnerAccountNames(): Promise<Array<{ provider: string; id: string; label?: string }>>;
+    /** CR-034: the latest release of the runner, and the update of a runner by itself (runner 2.5). */
+    runnerUpdates: {
+        latest(): Promise<string | null>;
+        start(runnerId: string, version: string): Promise<AgenticoRunnerUpdate>;
+        state(runnerId: string): Promise<AgenticoRunnerUpdate | null>;
+    };
     /** Cloud: the providers of the framework with the keys of the namespace (or of another, for the platform). */
     connections(namespace?: string): AIConnectionStore;
     /** The runners of the project: the store of the screens of @llmnative/runner/ui. */
@@ -199,6 +207,11 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
         ...(options.id ? { id: options.id } : {}),
         me: () => call<AgenticoMe>('GET', '/me'),
         /** CR-034: the names of the accounts of the namespace on the runner (provider, id, name), for the replies of the chat. */
+        runnerUpdates: {
+            latest: async () => (await call<{ version: string | null }>('GET', '/runners/latest')).version,
+            start: async (runnerId, version) => (await call<{ update: AgenticoRunnerUpdate }>('POST', `/runners/${encodeURIComponent(runnerId)}/update`, { version })).update,
+            state: async (runnerId) => (await call<{ update: AgenticoRunnerUpdate | null }>('GET', `/runners/${encodeURIComponent(runnerId)}/update`)).update,
+        },
         runnerAccountNames: async () => (await call<{ accounts: Array<{ provider: string; id: string; label?: string }> }>('GET', '/runner-account-names')).accounts,
         connections,
         fleet,

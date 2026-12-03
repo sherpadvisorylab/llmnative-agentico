@@ -43,6 +43,13 @@ function fakeRunner(options: { grantNeeded?: string[] } = {}) {
             async createKey(tenant) { return { key: `rk_secret_key2_of_${tenant}`, record: { id: `k2-${tenant}`, kind: 'project', tenant, name: 'x', permissions: [], createdAt: '', expiresAt: null } }; },
             async revokeKey() { return true; },
             async revokePlatformKey(id) { calls.push({ what: 'revokePlatformKey', args: [id] }); return true; },
+            // CR-034 (runner 2.5): the update by itself; a version the runner refuses as the same.
+            async update(version: string) {
+                calls.push({ what: 'update', args: [version] });
+                if (version === '1.0.0') throw Object.assign(new Error('same'), { status: 409, code: 'same' });
+                return { status: 'running' as const, from: '1.0.0', to: version, at: '2026-12-03T12:00:00.000Z' };
+            },
+            async updateState() { return { status: 'done' as const, from: '1.0.0', to: '2.5.0', at: '2026-12-03T12:01:00.000Z' }; },
         },
     });
     return { connection, calls, approve: () => { approved = true; } };
@@ -84,6 +91,8 @@ function setup(extra: { tenantOwned?: { runners?: boolean; memories?: boolean };
         if (url === 'https://runner.test/v1/accounts' && (init.method ?? 'GET') === 'GET') return Response.json({ scope: 'tenant', accounts: [{ provider: 'claude-code', id: 'a1', label: 'Max di Consuletica', at: '2026-12-01', scope: 'tenant', noCreditUntil: null, token: 'sk-ant-should-never-pass' }, { provider: 'opencode-go', id: 'b2', at: '2026-12-01', scope: 'tenant' }] });
         if (url.startsWith('https://runner.test/v1/')) return new Response('{"type":"done"}\n', { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
         if (url.startsWith('https://api.openai.com/')) return Response.json({ ok: true });
+        // CR-034: the latest release of the runner, as npm has it.
+        if (url === 'https://registry.npmjs.org/@llmnative%2frunner/latest') return Response.json({ name: '@llmnative/runner', version: '2.5.0' });
         return new Response('{}', { status: 404 });
     }) as typeof fetch;
     const server = createAgenticoServer({
@@ -196,6 +205,16 @@ describe('the server of Agentico', () => {
         expect(runnerDefaults).toEqual({ 'claude-code': { model: 'opus', effort: 'high' } });
         expect((await call(admin, 'PUT', '/runner-defaults', { provider: 'opencode-go', model: 'kimi-k2', reasoning: 'low' })).json.defaults).toEqual({ 'claude-code': { model: 'opus', reasoning: 'high' }, 'opencode-go': { model: 'kimi-k2', reasoning: 'low' } });
         expect(runnerDefaults['opencode-go']).toEqual({ model: 'kimi-k2', effort: 'low' });
+        // CR-034: the latest release, and the update of the runner by itself — the platform asks, the runner refuses or starts.
+        expect((await call(boss, 'GET', '/runners/latest')).json).toEqual({ version: '2.5.0' });
+        const runnerId = (await call(boss, 'GET', '/runners')).json.runners[0].id as string;
+        expect((await call(ana, 'POST', `/runners/${runnerId}/update`, { version: '2.5.0' })).status).toBe(403);
+        const asked = await call(boss, 'POST', `/runners/${runnerId}/update`, { version: '2.5.0' });
+        expect(asked.status).toBe(202);
+        expect(asked.json.update).toMatchObject({ status: 'running', to: '2.5.0' });
+        expect(runner.calls.filter((c) => c.what === 'update').map((c) => c.args[0])).toEqual(['2.5.0']);
+        expect((await call(boss, 'POST', `/runners/${runnerId}/update`, { version: '1.0.0' })).json).toEqual({ error: 'same' });
+        expect((await call(boss, 'GET', `/runners/${runnerId}/update`)).json.update).toMatchObject({ status: 'done', to: '2.5.0' });
         // The name of an account of the namespace (runner 1.4.0).
         await call(admin, 'PATCH', '/runner-namespace/v1/accounts/claude-code/a1', { label: 'ana@example.com' });
         expect(fetched.at(-1)!.url).toBe('https://runner.test/v1/accounts/claude-code/a1');
