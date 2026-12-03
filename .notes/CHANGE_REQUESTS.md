@@ -41,6 +41,182 @@
 | [CR-032](#cr-032--harness-del-runner-chat-riaperta-modello-scelto-tenuto-modelli-aggiornati) | Harness del runner: chat riaperta, modello scelto tenuto, modelli aggiornati | Alta | CR-024, CR-026, CR-031 | ✅ |
 | [CR-033](#cr-033--una-sessione-che-segue-la-pagina-contesto-e-strumenti-a-ogni-messaggio-storico-delle-sessioni) | Una sessione che segue la pagina: contesto e strumenti a ogni messaggio, storico delle sessioni | Alta | CR-011, CR-018, CR-023, CR-032, runner 2.1.0 | ✅ |
 | [CR-034](#cr-034--runner-agnostico-esito-strutturato-contesto-del-lancio-system-prompt-aggiornamento-e-coolify) | Runner agnostico: esito strutturato, contesto del lancio, system prompt, aggiornamento e Coolify | Alta | CR-031, CR-033, runner 2.1.0 | ✅ |
+| [CR-035](#cr-035--scheda-del-sotto-agente-registro-sul-server-e-contratto-unico) | Scheda del sotto agente, registro sul server e contratto unico | Alta | CR-031, CR-034 | 🔄 |
+
+---
+
+## CR-035 — Scheda del sotto agente, registro sul server e contratto unico
+
+**Stato:** 🔄 in progress
+**Issue:** [#35](https://github.com/sherpadvisorylab/llmnative-agentico/issues/35); CRM [consuletica/crm#364](https://github.com/consuletica/crm/issues/364)
+**Priorità:** Alta
+**Dipende da:** CR-031, CR-034
+**Piano:** `docs/piano-riordino.md`, fase 3; `docs/architettura-agentico.md` §3.1–3.3, §4.1, §4.5, §5
+
+### Motivazione
+
+Oggi un sotto agente ha due forme che non si parlano:
+- **nel browser** (CMS, Playbook): `SubagentManifest` + `AgentDefinition`, registrati con `registerSubagents`. La scheda
+  ha campi nati da una sola app (`indexPath`, `destinationIds`, `autoApplyDestinationIds`) e nessuna versione;
+  l'esito è il `TResult` dell'agente, senza `status`, confidenza o uso;
+- **sul server** (CRM): gli otto `AGENTI` sono dati (istruzione, schema di ingresso e di uscita in un sottoinsieme di
+  JSON Schema, modello) eseguiti da `eseguiAgente(nome, contesto, opzioni)`, con soglia, tentativi, ripiego,
+  idempotenza, linee guida ed esempi. Agentico non li vede: il pannello non li elenca, la chat non li può chiamare.
+
+Playbook crea i suoi agenti da dati (il workflow di ogni progetto) e non ha un posto dove registrarli.
+
+Senza una scheda comune, un registro sul server e un solo contratto di chiamata, le fasi dopo non hanno su cosa
+poggiare: il registro delle attività e la revisione (fase 4) leggono l'esito del contratto, l'orchestrator di progetto
+(fase 3b) lancia agenti per riferimento, il server MCP (fase 6) espone le schede del registro.
+
+### Scope
+
+1. **La scheda (manifest) generica.** Un tipo `AgentCard` in `src/domain`, usato da browser e server:
+   - `id`, `label`, `icon`, `description`, `version`;
+   - `commands`: per ognuno `name`, `summary`, `inputSchema`, `outputSchema`;
+   - `tools`: i nomi dei tools che usa;
+   - `memory`: `none` | `read` | `write` sulla memoria di lavoro;
+   - `defaults`: modello, effort, soglia di confidenza, modello di ripiego, tentativi;
+   - `triggers`: i trigger dell'app che lo lanciano (id, tipo `cron` | `event` | `webhook`, descrizione), solo
+     dichiarati;
+   - `pages`: dove è offerto in chat (le regole di CR-023, come suggerimento).
+   
+   L'**impronta** è `id@version#hash`, dove l'hash è sha256 del contenuto canonico della scheda (istruzioni, schemi,
+   tools, default), troncato a 12 caratteri.
+   
+   `SubagentManifest` diventa scheda + parte del browser (esecutore, card, componenti). `indexPath`, `destinationIds`
+   e `autoApplyDestinationIds` escono dalla scheda e passano nelle opzioni del browser dell'app: per una minore
+   restano letti dove sono, con un avviso in sviluppo.
+2. **Il contratto unico.** `runAgent(request) → AgentRun`, lo stesso in ogni porta (funzione, HTTP, più avanti MCP):
+   - **ingresso**:
+     - `agent`, `command`, `input`, validati dallo schema;
+     - `context`: organizzazione, progetto, pagina, riferimenti ai record;
+     - `caller`: `{ kind: 'trigger' | 'chat' | 'user', id }`;
+     - `options`: `model`, `effort`, `dryRun`;
+     - `runId`;
+   - **uscita**:
+     - `status`: `ok` | `below-threshold` | `needs-approval` | `error`;
+     - `result`, validato dallo schema di uscita;
+     - `confidence`, `reason`;
+     - `writes`: le scritture proposte;
+     - `usage`: modello, connessione che ha pagato (l'esito della CR-034), token, costo se noto, durata, impronta;
+     - `attempts`: i tentativi, con modello, esito e token di ciascuno.
+   
+   **Idempotenza:** lo stesso `runId` restituisce l'esito salvato senza rieseguire. Agentico tiene gli esiti in
+   `agentico_runs` (solo ciò che serve all'idempotenza; il registro completo è la fase 4).
+3. **Il registro sul server.** In `@llmnative/agentico/server`:
+   - `registerAgents(...)` per gli agenti da codice dell'app;
+   - **registrazioni dinamiche** (D3 del piano): registra, aggiorna, ritira, con la versione e l'impronta. Le usano le
+     app che creano agenti da dati (Playbook). Sono salvate tra i record di Agentico con il loro ambito: app,
+     organizzazione o progetto.
+   
+   Rotte:
+   - `GET agents`: le schede visibili a chi chiede;
+   - `GET agents/:id`;
+   - `POST agents/:id/:command`: il contratto;
+   - `PUT|DELETE agents/:id`: le registrazioni dinamiche, solo per un admin o per l'app con la sua chiave di servizio.
+4. **L'esecutore degli agenti dichiarativi.** Un agente fatto solo di dati (istruzione, schemi, default) si esegue con
+   un esecutore di Agentico:
+   - prompt in ordine stabile: istruzione, linee guida ed esempi nel system prompt; il contesto delimitato dallo
+     schema di ingresso nel messaggio;
+   - risposta validata dallo schema di uscita;
+   - soglia, tentativi con attesa crescente, ripiego sul modello di ripiego quando la confidenza è sotto soglia.
+   
+   Ciò che resta dell'app entra da agganci:
+   - la porta del modello: per ora quella dell'app, come `genera` del CRM;
+   - le sezioni del prompt (linee guida ed esempi);
+   - `onAttempt` per ogni tentativo, per i registri che l'app tiene ancora.
+   
+   Un agente da codice porta il suo `execute` e risponde con lo stesso contratto.
+5. **Tools con effetto.** Ogni tool dichiara `effect: 'read' | 'write'` e, quando c'è, `outputSchema`.
+   - In chat un tool di scrittura chiede conferma (CR-008, come oggi).
+   - Da un trigger segue la regola del progetto: `apply` lo esegue; `queue` non lo esegue e restituisce
+     `needs-approval` con la scrittura in `writes`. La coda che le raccoglie è la fase 4: qui l'app le riceve e decide.
+6. **Il CRM sul contratto** (primo banco di prova, D4 del piano):
+   - gli otto `AGENTI` diventano schede registrate nel server di Agentico del CRM;
+   - `eseguiAgente` resta come adattatore sopra `runAgent`:
+     - mappa gli esiti: `ok` → `ok`, `sotto-soglia` → `below-threshold`, `errore` → `error`;
+     - `idempotenzaId` → `runId`;
+     - `casoCoda` → la coda del CRM su `below-threshold`;
+   - linee guida, Correzioni come esempi, `registroAgenti` e la soglia per agente dalle impostazioni restano del CRM,
+     attraverso gli agganci (passano ad Agentico nella fase 4);
+   - parità: gli stessi esiti sui test con emulatori e le misure per tentativo prima e dopo (`docs/parita/crm.md`).
+7. **Il CMS sulla scheda.** Le schede di theme, html-to-liquid e redirects senza `indexPath` né `destinationIds`, che
+   diventano opzioni del CMS. Le destinazioni restano nel browser.
+
+Fuori scope:
+- registro delle attività, costi, budget, coda di revisione, correzioni e Revisore in Agentico (fase 4);
+- la cascata dei modelli e una porta del modello di Agentico al posto di quella dell'app (fase 5);
+- la chat che chiama gli agenti del server come sotto agenti (fase 5, passo 5 del CRM);
+- il server MCP e il pacchetto per impronta scaricato dal runner (fase 6);
+- workflow e orchestrator di progetto (fase 3b);
+- le schede nel pannello (fase 7: qui solo la rotta che le elenca);
+- Playbook usa le registrazioni dinamiche nella sua migrazione: qui solo l'API, con i test.
+
+### Compatibilità
+
+Tutto aggiunto. `SubagentManifest` e `registerSubagents` restano e si appoggiano alla scheda nuova, e i campi del CMS si
+leggono ancora per una minore. Le rotte di Agentico ci sono già tutte e non cambiano. Il CRM cambia dentro
+`eseguiAgente` e non nei suoi chiamanti (cinque file). I test del CRM che fanno `deepEqual` sulla lista degli agenti e sui
+modelli predefiniti vanno aggiornati con la stessa lista.
+
+### Decisioni (confermate il 3/12/2026)
+
+- **D1 — lo schema.** Nella scheda e sul filo si usa JSON Schema, in un sottoinsieme dichiarato:
+  - `type`, `properties`, `required`, `enum`, `minimum`, `maximum`, `minLength`, `items`, `description`;
+  - è quello del CRM, più `description`.
+  
+  Zod resta il modo di scrivere gli agenti da codice nel browser e si converte con `toJsonSchema` (lo fa già
+  `mcpTool.ts`). Una registrazione con parole fuori dal sottoinsieme è rifiutata. Il validatore è di Agentico, piccolo
+  e senza dipendenze nuove (il porting di `schema.mjs` del CRM).
+  
+  Alternative scartate:
+  - Zod sul server: le registrazioni dinamiche sono dati e non possono portare Zod;
+  - JSON Schema completo con una libreria: pesa, e il CRM ha scelto il sottoinsieme apposta, perché è anche lo schema
+    che il modello riceve.
+- **D2 — l'impronta.** `version` la scrive chi registra; l'hash lo calcola Agentico. Se il contenuto cambia e la
+  `version` no, l'impronta cambia lo stesso: è l'hash a identificare la versione eseguita, e il registro dei lanci
+  riporta l'impronta. Lo stesso `id@version` con un hash diverso è accettato e segnalato nel log, non rifiutato.
+- **D3 — la porta del modello in questa fase.** L'esecutore chiama il modello con la porta che gli dà l'app (il CRM
+  tiene le sue connessioni AI, Vertex compreso); la porta di Agentico sulle sue connessioni e sul runner arriva con la
+  cascata della fase 5. Così la fase 3 cambia la forma e non dove si paga.
+- **D4 — gli esiti salvati per `runId`.** Agentico tiene l'esito di ogni `runId` in `agentico_runs`. Gli
+  `idempotenzeAgenti` del CRM si leggono come ripiego finché c'è un lancio vecchio da riconoscere, senza copia dei
+  dati.
+
+### Piano di realizzazione
+
+1. Agentico: `AgentCard`, impronta, validatore dello schema, `runAgent` con l'esecutore dichiarativo e gli agganci,
+   `agentico_runs`. Test sul contratto (esiti, soglia, tentativi, ripiego, idempotenza, `dryRun`, schema rifiutato).
+2. Agentico: registro sul server, registrazioni dinamiche con ambito, rotte `agents`. Tools con `effect`, `apply` e
+   `queue` dai trigger. Release 0.39.0.
+3. CRM: le schede registrate, `eseguiAgente` come adattatore, agganci per linee guida, esempi e `registroAgenti`.
+   Parità con i test (emulatori) e con le misure per tentativo; deploy con la sua release.
+4. Agentico + CMS: `SubagentManifest` sopra la scheda, i campi del CMS nelle sue opzioni. Release 0.40.0 e
+   aggiornamento del CMS.
+
+### Criteri di accettazione
+
+- [ ] AC1: una scheda ha la sua impronta `id@version#hash`; cambiare un'istruzione o uno schema cambia l'hash.
+- [ ] AC2: `runAgent` dà `ok` | `below-threshold` | `error` con `confidence`, `reason`, `usage` (modello, connessione,
+  token, impronta) e `attempts`; sotto soglia passa al ripiego, come il CRM oggi.
+- [ ] AC3: lo stesso `runId` non esegue due volte e restituisce l'esito salvato.
+- [ ] AC4: un ingresso o una risposta fuori schema danno `error` con il motivo; una registrazione con uno schema fuori
+  dal sottoinsieme è rifiutata.
+- [ ] AC5: un tool di scrittura da un trigger con la regola `queue` non scrive e torna in `writes` con
+  `needs-approval`; con `apply` scrive.
+- [ ] AC6: un'app registra, aggiorna e ritira un agente da dati; lo vede solo l'ambito per cui è registrato.
+- [ ] AC7: gli otto agenti del CRM girano sul contratto con gli stessi esiti sui test esistenti, e le misure per
+  tentativo non peggiorano.
+- [ ] AC8: le schede del CMS non hanno più `indexPath`, `destinationIds` e `autoApplyDestinationIds`, e il CMS funziona
+  come prima (prove P1–P5 di `parita/cms.md` sui sotto agenti).
+
+### Verifica
+
+- Test di Agentico sul contratto e sul registro.
+- I test del CRM con gli emulatori, più una misura per tentativo prima e dopo su `classificatoreLead` e
+  `classificatoreMail`.
+- Nel CMS: un tema, un componente da HTML e un import di redirects, come nelle prove P1–P5.
 
 ---
 
