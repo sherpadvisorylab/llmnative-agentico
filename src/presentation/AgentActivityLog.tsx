@@ -1,4 +1,5 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AgenticoNavigateContext } from './AgenticoContext';
 import { ActionButton, Badge, Card, ChatMarkdown, ChatQuestions, ChatReasoning, Code, Icon, Identicon, ImageAvatar, LoadingButton, Modal, Tree, interpolate } from '@llmnative/react';
 import type { ChatAuthor } from '../domain/entityChatStore';
 import { placeEvents, type ThreadEvent } from '../domain/threadEvents';
@@ -578,13 +579,27 @@ function MessageParts({ entry, questions, hiddenPartId, skip }: { entry: AgentAc
 
 function ActivityRow({ entry, questions, hiddenPartId, skip }: { entry: AgentActivityEntry; questions?: AgentActivityLogQuestions; hiddenPartId?: string; skip?: ReadonlySet<string> }) {
     const t = useAgenticoI18n();
+    const navigate = useContext(AgenticoNavigateContext);
 
-    // CR-033: something that happened in the chat, said by no one.
+    // CR-033: something that happened in the chat, said by no one; with `href`, a link (the entity a step saved).
     if (entry.kind === 'event') {
+        const href = entry.href;
         return (
             <li className="my-2 flex items-center gap-2 text-[11px] text-muted-foreground" data-chat-event="">
                 <span className="h-px flex-1 bg-border" aria-hidden="true" />
-                <span className="shrink-0">{entry.label}</span>
+                {href ? (
+                    <a
+                        href={href}
+                        className="shrink-0 underline underline-offset-2 hover:text-foreground"
+                        onClick={(event) => {
+                            if (!navigate || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+                            event.preventDefault();
+                            navigate(href);
+                        }}
+                    >
+                        {entry.label}
+                    </a>
+                ) : <span className="shrink-0">{entry.label}</span>}
                 <span className="h-px flex-1 bg-border" aria-hidden="true" />
             </li>
         );

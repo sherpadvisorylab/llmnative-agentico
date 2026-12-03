@@ -238,14 +238,14 @@ export function OrchestratorRunner({ userGoal, resume }: {
     // CR-033: a step ended: its messages join the session, a line says how it went, the model hears of it with the
     // next message, and the chat is the session's again. Saved at once (no turn of the session ran).
     const [stepSaveNonce, setStepSaveNonce] = useState(0);
-    const handleStepEnd = (step: { activity: AgentActivityEntry[]; entityId?: string }) => {
+    const handleStepEnd = (step: { activity: AgentActivityEntry[]; entityId?: string; href?: string }) => {
         const label = (handoff && findSubagentManifest(handoff.subagentId)?.label) || handoff?.subagentId || '';
         const prompts = getAgenticoPrompts();
         const outcomeForModel = step.entityId
             ? interpolate(prompts.stepSaved ?? 'its result was saved as "{id}"', { id: step.entityId })
             : prompts.stepClosed ?? 'the person closed it without saving its result';
         agent.absorb(step.activity, interpolate(prompts.stepEnded ?? '[The step "{label}" ended: {outcome}.]', { label, outcome: outcomeForModel }));
-        agent.note(interpolate(t.stepDone, { label, outcome: step.entityId ? interpolate(t.stepSaved, { id: step.entityId }) : t.stepClosed }));
+        agent.note(interpolate(t.stepDone, { label, outcome: step.entityId ? interpolate(t.stepSaved, { id: step.entityId }) : t.stepClosed }), step.href);
         stepRef.current = false;
         setHandoff(null);
         setStepSaveNonce((value) => value + 1);

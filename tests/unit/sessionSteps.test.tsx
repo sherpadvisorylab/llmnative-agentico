@@ -114,3 +114,27 @@ describe('a subagent as a step of the session', () => {
         expect(save).not.toHaveBeenCalled();
     });
 });
+
+describe('the link of a step that saved an entity', () => {
+    it('the line of the end of the step opens the entity with the navigation of the host', async () => {
+        save.mockImplementationOnce(async () => ({ id: 'component-hero', href: '/library/components/component-hero' }) as never);
+        const navigate = vi.fn();
+        render(
+            <I18nProvider>
+                <AgenticoProvider scope={{ id: 'acme', dataProvider: {} } as never} navigate={navigate}>
+                    <Starter />
+                    <Agentico />
+                </AgenticoProvider>
+            </I18nProvider>,
+        );
+        fireEvent.click(await screen.findByRole('button', { name: /Save to library/ }));
+        const link = await screen.findByRole('link', { name: 'Liquid importer: saved (component-hero)' });
+        expect(link).toHaveAttribute('href', '/library/components/component-hero');
+        fireEvent.click(link);
+        expect(navigate).toHaveBeenCalledWith('/library/components/component-hero');
+        await waitFor(() => {
+            const session = listEntityChats('acme').find((chat) => chat.subagentId === ORCHESTRATOR_CHAT_ID);
+            expect(session?.activity.find((entry) => entry.kind === 'event')?.href).toBe('/library/components/component-hero');
+        });
+    });
+});

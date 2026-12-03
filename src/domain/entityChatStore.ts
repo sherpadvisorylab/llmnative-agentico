@@ -22,6 +22,8 @@ import { agenticoDe } from '../i18n/de';
 export interface EntityChatActivityEntry {
     id:      string;
     kind:    'user' | 'thinking' | 'tool' | 'event';
+    /** CR-033: on an event, where it opens in the host app. */
+    href?:   string;
     label:   string;
     status:  'running' | 'done' | 'error' | 'stopped';
     detail?: string;

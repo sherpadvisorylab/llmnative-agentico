@@ -67,7 +67,7 @@ export function SubagentRunner({
      * CR-033: the subagent is a step of a session with the orchestrator. The step ends when a destination the person
      * clicks writes an entity (`entityId`), or with "Back to the chat"; its messages go back to the session.
      */
-    onStepEnd?: (step: { activity: AgentActivityEntry[]; entityId?: string }) => void;
+    onStepEnd?: (step: { activity: AgentActivityEntry[]; entityId?: string; href?: string }) => void;
 }) {
     const sidebar = useAgentico();
     const agent = useAgent(manifest.definition, { defaultEnabled: true, ...(sidebar.person ? { author: sidebar.person } : {}) });
@@ -300,16 +300,16 @@ export function SubagentRunner({
     // CR-033: the end of a step: its messages back to the session (after the chat of the entity is committed).
     const t = useAgenticoI18n();
     const stepEndedRef = useRef(false);
-    const endStep = (entityId?: string) => {
+    const endStep = (entityId?: string, href?: string) => {
         if (!onStepEnd || stepEndedRef.current) return;
         stepEndedRef.current = true;
-        setTimeout(() => onStepEnd({ activity: agent.snapshot()?.activity ?? agent.activity, ...(entityId ? { entityId } : {}) }), 0);
+        setTimeout(() => onStepEnd({ activity: agent.snapshot()?.activity ?? agent.activity, ...(entityId ? { entityId } : {}), ...(href ? { href } : {}) }), 0);
     };
 
-    const handleDestinationApplied = (destinationId: string, entityId?: string) => {
+    const handleDestinationApplied = (destinationId: string, entityId?: string, href?: string) => {
         setAppliedIds((prev) => (prev.includes(destinationId) ? prev : [...prev, destinationId]));
         // A destination that wrote an entity (saved to the library): the step is done.
-        if (entityId) endStep(entityId);
+        if (entityId) endStep(entityId, href);
     };
     const stepBack = onStepEnd ? (
         <ActionButton label={t.stepBack} icon="arrow-left" variant="secondary" className="text-xs" disabled={agent.running} onClick={() => endStep()} />

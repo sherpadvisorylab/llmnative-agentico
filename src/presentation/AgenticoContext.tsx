@@ -385,10 +385,16 @@ interface AgenticoContextValue {
 }
 
 const AgenticoContext = createContext<AgenticoContextValue | null>(null);
+
+/** 0.33.1: how the host app opens one of its paths (its router), for the links of the chat; none: a plain link. */
+export const AgenticoNavigateContext = createContext<((href: string) => void) | null>(null);
 const NO_ROUTING: AgenticoRouting = {};
 
-export function AgenticoProvider({ children, scope = null, person = null, threadEvents = null, settings, route: routeProp = null, harness = null }: {
+export function AgenticoProvider({ children, scope = null, person = null, threadEvents = null, settings, route: routeProp = null, harness = null, navigate = null }: {
     children: React.ReactNode;
+    /** 0.33.1: how the host app opens one of its paths without a reload (e.g. react-router's `navigate`), for the
+     * links of the chat (the entity a step saved). Absent: a plain link. */
+    navigate?: ((href: string) => void) | null;
     /** CR-024: models of the host that run their own loop of tools (e.g. Claude Code with the person's subscription),
      * offered next to the AI catalog for every agent without an executor of its own. Keep it stable (memoized). */
     harness?: AgenticoHarness | null;
@@ -707,14 +713,14 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
     );
 
     return (
-        <AgenticoContext.Provider value={value}>
+        <AgenticoNavigateContext.Provider value={navigate}><AgenticoContext.Provider value={value}>
             <AgenticoSettingsProvider config={settings}>
                 <AgenticoHarnessContext.Provider value={harness ?? fromBackend}>
                 {settings?.backend && !harness && <BackendHarness backend={settings.backend} onChange={setFromBackend} />}
                     {children}
                 </AgenticoHarnessContext.Provider>
             </AgenticoSettingsProvider>
-        </AgenticoContext.Provider>
+        </AgenticoContext.Provider></AgenticoNavigateContext.Provider>
     );
 }
 

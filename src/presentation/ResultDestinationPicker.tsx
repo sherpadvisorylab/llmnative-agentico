@@ -32,7 +32,7 @@ export function ResultDestinationPicker({
      * storico (appliedDestinationIds), assente quando il chiamante non ne ha bisogno (es. una
      * destinazione già storicizzata che si vuole solo ri-esportare). */
     /** `entityId`: the entity the destination wrote (its outcome's id), when it wrote one (CR-033: a step ends). */
-    onApplied?: (destinationId: string, entityId?: string) => void;
+    onApplied?: (destinationId: string, entityId?: string, href?: string) => void;
     /** Destinazioni scoped alla pagina/istanza corrente (es. "Applica a questo Site aperto"),
      * mai registrate nel destinationRegistry condiviso perché chiudono su stato React di UNA
      * pagina specifica — mostrate accanto a quelle del registry, non al loro posto. */
@@ -75,7 +75,7 @@ export function ResultDestinationPicker({
                 proxyFetch,
             }, meta);
             setDone((prev) => new Set(prev).add(destinationId));
-            onApplied?.(destinationId, outcome?.id);
+            onApplied?.(destinationId, outcome?.id, outcome?.href);
             // Un apply riuscito CON un id è, per definizione, l'entità che questo click ha
             // scritto — stessa persistenza dello storico già fatta per l'auto-apply
             // (SubagentRunner.tsx), qui per il caso "l'utente ha cliccato lui stesso il

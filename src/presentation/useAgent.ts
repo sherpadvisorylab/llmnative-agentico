@@ -98,6 +98,8 @@ export interface AgentActivityEntry {
     attachmentNames?: string[];
     /** A message the Retry button sent for the person (never the title of the chat). */
     retry?: boolean;
+    /** CR-033: on an event, where it opens in the host app (e.g. the entity a step saved). */
+    href?: string;
     /** CR-018: on a message of the person, who wrote it (the `author` of useAgent). */
     author?: ChatAuthor;
     /** CR-019: when it was born (ms). Absent on entries saved before 0.18.0. */
@@ -174,8 +176,9 @@ export interface UseAgentResult<TParams, TResult> extends AgentControlState {
     /** CR-033: `params` = the parameters of the session from this turn on (where the person is now): the tools
      * of the agent are read again from them, the follow-up prompt is built with them. */
     sendMessage: (text: string, opts?: { attachments?: File[]; model?: string; retry?: boolean; params?: TParams }) => Promise<TResult | null>;
-    /** CR-033: a line in the chat about something that happened (the person moved to another page). */
-    note: (label: string) => void;
+    /** CR-033: a line in the chat about something that happened (the person moved to another page); with `href`, a
+     * link to open (e.g. the entity a step saved). */
+    note: (label: string, href?: string) => void;
     /** CR-033: the messages of a step (a subagent the session handed the work to) join the chat; `note` tells the
      * model how it went, with the next message of the person. */
     absorb: (entries: AgentActivityEntry[], note: string) => void;
@@ -1072,10 +1075,10 @@ export function useAgent<TParams, TContext, TResult>(
         }
     };
 
-    const note = (label: string) => {
+    const note = (label: string, href?: string) => {
         // Two in a row (the person went through pages without writing): the last one says where they are.
         setActivity((prev) => {
-            const entry: AgentActivityEntry = { id: crypto.randomUUID(), kind: 'event', label, status: 'done' };
+            const entry: AgentActivityEntry = { id: crypto.randomUUID(), kind: 'event', label, status: 'done', ...(href ? { href } : {}) };
             return prev.at(-1)?.kind === 'event' ? [...prev.slice(0, -1), entry] : [...prev, entry];
         });
     };

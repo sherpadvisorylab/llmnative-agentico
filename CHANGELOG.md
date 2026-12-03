@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.1] - 2026-12-03
+
+### Added
+- The line that ends a step of the session is a link to the entity the step saved: a destination may return `href`
+  (where the entity opens in the host app) next to `id`, and `<AgenticoProvider navigate>` opens it with the router of
+  the host, without a reload (absent: a plain link). Event entries keep it (`AgentActivityEntry.href`).
+
 ## [0.33.0] - 2026-12-03
 
 ### Added

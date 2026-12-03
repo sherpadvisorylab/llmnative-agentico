@@ -19,7 +19,9 @@ export interface DestinationContext {
  * un'informazione che una destinazione generica non può conoscere da sola: vedi
  * ResultDestinationPicker.commitEntityChat). `void` per le destinazioni che non hanno nulla da
  * restituire — non un cambio breaking, tutte le destinazioni esistenti restano valide. */
-export type ResultDestinationOutcome = { id?: string } | void;
+/** `href` (0.33.1): where the entity it wrote opens in the host app (a path of its router), e.g. the link of the line
+ * that ends a step of the session. */
+export type ResultDestinationOutcome = { id?: string; href?: string } | void;
 
 export interface ResultDestination<TResult = unknown> {
     id:    string;
