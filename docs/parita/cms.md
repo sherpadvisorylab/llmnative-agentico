@@ -44,7 +44,7 @@ Legenda stato: ✅ verificato · ⬜ da verificare · ❌ rotto · ➕ test da a
 | D3 | Export CSV e `.htaccess` | `tests/integration/agentico/destinations.test.ts` | ✅ | |
 | D4 | `componentFormDestination` (form dell'editor componente, da `ComponentEditPage`) | prova manuale P2 | ✅ prova P2 | "Applica a questo Component" dall'editor di `component-contact-info` |
 | D5 | Nessuna destinazione applicata in automatico: redirects l'ha tolta, il risultato popola l'editor e si salva con Salva; le destinazioni dichiarate dai manifest | `tests/domain/subagents/manifests.test.ts` | ✅ | |
-| D6 | Anchor dei sotto agenti (`useSubagentComponentContext`: theme indexList, editor, siteBranding; redirects indexList, editor) | prova manuale P1 e P3 | ⬜ | |
+| D6 | Anchor dei sotto agenti (`useSubagentComponentContext`: theme indexList, editor, siteBranding; redirects indexList, editor) | prova manuale P1 e P3 | ✅ prova P1 e P3 (4 dic) | Dal CMS PR #1 anche html-to-liquid: indexList delle liste componenti (Library e sito) e editor del componente |
 
 ## Chat, contesto, impostazioni
 
@@ -83,6 +83,13 @@ Si fanno sul CMS in locale, prima e dopo la migrazione, con lo stesso tenant e l
 - **P4** ✅ pannello e routing per pagina (routing della lista componenti corretto, CMS `4521893`); dopo CR-033 (Agentico 0.33.0–0.33.1, runner 2.1.0, CMS `dd139a7`, `39527d0`) una sola sessione che segue la pagina, strumenti caricati su richiesta, sotto agenti come passi con link all'entità salvata, sessioni generiche nello storico.
 - **P5** ✅ connessioni, runner e memoria del tenant; turno con l'abbonamento Claude Code del runner (dopo Agentico 0.32.0–0.32.1: modello scelto tenuto, modelli del runner aggiornati).
 - **P3** ✅ generazione, salvataggio sull'host aperto (dopo la correzione di "Save changes" nel CMS), export CSV e `.htaccess`. Il rifiuto di un altro host è provato dai test, non dalla chat.
+
+### Esito (4 dicembre 2026, dopo CR-035 fase 3)
+Le schede senza `indexPath`, `destinationIds` e `autoApplyDestinationIds` (opzioni del CMS da Agentico 0.40.0); CMS su Agentico 0.40.1–0.40.4.
+- **P1** ✅ tema estratto da Library › Temi, segnaposto nella lista ed editor del tema nuovo già compilato.
+- **P2** ✅ libreria ed editor. Trovati: una richiesta di conversione fatta dentro il passo del tema finiva al Theme extractor (si torna alla chat con "Back to the chat"); "Import HTML/JSX" con la chat principale aperta non faceva nulla, e il risultato poteva solo creare un componente nuovo. Corretti in Agentico 0.40.4 (la richiesta va nella chat aperta) e nel CMS PR #1: segnaposto nelle liste dei componenti, editor nuovo già compilato da salvare, editor del componente ancorato a html-to-liquid; tolta `component-library`, che salvava senza revisione.
+- **P3** ✅ CSV di 12 URL di `voltab.energy` (10 in 404) e sitemap: 10 redirect, righe 2xx scartate, editor dell'host compilato, salvato, export CSV e `.htaccess`. Da osservare: tutte le righe con confidenza "high".
+- **P4–P5** nelle stesse sessioni: pannello dall'header e dalle pagine strumento, routing per pagina, turni sull'abbonamento Claude Code del runner.
 
 ## Fase 1 (2 dicembre 2026)
 Fatta in produzione: runner `161-97-140-94.sslip.io` (runner semplice) alla 2.0.0 (backup di `.env` e `compose.yaml`

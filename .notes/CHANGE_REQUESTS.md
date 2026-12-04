@@ -214,9 +214,11 @@ modelli predefiniti vanno aggiornati con la stessa lista.
 - [ ] AC7: gli otto agenti del CRM girano sul contratto con gli stessi esiti sui test esistenti, e le misure per
   tentativo non peggiorano. Esiti: CRM PR consuletica/crm#371 (adattatore, schede, stesso prompt e schema al modello,
   1003/1011 in locale, gli 8 falliti di ambiente Windows). Restano il merge, il rilascio e le misure per tentativo.
-- [ ] AC8: le schede del CMS non hanno più `indexPath`, `destinationIds` e `autoApplyDestinationIds`, e il CMS funziona
+- [x] AC8: le schede del CMS non hanno più `indexPath`, `destinationIds` e `autoApplyDestinationIds`, e il CMS funziona
   come prima (prove P1–P5 di `parita/cms.md` sui sotto agenti). Agentico 0.40.0: `subagentSpec`,
-  `subagentFingerprint`, i tre campi in `registerSubagents(manifests, options)`; CMS 585/585. Restano le prove.
+  `subagentFingerprint`, i tre campi in `registerSubagents(manifests, options)`; CMS 585/585. Prove del 4 dicembre
+  (CMS su Agentico 0.40.1–0.40.4): P1–P3 esplicite, P4–P5 nelle stesse sessioni (pannello dall'header e dalle pagine
+  strumento, turni sull'abbonamento Claude Code del runner); esito in `parita/cms.md`.
 
 ### Verifica
 
