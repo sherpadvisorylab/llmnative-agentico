@@ -48,6 +48,15 @@ export interface PendingCarryOver {
  * riconoscere "ce n'è già uno aperto" senza dover tenere un riferimento separato. */
 export const ORCHESTRATOR_TASK_ID = 'agentico-orchestrator';
 
+/** See AgenticoContextValue.pendingFollowUp. */
+export interface PendingFollowUp {
+    id: string;
+    goal: string;
+    extraDestinations?: ResultDestination[];
+    attachments?: File[];
+    scopedSubagentId?: string;
+}
+
 /** Una sessione agente aperta nel pannello globale — riferimento vivo all'oggetto restituito
  * da useAgent() nel componente che l'ha avviata (NON una copia: quel componente deve restare
  * montato perché questo riferimento resti valido, vedi Agentico.tsx). Solo le sessioni aperte in
@@ -245,8 +254,8 @@ interface AgenticoContextValue {
     /** Chiamato da ToolsPage ("Usa agent" su una card), dall'input vuoto del pannello Agentico, o
      * da una pagina che vuole avviare una conversazione già scoped (es. SiteEditorPage) — apre il
      * pannello e, se non c'è già una conversazione orchestratore in corso, la avvia con questo
-     * goal. Se ce n'è già una, la porta semplicemente a fuoco: NON inietta il nuovo goal in
-     * quella conversazione (limite noto, accettato per l'MVP).
+     * goal. If one is already open, the goal reaches it as the person's next message (see
+     * `pendingFollowUp`): a click on a page that starts a chat is never lost on an open one.
      * `options.scopedSubagentId` — presente quando il chiamante sa GIÀ, senza bisogno di AI,
      * quale subagent servirà (es. il bottone "Importa HTML/JSX", sempre `html-to-liquid`) — a
      * differenza dello scoping derivato da un componentAnchor (vedi `scopedSubagentId` sotto,
@@ -274,6 +283,10 @@ interface AgenticoContextValue {
      * al mount, insieme agli altri pending*. `undefined` = nessun target esplicito (comportamento
      * invariato, l'orchestratore deriva lo scope SOLO da un componentAnchor live, se presente). */
     pendingScopedSubagentId: string | undefined;
+    /** A startOrchestrator() while the main chat is already open: its goal is sent there as the
+     * person's next message (after the turn that runs, if any), and its extra destinations and
+     * scoped subagent become the chat's own. A new `id` for each request; `null` when there is none. */
+    pendingFollowUp: PendingFollowUp | null;
     /** Testo "dove si trova l'utente adesso" per contestualizzare l'orchestratore — se ci sono
      * ancoraggi componente↔subagent attivi (vedi componentAnchors sotto) deriva da quelli
      * (agenticoHint, combinato se ne sono attivi più di uno di subagent diversi), altrimenti
@@ -470,6 +483,7 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
     const [orchestratorRunId, setOrchestratorRunId] = useState<string | null>(null);
     const [pendingCarryOver, setPendingCarryOver] = useState<PendingCarryOver | null>(null);
     const [pendingScopedSubagentId, setPendingScopedSubagentId] = useState<string | undefined>(undefined);
+    const [pendingFollowUp, setPendingFollowUp] = useState<PendingFollowUp | null>(null);
 
     // ── Contesto pagina, vecchio meccanismo a stack (useAgenticoPageContext) ──────────────────
     const [pageContextEntries, setPageContextEntries] = useState<Array<{ id: string; text: string; card: SubagentUsageCard | null }>>([]);
@@ -598,7 +612,14 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
     const startOrchestrator = useCallback((goal: string, options?: { extraDestinations?: ResultDestination[]; attachments?: File[]; model?: string; scopedSubagentId?: string }) => {
         openPanel();
         const current = taskRef.current;
-        if (current?.id === ORCHESTRATOR_TASK_ID) return; // già in corso, la porta a fuoco basta aprire il pannello
+        // The main chat is open: the request goes on there (OrchestratorRunner sends it).
+        if (current?.id === ORCHESTRATOR_TASK_ID) {
+            setPendingFollowUp({
+                id: crypto.randomUUID(), goal,
+                extraDestinations: options?.extraDestinations, attachments: options?.attachments, scopedSubagentId: options?.scopedSubagentId,
+            });
+            return;
+        }
 
         // "Stesso contesto" = la pagina che ha invocato questa richiesta è scoped allo stesso
         // subagent del task già esistente (es. richiedi di nuovo "estrai tema" mentre il task
@@ -702,14 +723,14 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
             scope, route, routing, person, threadEvents, compose, draft, task, isOpen, openTask, closeTask, toggleOpen, pendingGoal, startOrchestrator,
             pageContext, pageContextCard, setPageContext, scopedSubagentId, pendingScopedSubagentId,
             componentAnchors, anchoredUserMessages, registerComponentAnchor,
-            openPanel, pendingExtraDestinations,
+            openPanel, pendingExtraDestinations, pendingFollowUp,
             pendingAttachments, pendingModel, orchestratorRunId, pendingCarryOver, commitEntityChat,
             resumeEntityChat, pendingResume, resumeRunId, dismissForeignTask, closeCurrentTask, inSession,
             pendingManualEntry, manualEntryRunId, startManualEntry,
             pendingResumeWithAI, resumeWithAIRunId, resumeWithAI,
             startSubagent, pendingStart, startRunId,
         }),
-        [scope, route, routing, person, threadEvents, compose, draft, task, isOpen, openTask, closeTask, toggleOpen, pendingGoal, startOrchestrator, pageContext, pageContextCard, setPageContext, scopedSubagentId, pendingScopedSubagentId, componentAnchors, anchoredUserMessages, registerComponentAnchor, openPanel, pendingExtraDestinations, pendingAttachments, pendingModel, orchestratorRunId, pendingCarryOver, commitEntityChat, resumeEntityChat, pendingResume, resumeRunId, dismissForeignTask, closeCurrentTask, inSession, pendingManualEntry, manualEntryRunId, startManualEntry, pendingResumeWithAI, resumeWithAIRunId, resumeWithAI, startSubagent, pendingStart, startRunId],
+        [scope, route, routing, person, threadEvents, compose, draft, task, isOpen, openTask, closeTask, toggleOpen, pendingGoal, startOrchestrator, pageContext, pageContextCard, setPageContext, scopedSubagentId, pendingScopedSubagentId, componentAnchors, anchoredUserMessages, registerComponentAnchor, openPanel, pendingExtraDestinations, pendingFollowUp, pendingAttachments, pendingModel, orchestratorRunId, pendingCarryOver, commitEntityChat, resumeEntityChat, pendingResume, resumeRunId, dismissForeignTask, closeCurrentTask, inSession, pendingManualEntry, manualEntryRunId, startManualEntry, pendingResumeWithAI, resumeWithAIRunId, resumeWithAI, startSubagent, pendingStart, startRunId],
     );
 
     return (

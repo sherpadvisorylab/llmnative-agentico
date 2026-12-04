@@ -3,7 +3,7 @@ import { interpolate } from '@llmnative/react';
 import { useAgenticoI18n } from '../i18n';
 import { useAgent, type AgentActivityEntry } from './useAgent';
 import { getAgenticoPrompts } from '../domain/prompts';
-import { useAgentico, ORCHESTRATOR_TASK_ID } from './AgenticoContext';
+import { useAgentico, ORCHESTRATOR_TASK_ID, type PendingFollowUp } from './AgenticoContext';
 import { createLoadedToolsStore, createOrchestratorAgentDefinition, type OrchestratorAgentParams } from '../domain/orchestrator/agenticoOrchestratorAgent';
 import { findSubagentManifest } from '../domain/subagentRegistry';
 import type { OrchestratorHandoff } from '../domain/orchestrator/prompt';
@@ -45,6 +45,8 @@ export function OrchestratorRunner({ userGoal, resume }: {
     const sidebar = useAgentico();
     const agent = useAgent(definition, { defaultEnabled: true, ...(sidebar.person ? { author: sidebar.person } : {}) });
     const [handoff, setHandoff] = useState<OrchestratorHandoff | null>(null);
+    // Bumped when a follow-up changes the scoped subagent, so the task is registered again with it.
+    const [scopeRevision, setScopeRevision] = useState(0);
     const startedRef = useRef(false);
     // CR-033: a step is at work: the task of the step takes the panel, which dismisses this one; the session is not
     // over (it comes back when the step ends), so that dismissal is not the person's.
@@ -204,7 +206,36 @@ export function OrchestratorRunner({ userGoal, resume }: {
         // conversazione, anche dopo che il catalogo (verificato via localStorage `ai.models.*`)
         // aveva correttamente 73 modelli disponibili.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [agent.activity, agent.running, agent.error, agent.canContinue, agent.selectedModel, agent.modelsByProvider, agent.hasProviders, sidebar.openTask, loadedTools, handoff]);
+    }, [agent.activity, agent.running, agent.error, agent.canContinue, agent.selectedModel, agent.modelsByProvider, agent.hasProviders, sidebar.openTask, loadedTools, handoff, scopeRevision]);
+
+    // A startOrchestrator() while this chat is open (see AgenticoContext.pendingFollowUp): what the
+    // page asked becomes this chat's (its destinations, its subagent) and its goal the person's next
+    // message, sent once the chat has started and no turn runs. A request older than this runner
+    // (the one current at its mount) is not this chat's.
+    const followUpSeenRef = useRef(sidebar.pendingFollowUp?.id);
+    const queuedFollowUpRef = useRef<PendingFollowUp | null>(null);
+    useEffect(() => {
+        const request = sidebar.pendingFollowUp;
+        if (!request || request.id === followUpSeenRef.current) return;
+        followUpSeenRef.current = request.id;
+        if (request.extraDestinations?.length) {
+            const added = new Set(request.extraDestinations.map((destination) => destination.id));
+            extraDestinationsRef.current = [...(extraDestinationsRef.current ?? []).filter((destination) => !added.has(destination.id)), ...request.extraDestinations];
+        }
+        if (request.scopedSubagentId && request.scopedSubagentId !== scopedSubagentIdRef.current) {
+            scopedSubagentIdRef.current = request.scopedSubagentId;
+            setScopeRevision((value) => value + 1);
+        }
+        queuedFollowUpRef.current = request;
+    }, [sidebar.pendingFollowUp]);
+    const startedChat = agent.activity.length > 0;
+    useEffect(() => {
+        const request = queuedFollowUpRef.current;
+        if (!request || !startedChat || agent.running || handoff || dismissedRef.current) return;
+        queuedFollowUpRef.current = null;
+        void agent.sendMessage(request.goal, { attachments: request.attachments, params: paramsNow() }).then((r) => { if (r) handleResult(r); });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [sidebar.pendingFollowUp, startedChat, agent.running, handoff]);
 
     const saveSession = () => {
         if (!sidebar.scope) return;

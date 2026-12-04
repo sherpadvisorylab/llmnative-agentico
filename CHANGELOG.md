@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.40.4] - 2026-12-04
+
+### Fixed
+- `startOrchestrator(goal, opts)` while the main chat is already open no longer does nothing: the goal is sent there as
+  the person's next message (once the turn that runs ends), and `opts.extraDestinations` and `opts.scopedSubagentId`
+  become the chat's own (a destination with the same id replaces the chat's). Before, a page button that starts a chat
+  (e.g. "Import HTML/JSX") only focused the open chat, and the result could not reach the page. The context exposes the
+  request as `pendingFollowUp`.
+
 ## [0.40.3] - 2026-12-04
 
 ### Fixed
