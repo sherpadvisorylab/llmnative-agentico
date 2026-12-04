@@ -14,6 +14,7 @@ export {
     DEFAULT_REASONING_PART_ID,
     upsertMessagePart,
     messagePartsText,
+    cardOutcomeNote,
     formatQuestionAnswers,
     type AgentMessagePart,
     type AgentTextPart,

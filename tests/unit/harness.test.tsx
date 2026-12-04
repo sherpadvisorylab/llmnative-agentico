@@ -251,4 +251,31 @@ describe('an agent on the harness', () => {
             { id: 't1', kind: 'thinking', label: '', status: 'done', detail: 'Jonny: yes' },
         ], (text) => text.replace(/^Jonny:\s*/, ''))).toBe('Person: Jonny: are you there?\n\nAgent: yes');
     });
+
+    it('what the person did with a card reaches the model: in the chat so far, and with the next message', async () => {
+        const draft = { type: 'card' as const, id: 'c1', title: 'Settings: the title is cut', actions: [{ id: 'open', label: 'Open the CR' }, { id: 'discard', label: 'Discard' }] };
+        // A chat saved with a card already opened: in the chat so far of a new chat on the harness.
+        expect(harnessTranscript([
+            { id: 't1', kind: 'thinking', label: '', status: 'done', detail: 'Here is the draft.', parts: [{ ...draft, outcome: { status: 'done', text: 'CR #372 opened', link: { label: '#372', url: 'https://x/372' } } }] },
+        ])).toBe('Agent: Here is the draft.\n\n[On the card "Settings: the title is cut" the person acted: CR #372 opened (#372: https://x/372)]');
+
+        // A card opened in this chat: the model hears it with the next message.
+        const { harness, turns } = fakeHarness();
+        const agent: AgentDefinition<Params, Ctx, { said: string }> = {
+            ...definition(),
+            conversational: true,
+            onCardAction: async () => ({ status: 'done', text: 'CR #373 opened' }),
+        };
+        const wrapper = ({ children }: { children: React.ReactNode }) => (
+            <I18nProvider><AgenticoHarnessContext.Provider value={harness}>{children}</AgenticoHarnessContext.Provider></I18nProvider>
+        );
+        const { result } = renderHook(() => useAgent(agent), { wrapper });
+        await act(async () => {
+            await result.current.resume({ goal: 'a landing page' }, { history: [], activity: [{ id: 't1', kind: 'thinking', label: '', status: 'done', parts: [draft] }] });
+        });
+        await act(async () => { await result.current.sendMessage('hi'); });
+        await act(async () => { await result.current.cardAction('t1', 'c1', 'open'); });
+        await act(async () => { await result.current.sendMessage('and now?'); });
+        expect(turns[1].prompt).toBe('Follow-up: [On the card "Settings: the title is cut" the person chose "Open the CR": CR #373 opened]\n\nand now?');
+    });
 });

@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.40.3] - 2026-12-04
+
+### Fixed
+- What the person did with a card (a draft opened as a CR, discarded) reaches the model: with the next message of the
+  chat, and in the chat so far given back to a model when a chat starts again (`harnessTranscript`). Before, the model
+  went on taking an opened draft for a draft. `cardOutcomeNote(card, actionLabel?)` says it.
+
 ## [0.40.2] - 2026-12-04
 
 ### Added

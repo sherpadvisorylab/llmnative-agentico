@@ -22,7 +22,7 @@ import { createHarnessExecutor } from '../domain/harness';
 import type { AIAttachment, AIConversationTurn, AIModelDescriptor, AIProviderAdapter, AIToolResult } from '@llmnative/react';
 import type { AgentDefinition, AgentExecutorModel, AgentExecutorPartOptions, AgentExecutorStep, AgentModelGroupBadge, AgentTool, LatestAttachmentsRef, AgentRunOutcome } from '../domain/agentDefinition';
 import {
-    DEFAULT_REASONING_PART_ID, DEFAULT_TEXT_PART_ID, formatQuestionAnswers, messagePartsText, upsertMessagePart,
+    DEFAULT_REASONING_PART_ID, DEFAULT_TEXT_PART_ID, cardOutcomeNote, formatQuestionAnswers, messagePartsText, upsertMessagePart,
     type AgentCard, type AgentCardOutcome, type AgentCardPart, type AgentMessagePart, type AgentQuestion, type AgentQuestionAnswer, type AgentQuestionsAnswers, type AgentReasoningPart,
 } from '../domain/messageParts';
 import { extractErrorMessage } from '../domain/extractErrorMessage';
@@ -592,6 +592,9 @@ export function useAgent<TParams, TContext, TResult>(
         setActivity((prev) => prev.map((a) => (a.id !== entryId ? a : {
             ...a, parts: a.parts?.map((p) => (p.type === 'card' && p.id === partId ? { ...p, outcome } : p)),
         })));
+        // The model hears what came of it with the next message (a draft opened as a CR is no draft any more).
+        const said = cardOutcomeNote({ ...part, outcome }, part.actions?.find((action) => action.id === actionId)?.label);
+        if (said) session.pendingNote = [session.pendingNote, said].filter(Boolean).join('\n');
     };
 
     const answerQuestions = async (entryId: string, partId: string, answers: AgentQuestionAnswer[]): Promise<TResult | null> => {

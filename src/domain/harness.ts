@@ -18,7 +18,7 @@ import type {
 import { approvalOf, needsApproval, APPROVAL_PART_ID } from './approval';
 import type { EntityChatActivityEntry } from './entityChatStore';
 import { toJsonSchema } from './mcpTool';
-import type { AgentCard, AgentQuestion, AgentQuestionAnswer } from './messageParts';
+import { cardOutcomeNote, type AgentCard, type AgentQuestion, type AgentQuestionAnswer } from './messageParts';
 import { applyMicroPrompts } from './microPrompts';
 
 /** A tool of the agent as the harness gets it: JSON Schema for its input. */
@@ -135,8 +135,13 @@ export async function runHostTool(
  */
 export function harnessTranscript(activity: readonly EntityChatActivityEntry[], reply: (text: string) => string = (text) => text): string {
     return activity
-        .filter((entry) => (entry.kind === 'user' || entry.kind === 'thinking') && entry.detail?.trim())
-        .map((entry) => `${entry.kind === 'user' ? 'Person' : 'Agent'}: ${(entry.kind === 'user' ? entry.detail! : reply(entry.detail!)).trim()}`)
+        .flatMap((entry) => {
+            if (entry.kind !== 'user' && entry.kind !== 'thinking') return [];
+            const said = entry.detail?.trim() ? [`${entry.kind === 'user' ? 'Person' : 'Agent'}: ${(entry.kind === 'user' ? entry.detail! : reply(entry.detail!)).trim()}`] : [];
+            // What the person did with the cards of a reply (a draft opened as a CR), after it.
+            const cards = (entry.parts ?? []).flatMap((part) => (part.type === 'card' ? [cardOutcomeNote(part)] : [])).filter(Boolean);
+            return [...said, ...cards];
+        })
         .join('\n\n');
 }
 

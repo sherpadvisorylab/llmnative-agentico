@@ -112,6 +112,17 @@ export interface AgentCardPart {
 /** A card as a tool or an executor gives it. */
 export type AgentCard = Omit<AgentCardPart, 'type'>;
 
+/**
+ * What the person did with a card, as the model reads it: the card stays in the chat, its outcome (a CR opened, a
+ * draft discarded) happens between two messages and the model would not know it otherwise. Empty without an outcome.
+ */
+export function cardOutcomeNote(card: AgentCardPart, actionLabel?: string): string {
+    if (!card.outcome) return '';
+    const link = card.outcome.link ? ` (${card.outcome.link.label}: ${card.outcome.link.url})` : '';
+    const chose = actionLabel ? `the person chose "${actionLabel}"` : 'the person acted';
+    return `[On the card "${card.title}" ${chose}: ${card.outcome.text}${link}]`;
+}
+
 export type AgentMessagePart = AgentTextPart | AgentReasoningPart | AgentToolPart | AgentQuestionsPart | AgentCardPart;
 
 /** The id of the text part of an executor that calls `onText` without an id (the reply of CR-003). */
