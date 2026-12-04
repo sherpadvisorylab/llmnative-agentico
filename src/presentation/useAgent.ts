@@ -362,7 +362,7 @@ export function useAgent<TParams, TContext, TResult>(
     // CR-024: an agent without an executor of its own runs on the harness of the host when the person picks one of
     // its models, next to the AI catalog: its brief, its tools (approvals, steps, cards) and its parsing.
     const harness = useAgenticoHarness();
-    const harnessExecutor = useMemo(() => (!definition.executor && harness ? createHarnessExecutor(definition, harness, {
+    const harnessExecutor = useMemo(() => (harness && (!definition.executor || definition.executor.alongside) ? createHarnessExecutor(definition, harness, {
         labels: {
             approveQuestion: labelsRef.current.approveQuestion,
             approve: labelsRef.current.approve,
@@ -376,7 +376,23 @@ export function useAgent<TParams, TContext, TResult>(
             return (at >= 0 ? log.slice(0, at) : log).filter((entry) => entry.status !== 'running');
         },
     }) : undefined), [definition, harness]); // eslint-disable-line react-hooks/exhaustive-deps
-    const executor = definition.executor ?? harnessExecutor;
+    // An agent with an executor of its own alongside the AI catalog offers the models of the harness too (the
+    // subscriptions on the runner): a turn on one of them goes to the harness, with the brief, tools and parsing of
+    // the agent; the turns of its own models to its executor, as before.
+    const executor = useMemo((): AgentDefinition<TParams, TContext, TResult>['executor'] => {
+        const own = definition.executor;
+        if (!own) return harnessExecutor;
+        if (!own.alongside || !harnessExecutor) return own;
+        const onHarness = (model: string | undefined) => Boolean(model) && (harnessExecutor.models?.({} as TParams) ?? []).some((option) => option.value === model);
+        return {
+            ...own,
+            models: (params: TParams) => {
+                const mine = own.models?.(params) ?? [];
+                return [...mine, ...(harnessExecutor.models?.(params) ?? []).filter((option) => !mine.some((item) => item.value === option.value))];
+            },
+            turn: (turn) => (onHarness(turn.model) ? harnessExecutor.turn(turn) : own.turn(turn)),
+        };
+    }, [definition, harnessExecutor]);
     // An executor alongside the AI catalog (CR-009) answers only the turns of its own models.
     const alongside = Boolean(executor?.alongside);
     const remote = Boolean(executor) && !alongside;
@@ -415,6 +431,15 @@ export function useAgent<TParams, TContext, TResult>(
         if (kept && kept === chosen) rememberModel(kept);
         setRemoteModel(kept ?? executor?.defaultModel?.(params) ?? fallback ?? '');
     };
+
+    // The harness answered after the chat started (the runner is read when the panel opens): its models are offered
+    // now, the model picked stays.
+    const harnessModelsKey = (harness?.models() ?? []).map((option) => option.value).join('|');
+    useEffect(() => {
+        const session = sessionRef.current;
+        if (session && (remote || alongside)) offerRemoteModels(session.params, remoteModelRef.current || undefined);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [harnessModelsKey]);
 
     /** A turn of a remote agent (CR-003): the text of the person goes to the executor as typed and
      * its message grows in one "thinking" entry, in parts (CR-004): text, reasoning, steps and

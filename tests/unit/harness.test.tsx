@@ -187,4 +187,27 @@ describe('an agent on the harness', () => {
         expect(next.result.current.selectedModel).toBe('runner:claude-code/sonnet');
         expect(turns[1].model).toBe('runner:claude-code/sonnet');
     });
+
+    it('is offered to an agent with an executor of its own alongside the catalog too: its turns go to the harness', async () => {
+        // An agent like the chat of a project: its executor only narrows the AI catalog (to a provider the browser
+        // has not) and offers no model of its own; the subscriptions on the runner must still be there.
+        const { harness, turns } = fakeHarness();
+        const own = vi.fn(async () => ({ text: 'own executor' }));
+        const agent: AgentDefinition<Params, Ctx, { said: string }> = {
+            ...definition(),
+            executor: { alongside: true, models: () => [], catalogProviders: () => ['claude-code'], turn: own },
+        };
+        const wrapper = ({ children }: { children: React.ReactNode }) => (
+            <I18nProvider><AgenticoHarnessContext.Provider value={harness}>{children}</AgenticoHarnessContext.Provider></I18nProvider>
+        );
+        const { result } = renderHook(() => useAgent(agent), { wrapper });
+        await act(async () => { await result.current.resume({ goal: 'a landing page' }, { history: [], activity: [] }); });
+        expect(result.current.remoteModels.map((model) => model.value)).toEqual(['runner:claude-code/sonnet']);
+        // Nothing of the catalog is allowed: it starts on the model of the runner, and the person can send.
+        expect(result.current.selectedModel).toBe('runner:claude-code/sonnet');
+        await act(async () => { await result.current.sendMessage('Is there anything to do?'); });
+        expect(turns).toHaveLength(1);
+        expect(turns[0].model).toBe('runner:claude-code/sonnet');
+        expect(own).not.toHaveBeenCalled();
+    });
 });

@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.40.1] - 2026-12-04
+
+### Fixed
+- An agent with an executor of its own alongside the AI catalog (`executor.alongside`) is offered the models of the
+  harness too (the runner of the namespace), and its turns on one of them go to the harness. Before, an agent whose
+  catalog providers were only on the runner had no model and could not send.
+
 ## [0.40.0] - 2026-12-03
 
 ### Added
