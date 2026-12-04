@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.40.2] - 2026-12-04
+
+### Added
+- `AgentDefinition.replyText(text, params)`: a reply of the agent as the chat shows and keeps it (e.g. without the
+  signature a model writes when the chat shows the name of who speaks). Applied as the text streams, at the end of the
+  turn, to the history kept, and to the replies of the chat so far given back to a model (`harnessTranscript` takes it
+  too), the saved ones included.
+
 ## [0.40.1] - 2026-12-04
 
 ### Fixed

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@llmnative/react';
-import { createHarnessExecutor, HarnessChatGone, runHostTool, useAgent, type AgentDefinition, type AgentExecutorTurn, type AgentTool, type AgenticoHarness, type AgenticoHarnessTurn } from '../../src';
+import { createHarnessExecutor, HarnessChatGone, harnessTranscript, runHostTool, useAgent, type AgentDefinition, type AgentExecutorTurn, type AgentTool, type AgenticoHarness, type AgenticoHarnessTurn } from '../../src';
 import { AgenticoHarnessContext } from '../../src/presentation/harnessContext';
 
 // CR-024: models of the host that run their own loop of tools, for every agent without an executor of its own.
@@ -209,5 +209,46 @@ describe('an agent on the harness', () => {
         expect(turns).toHaveLength(1);
         expect(turns[0].model).toBe('runner:claude-code/sonnet');
         expect(own).not.toHaveBeenCalled();
+    });
+
+    it('shows and keeps a reply as replyText makes it, and gives the chat so far back to the model the same way', async () => {
+        // A chat that shows the name of who speaks: the signature the model writes at the start of a paragraph goes.
+        const unsigned = (text: string) => text.replace(/(^|\n\n)Jonny:\s*/g, '$1');
+        const { harness, turns } = fakeHarness();
+        harness.turn = async (turn) => {
+            turns.push(turn);
+            turn.onText('Jonny: Preparo la bozza.');
+            turn.onText('Jonny: Preparo la bozza.\n\nJonny: Ecco la bozza.');
+            return { text: 'Jonny: Preparo la bozza.\n\nJonny: Ecco la bozza.' };
+        };
+        const agent: AgentDefinition<Params, Ctx, { said: string }> = { ...definition(), conversational: true, replyText: (text) => unsigned(text) };
+        const wrapper = ({ children }: { children: React.ReactNode }) => (
+            <I18nProvider><AgenticoHarnessContext.Provider value={harness}>{children}</AgenticoHarnessContext.Provider></I18nProvider>
+        );
+        const { result } = renderHook(() => useAgent(agent), { wrapper });
+        // A chat saved with signed replies: given back to the model without them.
+        await act(async () => {
+            await result.current.resume({ goal: 'a landing page' }, {
+                history: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'Jonny: Ciao!' }],
+                activity: [
+                    { id: 'u1', kind: 'user', label: 'You', status: 'done', detail: 'hi' },
+                    { id: 't1', kind: 'thinking', label: '', status: 'done', detail: 'Jonny: Ciao!' },
+                ],
+            });
+        });
+        await act(async () => { await result.current.sendMessage('Is there anything to do?'); });
+        expect(turns[0].prompt).toContain('Agent: Ciao!');
+        expect(turns[0].prompt).not.toContain('Jonny:');
+        const reply = result.current.activity.at(-1);
+        expect(reply?.parts?.find((part) => part.type === 'text')).toMatchObject({ text: 'Preparo la bozza.\n\nEcco la bozza.' });
+        expect(result.current.snapshot()?.history.at(-1)).toEqual({ role: 'assistant', content: 'Preparo la bozza.\n\nEcco la bozza.' });
+        expect(result.current.snapshot()?.history[1]).toEqual({ role: 'assistant', content: 'Ciao!' });
+    });
+
+    it('the chat so far for a new chat on the harness: the replies as replyText keeps them', () => {
+        expect(harnessTranscript([
+            { id: 'u1', kind: 'user', label: 'You', status: 'done', detail: 'Jonny: are you there?' },
+            { id: 't1', kind: 'thinking', label: '', status: 'done', detail: 'Jonny: yes' },
+        ], (text) => text.replace(/^Jonny:\s*/, ''))).toBe('Person: Jonny: are you there?\n\nAgent: yes');
     });
 });

@@ -129,11 +129,14 @@ export async function runHostTool(
     }
 }
 
-/** The chat so far, as a model reads it: what the person wrote and what the agent answered, in order. */
-export function harnessTranscript(activity: readonly EntityChatActivityEntry[]): string {
+/**
+ * The chat so far, as a model reads it: what the person wrote and what the agent answered, in order. `reply` = how
+ * a reply of the agent is kept (`AgentDefinition.replyText`), for the replies saved before it.
+ */
+export function harnessTranscript(activity: readonly EntityChatActivityEntry[], reply: (text: string) => string = (text) => text): string {
     return activity
         .filter((entry) => (entry.kind === 'user' || entry.kind === 'thinking') && entry.detail?.trim())
-        .map((entry) => `${entry.kind === 'user' ? 'Person' : 'Agent'}: ${entry.detail!.trim()}`)
+        .map((entry) => `${entry.kind === 'user' ? 'Person' : 'Agent'}: ${(entry.kind === 'user' ? entry.detail! : reply(entry.detail!)).trim()}`)
         .join('\n\n');
 }
 
@@ -201,7 +204,7 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
             const system = definition.buildSystemPrompt?.(turn.params, turn.context);
             const promptOf = (starting: boolean, fresh: boolean) => {
                 if (!starting) return applyMicroPrompts(definition.buildFollowUpPrompt(text, turn.params, turn.context), definition.microPromptIds);
-                const before = harnessTranscript(turn.rewound?.activity ?? options.earlier?.() ?? []);
+                const before = harnessTranscript(turn.rewound?.activity ?? options.earlier?.() ?? [], (reply) => definition.replyText?.(reply, turn.params) ?? reply);
                 const brief = applyMicroPrompts(system && definition.buildFirstMessage ? definition.buildFirstMessage(turn.params, turn.context, fresh ? text : '') : definition.buildPrompt(turn.params, turn.context), definition.microPromptIds);
                 // On the first turn of the chat the brief holds the request already (as on the AI catalog); in the
                 // middle of the chat, or taken back to a message, the message being sent comes after the chat so far.

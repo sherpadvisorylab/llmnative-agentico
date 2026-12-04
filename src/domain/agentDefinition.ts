@@ -129,6 +129,13 @@ export interface AgentDefinition<TParams, TContext, TResult> {
      */
     offersFallback?: boolean;
     /**
+     * A reply of the agent as the chat shows and keeps it, from the text of the model: e.g. without the signature a
+     * model puts at the start of it when the chat shows the name of who speaks already. Applied to the text as it
+     * streams, to the reply at the end of the turn, and to the replies of the chat so far given back to a model.
+     * Absent: the text as it comes.
+     */
+    replyText?(text: string, params: TParams): string;
+    /**
      * CR-014: runs an action of a card of the chat (the host's: open what it drafted, discard it…); its outcome
      * goes into the card, whose buttons are then off. A rejection is shown as an error of the card.
      */

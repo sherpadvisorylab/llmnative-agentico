@@ -475,9 +475,11 @@ export function useAgent<TParams, TContext, TResult>(
 
         // A text part with an id of the host: the reply is then in its parts, not set again from reply.text.
         let textWithId = false;
+        // The reply as the chat shows and keeps it (`replyText`), as it streams and at the end.
+        const shown = (raw: string) => (definition.replyText ? definition.replyText(raw, session.params) : raw);
         const onText = (partial: string, part?: AgentExecutorPartOptions) => {
             if (part?.id && part.id !== DEFAULT_TEXT_PART_ID) textWithId = true;
-            upsert({ type: 'text', id: part?.id ?? DEFAULT_TEXT_PART_ID, text: partial, streaming: !part?.done });
+            upsert({ type: 'text', id: part?.id ?? DEFAULT_TEXT_PART_ID, text: shown(partial), streaming: !part?.done });
         };
         const onReasoning = (partial: string, part?: AgentExecutorPartOptions & { duration?: number }) => {
             const id = part?.id ?? DEFAULT_REASONING_PART_ID;
@@ -548,13 +550,13 @@ export function useAgent<TParams, TContext, TResult>(
                 ...(answers ? { answers: { id: answers.id, answers: answers.answers } } : {}),
                 onText, onReasoning, onStep, onQuestions, onCard,
             });
-            finish('done', reply.text);
+            finish('done', shown(reply.text));
             // CR-034: the tokens of the turn and who paid, under the reply.
             if (reply.outcome) setActivity((prev) => prev.map((entry) => (entry.id === thinkingId ? { ...entry, outcome: reply.outcome } : entry)));
             session.history = [
                 ...session.history,
                 ...(askedText ? [{ role: 'user' as const, content: askedText }] : []),
-                { role: 'assistant' as const, content: reply.text },
+                { role: 'assistant' as const, content: shown(reply.text) },
             ];
             return reply.result ?? null;
         } catch (err) {
@@ -839,18 +841,20 @@ export function useAgent<TParams, TContext, TResult>(
                 }
 
                 if (result.type === 'text') {
-                    setEntryStatus(thinkingId, 'done', result.text);
+                    // The reply as the chat shows and keeps it (`replyText`).
+                    const replyText = definition.replyText ? definition.replyText(result.text, session.params) : result.text;
+                    setEntryStatus(thinkingId, 'done', replyText);
                     // A conversational agent (CR-007): the reply is a message of the chat, a text
                     // part of the turn like that of a remote agent, not a detail under "response received".
-                    if (definition.conversational && result.text.trim()) {
-                        setActivity((prev) => prev.map((a) => (a.id === thinkingId ? { ...a, parts: [{ type: 'text', id: 'text', text: result.text }] } : a)));
+                    if (definition.conversational && replyText.trim()) {
+                        setActivity((prev) => prev.map((a) => (a.id === thinkingId ? { ...a, parts: [{ type: 'text', id: 'text', text: replyText }] } : a)));
                     }
                     session.history = [
                         ...history,
                         ...(promptText ? [{ role: 'user' as const, content: promptText + attachmentsHistoryText }] : []),
-                        { role: 'assistant' as const, content: result.text },
+                        { role: 'assistant' as const, content: replyText },
                     ];
-                    const parsed = definition.parseResponse(result.text, session.params, session.context);
+                    const parsed = definition.parseResponse(replyText, session.params, session.context);
                     if (!parsed) {
                         // `parseResponse` non riporta MAI il motivo esatto (ogni subagent ha il
                         // proprio parser/schema — vedi es. parseRedirectsResponse, che logga già
@@ -1078,7 +1082,11 @@ export function useAgent<TParams, TContext, TResult>(
             const context = await definition.buildContext(params);
             const attachmentsRef: LatestAttachmentsRef = { current: undefined };
             const tools = definition.getTools?.(params, context, attachmentsRef) ?? [];
-            sessionRef.current = { params, context, tools, history: seed.history, logId: crypto.randomUUID(), attachmentsRef };
+            // The replies saved before `replyText` are given back to the model as it keeps them now.
+            const history = definition.replyText
+                ? seed.history.map((turn) => (turn.role === 'assistant' && typeof turn.content === 'string' ? { ...turn, content: definition.replyText!(turn.content, params) } : turn))
+                : seed.history;
+            sessionRef.current = { params, context, tools, history, logId: crypto.randomUUID(), attachmentsRef };
             if (remote || alongside) offerRemoteModels(params);
             // A chat reopened: the executor of an alongside agent starts again at its next turn.
             remoteStartedRef.current = false;
