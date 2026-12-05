@@ -249,6 +249,18 @@ describe('the review queue (AC5)', () => {
         expect(await activity.reviews({ organization: 'other' })).toEqual([]);
     });
 
+    it('with the queue off writes the row of a trigger below the threshold, without a review', async () => {
+        const { runner, activity } = setup({ answers: [{ confidence: 0.3 }, { confidence: 0.4 }], activity: { queue: false } });
+        const run = await runner.run(trigger());
+        expect(run.status).toBe('below-threshold');
+        expect(run.activityId).toBeTruthy();
+        expect(run.reviewId).toBeUndefined();
+        expect(await activity.reviews({ organization: 'acme' })).toEqual([]);
+        const row = await activity.get(run.activityId!, { platform: true });
+        expect(row).toMatchObject({ status: 'below-threshold' });
+        expect(row?.reviewId).toBeUndefined();
+    });
+
     it('runs the writes held back when a person approves a needs-approval', async () => {
         const { runner, activity, saved } = setup();
         const run = await runner.run({ agent: 'noter', input: { text: 'call back' }, caller: { kind: 'trigger', id: 'cron' }, context: where });

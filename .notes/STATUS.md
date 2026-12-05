@@ -7,7 +7,7 @@
 
 | Area | Verified real state | Target / gap |
 |------|---------------------|--------------|
-| Package | `@llmnative/agentico` 0.41.0 (published from the tag by GitHub Actions), entries `.` and `./server`. Peers: `@llmnative/react` ^3.22.0, `react`/`react-dom` ^19.2, `zod` ^3.24; dependencies `zod-to-json-schema`, `@llmnative/runner` ^1.5.0. | — |
+| Package | `@llmnative/agentico` 0.41.1 (published from the tag by GitHub Actions), entries `.` and `./server`. Peers: `@llmnative/react` ^3.22.0, `react`/`react-dom` ^19.2, `zod` ^3.24; dependencies `zod-to-json-schema`, `@llmnative/runner` ^1.5.0. | — |
 | Host contract | Registration APIs (subagents, destinations, reports, cross-agent tools), prompt pack, chat store key, `<AgenticoProvider scope>`, `agentico` i18n namespace. No host-specific code in the package. | — |
 | Hosts | `llmnative-cms` (migrated from its internal `src/agentico`), `llmnative-playbook` (planned). | Playbook integration. |
 | UI | Composed with `@llmnative/react` components, except three hand-rolled controls inherited from the CMS. | CR-002. |
@@ -54,7 +54,7 @@
 
 | CR | Real state | What is missing |
 |----|-----------|-----------------|
-| CR-036 | 🔄 | Phase 4 (activity log, costs and budgets, alerts, review queue, corrections as examples, guidelines and Reviewer, routes, views): done locally on 2026-12-05, AC1–AC9 with tests and a real Node host. D1–D6 confirmed on 2026-12-05 (D1: all in USD). Released in 0.41.0 (2026-12-05). Missing: the gaps listed in the CR (views not mounted in an app yet, UIs for budgets and guidelines, form from the output schema). Issue #36. |
+| CR-036 | 🔄 | Phase 4 (activity log, costs and budgets, alerts, review queue, corrections as examples, guidelines and Reviewer, routes, views): done locally on 2026-12-05, AC1–AC9 with tests and a real Node host. D1–D6 confirmed on 2026-12-05 (D1: all in USD). Released in 0.41.0–0.41.1 (2026-12-05; 0.41.1: `activity.queue: false` for the CRM). Missing: the gaps listed in the CR (views not mounted in an app yet, UIs for budgets and guidelines, form from the output schema). Issue #36. |
 | CR-035 | 🔄 | AC1–AC6 and AC8 done (0.39.0–0.40.4). AC7: the CRM on the contract — merge, release and the measure per attempt (window from 2026-12-04). Issue #35 (no `in-progress` label). |
 | CR-023 | Done (should move to the completed table) | Routing: paths and tools per subagent, tools used everywhere, context per page; settings tabs Subagents, Tools, Pages. Tests: 122 green. Released in 0.22.0, settings polish in 0.22.1. Issue #23. |
 | CR-002 | ⬜ | Replace hand-rolled `<button>`, `<input>` and switch with framework components. Issue #2. |

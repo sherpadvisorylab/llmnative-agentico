@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.41.1] - 2026-12-05
+
+### Added
+- `agents.activity.queue: false` (and `createActivity({ queue: false })`): the run of a trigger below the threshold or
+  with writes held back is written to the activity log without entering the review queue (no `reviewId`), for an app
+  that keeps its own queue of those cases (CR-036).
+
 ## [0.41.0] - 2026-12-05
 
 ### Added

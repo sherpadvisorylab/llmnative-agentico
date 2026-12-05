@@ -189,6 +189,8 @@ Fatti in locale, non rilasciati (manca la pubblicazione, che fa l'utente):
   difetto (la rotta del contratto non passava `confirmOverBudget`), corretto con il suo test.
 
 Lacune e cose da decidere (per la sessione con l'utente):
+- Coda spenta per il CRM (decisione del 5/12/2026): i casi sotto soglia restano nella sua Posta finché non migra, quindi
+  `activity.queue: false` (0.41.1) scrive la riga senza entrare in "Da rivedere". Nel CRM si montano Attività e Panoramica.
 - ~~D1–D6 da confermare~~: confermate il 5/12/2026 (D1 cambiata in "tutto in USD", D2–D6 come proposte).
 - Correggi usa un editor JSON del risultato, non ancora il modulo costruito dallo schema di uscita (§6.7): il framework
   non ha un modulo da JSON Schema; da proporre come CR del framework o da tenere così.

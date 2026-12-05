@@ -61,6 +61,11 @@ export type AgentActivityOptions = {
     /** The tools of the app on the server: approving a `needs-approval` runs the writes held back with them. */
     tools?: readonly AgentServerTool[];
     pricing?: AgentPricing;
+    /**
+     * Whether a trigger's run below the threshold or with writes held back enters the review queue (default true).
+     * Off for an app that keeps its own queue of those cases: the row is written all the same, without `reviewId`.
+     */
+    queue?: boolean;
     /** Days a row is kept (default 90). */
     retentionDays?: number;
     /** The examples in the prompt: at most `max` (default 5) of the `latest` corrections (default 60); 0 turns them off. */
@@ -169,7 +174,7 @@ export function createActivity(options: AgentActivityOptions) {
                 ...runCost(run, options.pricing),
                 ...(trial ? { trial: true } : {}),
             });
-            if (!trial && request.caller.kind === 'trigger' && (run.status === 'below-threshold' || run.status === 'needs-approval')) {
+            if (!trial && options.queue !== false && request.caller.kind === 'trigger' && (run.status === 'below-threshold' || run.status === 'needs-approval')) {
                 const review: AgentReview = {
                     id: `r-${id}`,
                     activityId: id,
