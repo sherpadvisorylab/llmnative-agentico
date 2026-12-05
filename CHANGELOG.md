@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-05
+
 ### Added
 - CR-036 (phase 4): what Agentico keeps of the runs of the agents on the server.
   - **Activity log** (`agentico_activity`): one row per run of `createAgentRunner` (`activity`, on by default in

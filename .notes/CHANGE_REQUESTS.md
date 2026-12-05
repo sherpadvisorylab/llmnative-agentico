@@ -238,8 +238,8 @@ Lacune e cose da decidere (per la sessione con l'utente):
   AC1–AC8: `tests/server/activity.test.ts`; host vero del 5/12/2026 (vedi Stato).
 - [x] AC9: le viste Attività, Da rivedere e Panoramica, con i componenti del framework e i testi in en/it/de.
   `tests/unit/activityViews.test.tsx`. Da vedere a occhio in un'app (nessuna app le monta ancora).
-- [ ] AC10: rilascio; la mappa di parità del CRM aggiornata (R1–R10 con la colonna "Dopo" in Agentico). Mappa fatta
-  in `docs/parita/crm.md`; manca il rilascio.
+- [x] AC10: rilascio; la mappa di parità del CRM aggiornata (R1–R10 con la colonna "Dopo" in Agentico). Mappa fatta
+  in `docs/parita/crm.md`; rilasciata in 0.41.0 (5/12/2026). La CR resta aperta per le lacune elencate in Stato.
 
 ### Verifica
 
