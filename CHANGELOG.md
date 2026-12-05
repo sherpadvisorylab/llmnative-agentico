@@ -9,6 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- CR-036 (phase 4): what Agentico keeps of the runs of the agents on the server.
+  - **Activity log** (`agentico_activity`): one row per run of `createAgentRunner` (`activity`, on by default in
+    `createAgenticoServer`, `agents.activity: false` turns it off) with caller, context, input bounded to the schema,
+    outcome, attempts, who paid, tokens, cost, duration and fingerprint; not for a dryRun, a replay or an error of the
+    request; trials marked. `purge()` (retention, default 90 days) and `forget(refs)` (rows, corrections, reviews).
+  - **Costs**: from the model port (`costUsd` × `pricing.usdRate`) or the price list of the app (`pricing.models`, per
+    million tokens, in `pricing.currency`); a subscription is a fixed cost, outside the spend; a model without a price is
+    counted apart.
+  - **Budgets and alerts**: monthly limit per key (`keyAvailable(paidBy)`) and per project — at the cap a trigger gives
+    the new error `over-budget` without calling the model, a person runs only with `options.confirmOverBudget`; alerts
+    of spend (thresholds 50/90/100%) and fallbacks (rate per agent, the day before), written once, told to the app
+    first (`onAlert`), from `checkAlerts()`.
+  - **Review queue**: a trigger's `below-threshold` and `needs-approval` enter it; approve (the writes held back run
+    with the tools of the server), correct (checked against the output schema), discard; `onReview`.
+  - **Corrections as examples**: the approved guidelines and the most alike corrections (5 of the latest 60,
+    `similarity` hook) go in the system prompt of the next runs of the agent in the project; a trial gets none.
+  - **Guidelines and the Reviewer**: proposals `open → approved | rejected | superseded`; `reviewAgent()` asks the
+    declarative `agenticoReviewer` for guidelines from the errors (at least 3, `choiceOf` hook) and tries them on the
+    decided cases.
+  - Routes `agents/-/activity`, `reviews`, `budgets`, `alerts`, `overview`, `guidelines/:agent`, `proposals/:agent`,
+    `review/:agent`, `purge`, `forget`, filtered by who asks; the server returns `activity` and `agents` for the cron of
+    the app.
+  - `AgenticoRecords.query?` (optional, for a host with a database) and `queryRecords`; `AgentRun.activityId` and
+    `reviewId`; `backend.activity`; the views `AgenticoActivityView`, `AgenticoReviewQueue`, `AgenticoOverview` (en, it,
+    de); `agenticoLearningPromptsEn|It`.
+
 ## [0.40.4] - 2026-12-04
 
 ### Fixed

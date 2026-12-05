@@ -1,7 +1,7 @@
 # Project status
 
 > Snapshot verified against the real codebase.
-> Last reviewed: 2026-12-03
+> Last reviewed: 2026-12-05
 
 ## General state
 
@@ -11,12 +11,14 @@
 | Host contract | Registration APIs (subagents, destinations, reports, cross-agent tools), prompt pack, chat store key, `<AgenticoProvider scope>`, `agentico` i18n namespace. No host-specific code in the package. | — |
 | Hosts | `llmnative-cms` (migrated from its internal `src/agentico`), `llmnative-playbook` (planned). | Playbook integration. |
 | UI | Composed with `@llmnative/react` components, except three hand-rolled controls inherited from the CMS. | CR-002. |
-| Tests | 40 files / 210 tests (Vitest, happy-dom; the server in node). | — |
+| Tests | 43 files / 236 tests (Vitest, happy-dom; the server in node), 2026-12-05. | — |
 
 ## Completed change requests
 
 | CR | State | Evidence |
 |----|-------|----------|
+| CR-034 | Done | Runner agnostico: esito strutturato (chi ha pagato, token, credito), contesto del lancio e system prompt, default per tenant, aggiornamento dal pannello, Coolify. Released in 0.34.0–0.38.1. Issue #34 (closed; the `done` label is missing). |
+| CR-033 | Done | Una sessione che segue la pagina: contesto e strumenti a ogni messaggio, `load_tools`, storico delle sessioni, sotto agenti come passi. Released in 0.33.0–0.33.1. Issue #33 (closed; the `done` label is missing). |
 | CR-032 | Done | Harness del runner: `HarnessChatGone` (chat riaperta con la chat fin lì), modello scelto tenuto alla partenza di una chat, modelli riletti alla chiusura delle impostazioni e al ritorno sulla scheda, `AgenticoBackendOptions.id` con i modelli letti l'ultima volta subito visibili. 158 test. Released in 0.32.0. Issue #32. |
 | CR-031 | Done | Three levels: identity app/organization/project, `projects` of the app, `naming` legacy (default) / organization, `scopeOf`, memory `<organization>:<project>`, runner paired `{ app }` (runner 2.0.0) with `needs-grant` and labels, `migrateAgenticoNamespaces` with the memory moved by copy. 32 files / 154 tests; Playbook 698/698, CMS 575/575, CRM 976/981 (baseline) against the local packages. Released in 0.31.0. Issue #31. |
 | CR-030 | Done | The subscriptions on the runner: `RunnerAccounts` 1.4.0 in the runner of the namespace with, under each subscription, its default model and reasoning (`runner-defaults`, `backend.runnerDefaults`, `AgenticoHarness.defaultModel`); the modals of the settings on the right, stacked; PATCH forwarded. Verified in Playbook against the local builds. Released in 0.28.0. Issue #30. |
@@ -52,5 +54,7 @@
 
 | CR | Real state | What is missing |
 |----|-----------|-----------------|
-| CR-023 | Done | Routing: paths and tools per subagent, tools used everywhere, context per page; settings tabs Subagents, Tools, Pages. Tests: 122 green. Released in 0.22.0, settings polish in 0.22.1. Issue #23. |
+| CR-036 | 🔄 | Phase 4 (activity log, costs and budgets, alerts, review queue, corrections as examples, guidelines and Reviewer, routes, views): done locally on 2026-12-05, AC1–AC9 with tests and a real Node host. Missing: the decisions D1–D6 confirmed, the release (0.41.0), the gaps listed in the CR. Issue #36. |
+| CR-035 | 🔄 | AC1–AC6 and AC8 done (0.39.0–0.40.4). AC7: the CRM on the contract — merge, release and the measure per attempt (window from 2026-12-04). Issue #35 (no `in-progress` label). |
+| CR-023 | Done (should move to the completed table) | Routing: paths and tools per subagent, tools used everywhere, context per page; settings tabs Subagents, Tools, Pages. Tests: 122 green. Released in 0.22.0, settings polish in 0.22.1. Issue #23. |
 | CR-002 | ⬜ | Replace hand-rolled `<button>`, `<input>` and switch with framework components. Issue #2. |

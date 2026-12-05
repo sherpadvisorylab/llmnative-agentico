@@ -42,6 +42,211 @@
 | [CR-033](#cr-033--una-sessione-che-segue-la-pagina-contesto-e-strumenti-a-ogni-messaggio-storico-delle-sessioni) | Una sessione che segue la pagina: contesto e strumenti a ogni messaggio, storico delle sessioni | Alta | CR-011, CR-018, CR-023, CR-032, runner 2.1.0 | ✅ |
 | [CR-034](#cr-034--runner-agnostico-esito-strutturato-contesto-del-lancio-system-prompt-aggiornamento-e-coolify) | Runner agnostico: esito strutturato, contesto del lancio, system prompt, aggiornamento e Coolify | Alta | CR-031, CR-033, runner 2.1.0 | ✅ |
 | [CR-035](#cr-035--scheda-del-sotto-agente-registro-sul-server-e-contratto-unico) | Scheda del sotto agente, registro sul server e contratto unico | Alta | CR-031, CR-034 | 🔄 |
+| [CR-036](#cr-036--registro-delle-attività-costi-e-budget-revisione-correzioni-e-revisore) | Registro delle attività, costi e budget, revisione, correzioni e Revisore | Alta | CR-035 | 🔄 |
+
+---
+
+## CR-036 — Registro delle attività, costi e budget, revisione, correzioni e Revisore
+
+**Stato:** 🔄 in progress
+**Issue:** [#36](https://github.com/sherpadvisorylab/llmnative-agentico/issues/36)
+**Priorità:** Alta
+**Dipende da:** CR-035 (il contratto unico: ogni riga del registro è un `AgentRun`)
+**Piano:** `docs/piano-riordino.md`, fase 4; `docs/architettura-agentico.md` §4.2–4.4, §6.3, §6.7, §6.8;
+parità `docs/parita/crm.md` R1–R10, C3, C5, C6, C9, T5
+
+### Motivazione
+
+Con la CR-035 ogni lancio di un agente sul server dà lo stesso esito (`AgentRun`: stato, confidenza, tentativi, chi ha
+pagato, token, costo, impronta). Agentico però ne tiene solo ciò che serve all'idempotenza (`agentico_runs`): non c'è
+una cronologia, non si sa quanto si spende né per chiave né per progetto, i risultati sotto soglia e le scritture
+trattenute (`needs-approval`) tornano all'app e basta. Il CRM ha tutto questo per i suoi agenti, scritto per sé:
+- un registro per **tentativo** (`registroAgenti`, dall'aggancio `onAttempt`), senza `runId`, impronta, chiamante,
+  progetto, connessione che ha pagato né costo;
+- i prezzi in € scritti nel codice (e copiati nel browser), il costo calcolato in lettura, un solo tetto mensile;
+- avvisi di spesa (ogni ora, soglie 50/90/100%) e di ripieghi (ogni giorno, quota per agente), con un documento per
+  non ripeterli;
+- le correzioni delle persone, gli esempi più simili nel prompt (5 tra le ultime 60), le linee guida approvate;
+- il Revisore: dagli errori corretti propone linee guida, le prova sui casi decisi, un admin le approva.
+
+La fase 4 rende queste cose di Agentico, per ogni app e ogni agente del registro, con le parti dell'app (la somiglianza
+tra due casi, che cosa è un errore, le mail) come agganci.
+
+### Scope
+
+1. **Registro delle attività** (`agentico_activity`). Ogni lancio, da trigger, chat o persona, scrive **una riga per
+   lancio** (i tentativi dentro):
+   - chi chiama (`caller`), dove (organizzazione, progetto, pagina, riferimenti ai record), agente, comando, impronta;
+   - l'ingresso già ristretto allo schema (`boundedInput`), l'esito, il risultato, confidenza e motivo, le scritture
+     proposte;
+   - i tentativi, il modello e la connessione che ha pagato, i token, il costo, la durata, il ripiego.
+   
+   Non scrivono una riga: un `dryRun`, un esito restituito per un `runId` già eseguito (`replayed`), gli errori della
+   richiesta stessa (`unknown-agent`, `unknown-command`, `invalid-input`). Una prova (`trial`) scrive una riga segnata
+   come prova, fuori dai totali, dagli avvisi e dalla coda.
+   
+   Conservazione: le righe più vecchie dei giorni di conservazione (predefinito 90) si cancellano; `forget(ref)`
+   cancella le righe, le correzioni e gli elementi della coda che hanno un riferimento (es. `{ soggetto: 'S12' }`), per
+   l'anonimizzazione dell'app.
+2. **Costi.** Il costo di un lancio è quello che dà la porta del modello (`costUsd`) o, se manca, quello del listino
+   dell'app: per modello, prezzo per milione di token in ingresso e in uscita, nella valuta dell'app (D1). Un modello
+   senza prezzo dà costo assente, contato a parte ("senza prezzo"). Un abbonamento (`paidBy.kind: 'subscription'`) ha
+   costo fisso: entra nell'uso, non nella spesa. Il costo si salva nella riga.
+3. **Budget e avvisi.**
+   - **Limite mensile per chiave** (`paidBy`: provider e account): arrivata al limite la chiave è "esaurita" fino al
+     mese dopo. Agentico lo dice (`budgets.keyAvailable(paidBy)`); saltarla e passare alla successiva è della cascata
+     (fase 5): finché la porta del modello è dell'app (D3 della CR-035) lo legge l'app.
+   - **Budget mensile per progetto:** arrivato al tetto i lanci da trigger danno `error: 'over-budget'` senza chiamare
+     il modello; quelli da chat o da una persona solo con `options.confirmOverBudget`.
+   - **Avvisi** (`agentico_alerts`): spesa di un budget o di un limite oltre le soglie (predefinite 50, 90, 100%), una
+     volta per mese e soglia; ripieghi di un agente oltre la quota del giorno prima (predefinita 0,2). L'app li riceve
+     (`onAlert`, per le sue mail) e l'avviso si segna come mandato solo dopo; restano finché qualcuno non li chiude.
+     Agentico dà la funzione che li controlla (`checkAlerts(now)`): chiamarla a intervalli è dell'app (il suo cron).
+4. **Coda di revisione** (`agentico_reviews`). I lanci da trigger `below-threshold` e `needs-approval` vi entrano da
+   soli, uno per lancio, con il progetto. Una persona:
+   - **approva**: un `below-threshold` vale come risultato; un `needs-approval` esegue le scritture trattenute con i
+     tools del server (regola `apply`), una per una, con l'esito di ciascuna;
+   - **corregge**: un risultato nuovo, validato dallo schema di uscita del comando, salvato come correzione (punto 5);
+   - **scarta**.
+   
+   L'app riceve ogni decisione (`onReview`), per aggiornare i suoi record.
+5. **Correzioni come esempi** (`agentico_corrections`, solo aggiunte). Una correzione (dalla coda, da
+   `POST activity/:id/correct` o dall'app con `corrections.save`) tiene agente, comando, progetto, ingresso, risultato
+   dell'agente e risultato corretto, chi, quando e i riferimenti; si salva anche quando la persona conferma la scelta
+   dell'agente. Nei lanci successivi dello stesso agente e comando nel progetto Agentico mette nel system prompt, dopo
+   l'istruzione e prima delle sezioni dell'app:
+   - le linee guida approvate;
+   - gli esempi: tra le ultime 60 correzioni, le 5 più simili all'ingresso (predefiniti). La somiglianza è un aggancio
+     dell'app (`similarity`); quella di Agentico è la sovrapposizione di parole dei campi di testo.
+   
+   Una prova non riceve esempi e usa `options.guidelines` al posto delle approvate.
+6. **Linee guida e Revisore** (`agentico_guidelines`, `agentico_proposals`). Per agente e progetto:
+   - le linee guida approvate (righe di testo), con le precedenti e chi le ha approvate; un admin le può togliere;
+   - le proposte, con stato `open` → `approved` | `rejected` | `superseded` (approvarne una supera le altre aperte);
+   - il **Revisore** (`reviewAgent(agent)`), da cron dell'app o a mano: prende le correzioni dall'ultimo giro, tiene
+     gli errori (risultato corretto diverso da quello dell'agente; che cosa è "diverso" è un aggancio, `choiceOf`), e
+     con almeno 3 errori chiede all'agente dichiarativo `agentico.reviewer` al massimo 10 linee guida di al massimo 300
+     caratteri. Poi prova le linee guida attuali e quelle proposte su al massimo 20 casi decisi (lanci `trial`) e
+     scrive la proposta con il motivo, gli errori e la prova (casi, uguali prima, uguali dopo).
+7. **Rotte** (sotto `agents`, come la CR-035), con il filtro di chi chiede:
+   - `GET agents/-/activity` (filtri: agente, chiamante, esito, periodo, progetto; un membro vede solo i suoi lanci),
+     `GET agents/-/activity/:id`, `POST agents/-/activity/:id/rerun`, `POST agents/-/activity/:id/correct`;
+   - `GET agents/-/reviews`, `POST agents/-/reviews/:id/approve|correct|discard`;
+   - `GET|PUT agents/-/budgets` (admin), `GET agents/-/alerts`, `POST agents/-/alerts/:id/close`;
+   - `GET agents/-/guidelines/:agent`, `DELETE agents/-/guidelines/:agent` (admin), `POST agents/-/proposals/:agent`
+     (una persona propone), `POST agents/-/proposals/:agent/:pid/approve|reject` (admin), `POST agents/-/review/:agent`
+     (il Revisore); sotto `-` perché `POST agents/:id/:comando` è già il contratto;
+   - `POST agents/-/alerts/check`, `POST agents/-/purge`, `POST agents/-/forget` (solo l'app, per il suo cron);
+   - `GET agents/-/overview`: i tre totali della Panoramica (attività dei 30 giorni, da rivedere, spesa e budget) e le
+     righe "Da fare".
+8. **UI:** le viste Attività, Da rivedere e Panoramica come componenti del pacchetto, composti con i componenti del
+   framework e i testi nel namespace `agentico`, che l'app mette dove vuole (il pannello nuovo è la fase 7).
+
+Fuori scope:
+- saltare una chiave esaurita e passare alla successiva (la cascata, fase 5);
+- l'anonimizzazione prima del modello (§4.6): qui solo `forget` sul registro;
+- i cron: Agentico dà le funzioni (`checkAlerts`, `reviewAgent`, `purge`), l'app le chiama;
+- le mail degli avvisi (l'app, con `onAlert`) e le code proprie di un'app (la Posta del CRM);
+- turni e usage dei runner di Playbook nel registro (migrazione di Playbook);
+- il CRM che passa al registro di Agentico (la sua migrazione, con l'adattatore di lettura per dashboard, misure e
+  anonimizzazione del piano): qui le API, i test e la mappa di parità.
+
+### Compatibilità
+
+Tutto aggiunto e attivo solo dove c'è il registro: `createAgentRunner` senza `activity` si comporta come oggi (il CRM
+lo usa così finché non migra); il server di Agentico lo attiva sulle sue `records`. `AgenticoRecords` prende un metodo
+facoltativo `query` (uguaglianze per campo, ordine, limite) per gli host con un database; senza, Agentico filtra in
+memoria la lista. Nessuna rotta esistente cambia. L'id `-` nelle rotte `agents/-/…` non è un id di agente valido.
+
+### Decisioni (proposte, da confermare con l'utente)
+
+- **D1 — valuta.** L'app dichiara la sua valuta (`currency`, predefinita `USD`) e il listino è in quella valuta;
+  `costUsd` della porta si converte con un cambio fisso delle impostazioni quando la valuta non è USD. Il CRM è in €
+  con il listino di `prezzi.mjs`, che diventa il suo listino in Agentico. Alternativa: tutto in USD.
+- **D2 — dove sta il registro.** Nelle `records` di Agentico, una riga per lancio; `query` facoltativo per non leggere
+  tutta la collezione su un database. Una riga per lancio (non per tentativo come il CRM): l'adattatore di lettura
+  della migrazione del CRM rifà le righe per tentativo da `attempts`.
+- **D3 — conservazione.** 90 giorni predefiniti, impostabili; l'ingresso salvato è solo quello dello schema.
+- **D4 — coda solo dai trigger.** In chat o da una persona chi lancia è presente e decide subito; in coda vanno i
+  trigger (§4.3).
+- **D5 — esempi e linee guida per progetto.** Valgono per agente, comando e progetto; un agente lanciato fuori da un
+  progetto li tiene a livello di organizzazione (o di app, senza organizzazione).
+- **D6 — chi decide la coda.** Le persone dell'organizzazione (anche i membri: nel CRM la Posta da verificare la
+  decide la segreteria, non l'Admin); in Attività un membro vede solo i suoi lanci, quindi non i lanci dei trigger.
+  Budget, avvisi, approvazione delle linee guida e Revisore: admin.
+
+### Stato (5/12/2026, sessione autonoma)
+
+Fatti in locale, non rilasciati (manca la pubblicazione, che fa l'utente):
+- dominio `src/domain/agentActivity.ts`, server `src/server/activity.ts` agganciato a `createAgentRunner` e a
+  `createAgenticoServer`, rotte, `AgenticoRecords.query`, client `backend.activity`, viste
+  `src/presentation/AgenticoActivity.tsx`, testi en/it/de, prompt del Revisore in `src/domain/prompts.ts`;
+- test `tests/server/activity.test.ts` (17) e `tests/unit/activityViews.test.tsx` (3); suite 43 file, 236+ test;
+  typecheck, build e pack ok;
+- prova su un host vero (server `node:http` con il pacchetto compilato e i `fileStores` su disco): 15 controlli su
+  registro, idempotenza, filtri per persona e organizzazione, coda, correzione e schema, esempio nel prompt successivo,
+  budget e stop del trigger, conferma della persona, avviso una volta, Panoramica, `forget`, dati su disco. Ha trovato un
+  difetto (la rotta del contratto non passava `confirmOverBudget`), corretto con il suo test.
+
+Lacune e cose da decidere (per la sessione con l'utente):
+- D1–D6 da confermare (soprattutto D1, la valuta, e D6, chi decide la coda).
+- Correggi usa un editor JSON del risultato, non ancora il modulo costruito dallo schema di uscita (§6.7): il framework
+  non ha un modulo da JSON Schema; da proporre come CR del framework o da tenere così.
+- Nessuna UI per budget e limiti (§6.8), per le linee guida e le proposte del Revisore, né la cronologia nella scheda
+  dell'agente: solo le API. Vanno con il pannello nuovo (fase 7) o in una CR a parte.
+- La chat che chiede conferma prima di ogni lancio oltre il budget è della fase 5 (oggi la chat non lancia gli agenti
+  del server): qui c'è `confirmOverBudget` nel contratto.
+- `purge`, `forget`, la Panoramica e le proposte leggono la lista intera di una collezione: con `query` del database
+  filtrano le righe dell'attività, ma `forget` e `purge` restano a lista intera (da rivedere se il registro cresce).
+- La Panoramica somma i budget dei progetti; i limiti per chiave si vedono solo in `GET budgets`.
+- Il CRM: la sua porta del modello non dà `paidBy` né `costUsd`, e conta a 0 € gli abbonamenti senza dirlo (mappa in
+  `docs/parita/crm.md`).
+- Il Revisore usa il modello di ripiego dell'agente che rivede (come il CRM) se l'app non gliene dà uno.
+
+### Piano di realizzazione
+
+1. Dominio: tipi della riga, della revisione, della correzione, del budget, dell'avviso, della proposta; costo di un
+   lancio dal listino, spesa del mese, totali, somiglianza (TypeScript puro, con test).
+2. Server: `createActivity` (registro, conservazione, `forget`), agganciato a `createAgentRunner` (`activity`); costi,
+   budget e avvisi; coda di revisione con le scritture eseguite; correzioni ed esempi nel prompt; linee guida,
+   proposte e Revisore. Test con il modello a copione.
+3. Server: rotte e permessi; prova su un host vero (un server Node con i `fileStores` e il pacchetto compilato).
+4. UI: Attività, Da rivedere, Panoramica; i18n en/it/de.
+5. Release (minore) e mappa di parità in `docs/parita/crm.md`.
+
+### Criteri di accettazione
+
+- [x] AC1: ogni lancio (non `dryRun`, non `replayed`, non errore della richiesta) scrive una riga con chiamante,
+  contesto, impronta, esito, tentativi, connessione che ha pagato, token, costo e durata; una prova è segnata e fuori
+  dai totali.
+- [x] AC2: le righe oltre la conservazione si cancellano; `forget` cancella righe, correzioni ed elementi della coda
+  con un riferimento.
+- [x] AC3: il costo viene dalla porta o dal listino; un abbonamento non entra nella spesa; la spesa del mese per chiave
+  e per progetto viene dal registro. Al tetto del progetto un trigger dà `over-budget` senza chiamare il modello, la
+  chat solo con la conferma; una chiave al limite risulta esaurita fino al mese dopo.
+- [x] AC4: gli avvisi di spesa (per soglia e mese) e di ripieghi (per agente e giorno) si scrivono una volta, l'app li
+  riceve e si segnano solo dopo.
+- [x] AC5: un `below-threshold` o `needs-approval` da trigger entra nella coda; approvare un `needs-approval` esegue le
+  scritture trattenute; correggere valida dallo schema e salva la correzione; scartare chiude; l'app riceve ogni
+  decisione.
+- [x] AC6: le correzioni di un agente nel progetto tornano come esempi (le più simili, al massimo N) nel prompt dei
+  lanci successivi, con le linee guida approvate; una prova non ha esempi e usa le linee guida proposte.
+- [x] AC7: il Revisore, con almeno 3 errori, propone linee guida, le prova sui casi decisi (uguali prima e dopo) e
+  scrive la proposta; approvarla la mette nel prompt e supera le altre aperte; scartarla la chiude.
+- [x] AC8: le rotte filtrano per chi chiede (un membro vede solo i suoi lanci, admin per budget e linee guida, ogni
+  organizzazione solo i suoi dati); provate su un host vero.
+  AC1–AC8: `tests/server/activity.test.ts`; host vero del 5/12/2026 (vedi Stato).
+- [x] AC9: le viste Attività, Da rivedere e Panoramica, con i componenti del framework e i testi in en/it/de.
+  `tests/unit/activityViews.test.tsx`. Da vedere a occhio in un'app (nessuna app le monta ancora).
+- [ ] AC10: rilascio; la mappa di parità del CRM aggiornata (R1–R10 con la colonna "Dopo" in Agentico). Mappa fatta
+  in `docs/parita/crm.md`; manca il rilascio.
+
+### Verifica
+
+- Test di Agentico sul registro, sui costi, sui budget e gli avvisi, sulla coda, sugli esempi, sul Revisore e sulle
+  rotte.
+- Un host Node vero con il pacchetto compilato: lanci, coda, correzione, esempio nel prompt successivo, budget.
+- Typecheck, build, pack.
 
 ---
 

@@ -11,6 +11,8 @@ import type { AgenticoIdentity, AgenticoKnownProject, AgenticoKnownTenant, Agent
 import { createAgentRunner, type AgentModelPort, type AgentRunHooks, type AgentServerTool } from './agents';
 import { AgentRegistryError, createAgentRegistry, type AgentCode, type AgentEntry, type AgentScope } from './agentRegistry';
 import type { AgentRunRequest } from '../domain/agentRun';
+import type { AgentSpec } from '../domain/agentSpec';
+import { AgentActivityError, createActivity, REVIEWER_AGENT, type AgentActivityFilter, type AgentActivityOptions, type AgentActivityViewer } from './activity';
 import { createFleet, FleetError, NAMESPACES, type NamespaceRecord, type RunnerConnection, type RunnerDefault, type RunnerEntry, type RunnerViewer } from './runners';
 
 export type AgenticoServerOptions = {
@@ -55,7 +57,17 @@ export type AgenticoServerOptions = {
      * declarative ones (D3: its own connections until phase 5); `tools`: its tools with their effect; `hooks`: what
      * the app adds to a run. Absent: no agents here (the routes answer 404).
      */
-    agents?: { code?: AgentCode[]; model?: AgentModelPort; tools?: AgentServerTool[]; hooks?: AgentRunHooks };
+    agents?: {
+        code?: AgentCode[];
+        model?: AgentModelPort;
+        tools?: AgentServerTool[];
+        hooks?: AgentRunHooks;
+        /**
+         * CR-036: the activity log of the agents (on by default, in the records of Agentico): the price list of the app,
+         * the retention, the examples, the Reviewer, and what the app does with an alert or a decision. `false`: none.
+         */
+        activity?: false | Omit<AgentActivityOptions, 'records' | 'card' | 'tools' | 'now' | 'log'>;
+    };
 };
 
 class HttpError extends Error {
@@ -149,9 +161,25 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
 
     // CR-035: the registry of the agents and their executor.
     const agentRegistry = options.agents ? createAgentRegistry({ records, code: options.agents.code ?? [], ...(options.now ? { now: () => new Date(options.now!()) } : {}), log }) : null;
+    // CR-036: the card of an agent where the request is, and the Reviewer of Agentico (never one of the registry).
+    const cardOf = async (id: string, request: AgentRunRequest): Promise<AgentSpec | undefined> => {
+        if (id === REVIEWER_AGENT) return activity?.reviewerCard();
+        return agentRegistry ? (await agentRegistry.get(id, { organization: request.context?.organization, project: request.context?.project }))?.spec : undefined;
+    };
+    const activity = agentRegistry && options.agents!.activity !== false
+        ? createActivity({
+            ...(options.agents!.activity || {}),
+            records,
+            card: cardOf,
+            ...(options.agents!.tools ? { tools: options.agents!.tools } : {}),
+            ...(options.now ? { now: () => new Date(options.now!()) } : {}),
+            log,
+        })
+        : null;
     const agentRunner = agentRegistry
         ? createAgentRunner({
-            card: async (id, request) => (await agentRegistry.get(id, { organization: request.context?.organization, project: request.context?.project }))?.spec,
+            card: cardOf,
+            ...(activity ? { activity } : {}),
             code: (id) => agentRegistry.code(id),
             records,
             log,
@@ -286,6 +314,134 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         if (chat && request.method === 'DELETE' && path === `/v1/chats/${chat}`) await fleet.chatClosed(namespace, identity.user.id, chat).catch(() => undefined);
         log('runner request', { namespace, user: identity.user.id, path: path.replace(/[a-f0-9]{8}/, ':chat'), status: answer.status });
         return new Response(answer.body, { status: answer.status, headers: { 'content-type': answer.headers.get('content-type') ?? 'application/json', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } });
+    }
+
+    /** CR-036: the activity log, the queue, the budgets and alerts, the guidelines and the Reviewer (`agents/-/…`). */
+    async function activityRoute(request: Request, identity: AgenticoIdentity, scope: AgenticoScope, rest: string[], url: URL): Promise<Response> {
+        if (!activity || !agentRunner) return json(404, { error: 'not found' });
+        const method = request.method;
+        const [sub, subId, action, decision] = rest;
+        const admin = RANK[identity.role] >= RANK.admin;
+        const platform = identity.role === 'platform';
+        const viewer: AgentActivityViewer = platform ? { platform: true } : { ...(scope.organization ? { organization: scope.organization } : {}), ...(admin ? {} : { user: identity.user.id }) };
+        // A member decides the reviews of its organization too (the people who do the work check it): not only its own runs.
+        const orgViewer: AgentActivityViewer = platform ? { platform: true } : { ...(scope.organization ? { organization: scope.organization } : {}) };
+        const where = { ...(scope.organization ? { organization: scope.organization } : {}), ...(scope.project ? { project: scope.project } : {}) };
+        const by = identity.user.id;
+        const query = (name: string) => url.searchParams.get(name) ?? undefined;
+
+        if (sub === 'activity') {
+            if (!subId && method === 'GET') {
+                const kind = query('caller');
+                const status = query('status');
+                const filter: AgentActivityFilter = {
+                    ...(query('agent') ? { agent: query('agent') } : {}),
+                    ...(kind === 'trigger' || kind === 'chat' || kind === 'user' ? { callerKind: kind } : {}),
+                    ...(status === 'ok' || status === 'below-threshold' || status === 'needs-approval' || status === 'error' ? { status } : {}),
+                    ...(query('project') ? { project: query('project') } : {}),
+                    ...(query('from') ? { from: query('from') } : {}),
+                    ...(query('to') ? { to: query('to') } : {}),
+                    ...(query('trials') === 'true' ? { trials: true } : {}),
+                    ...(query('limit') ? { limit: Number(query('limit')) || 100 } : {}),
+                };
+                return json(200, { activity: await activity.list(viewer, filter), currency: options.agents!.activity ? options.agents!.activity.pricing?.currency ?? 'USD' : 'USD' });
+            }
+            const row = subId ? await activity.get(subId, viewer) : null;
+            if (!row) return json(404, { error: 'not found' });
+            if (!action && method === 'GET') return json(200, { activity: row });
+            if (action === 'rerun' && method === 'POST') {
+                const given = await body(request);
+                const run = await agentRunner.run({
+                    agent: row.agent,
+                    command: row.command,
+                    input: row.input,
+                    context: row.context,
+                    caller: { kind: 'user', id: by },
+                    options: { ...(admin && typeof given.model === 'string' ? { model: given.model } : {}), ...(given.confirmOverBudget === true ? { confirmOverBudget: true } : {}) },
+                });
+                log('agent rerun', { agent: row.agent, from: row.id, status: run.status, by });
+                return json(200, { run });
+            }
+            if (action === 'correct' && method === 'POST') {
+                const given = await body(request);
+                return json(200, { correction: await activity.corrections.forRun(row, given.corrected, by) });
+            }
+            return json(404, { error: 'not found' });
+        }
+        if (sub === 'reviews') {
+            if (!subId && method === 'GET') {
+                const status = query('status') ?? 'open';
+                return json(200, { reviews: await activity.reviews(orgViewer, { ...(['open', 'approved', 'corrected', 'discarded'].includes(status) ? { status: status as 'open' } : {}), ...(query('project') ? { project: query('project') } : {}) }) });
+            }
+            if (subId && method === 'POST') {
+                if (action === 'approve') return json(200, { review: await activity.approve(subId, orgViewer, by) });
+                if (action === 'discard') return json(200, { review: await activity.discard(subId, orgViewer, by) });
+                if (action === 'correct') return json(200, { review: await activity.correct(subId, orgViewer, by, (await body(request)).corrected) });
+            }
+            return json(404, { error: 'not found' });
+        }
+        if (sub === 'budgets' && !subId) {
+            need(identity, 'admin');
+            const organization = platform ? query('organization') ?? scope.organization : scope.organization;
+            if (method === 'GET') return json(200, await activity.budgets.get(organization));
+            if (method === 'PUT') {
+                await activity.budgets.set(organization, await body(request), by);
+                log('agent budgets set', { organization: organization ?? '-', by });
+                return json(200, await activity.budgets.get(organization));
+            }
+        }
+        if (sub === 'alerts') {
+            need(identity, 'admin');
+            if (!subId && method === 'GET') return json(200, { alerts: await activity.alerts(orgViewer, query('all') !== 'true') });
+            if (subId === 'check' && !action && method === 'POST') {
+                need(identity, 'platform');
+                return json(200, { raised: await activity.checkAlerts() });
+            }
+            if (subId && action === 'close' && method === 'POST') {
+                await activity.closeAlert(subId, orgViewer, by);
+                return json(200, { ok: true });
+            }
+        }
+        if (sub === 'overview' && !subId && method === 'GET') return json(200, await activity.overview(viewer));
+        // Retention and anonymization, for an app that calls them over HTTP from its cron.
+        if (sub === 'purge' && !subId && method === 'POST') {
+            need(identity, 'platform');
+            return json(200, { deleted: await activity.purge() });
+        }
+        if (sub === 'forget' && !subId && method === 'POST') {
+            need(identity, 'platform');
+            const refs = (await body(request)).refs;
+            if (!refs || typeof refs !== 'object' || !Object.keys(refs).length) throw new HttpError(400, 'refs required');
+            return json(200, await activity.forget(Object.fromEntries(Object.entries(refs as Record<string, unknown>).map(([key, value]) => [key, String(value)]))));
+        }
+        // Guidelines, proposals and the Reviewer of an agent, where the person is (its project, else its organization).
+        if (sub === 'guidelines' && subId) {
+            if (!action && method === 'GET') return json(200, { guidelines: await activity.guidelines(subId, where), proposals: await activity.proposals(subId, where) });
+            if (!action && method === 'DELETE') {
+                need(identity, 'admin');
+                await activity.clearGuidelines(subId, where);
+                log('agent guidelines removed', { agent: subId, by });
+                return json(200, { ok: true });
+            }
+        }
+        if (sub === 'proposals' && subId && method === 'POST') {
+            if (!action) {
+                const given = await body(request);
+                const proposed = Array.isArray(given.proposed) ? given.proposed.filter((line): line is string => typeof line === 'string') : [];
+                return json(200, { proposal: await activity.propose({ agent: subId, context: where, proposed, reason: String(given.reason ?? ''), by }) });
+            }
+            if (action && (decision === 'approve' || decision === 'reject')) {
+                need(identity, 'admin');
+                const proposal = await activity.decideProposal(action, where, decision === 'approve', by);
+                log('agent proposal decided', { agent: subId, proposal: action, status: proposal.status, by });
+                return json(200, { proposal });
+            }
+        }
+        if (sub === 'review' && subId && !action && method === 'POST') {
+            need(identity, 'admin');
+            return json(200, await activity.reviewAgent({ agent: subId, context: where, by, run: (runRequest) => agentRunner.run(runRequest) }));
+        }
+        return json(404, { error: 'not found' });
     }
 
     async function route(request: Request, identity: AgenticoIdentity, path: string, url: URL): Promise<Response> {
@@ -661,6 +817,8 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             const viewer = { organization: scope.organization, project: scope.project };
             const admin = RANK[identity.role] >= RANK.admin;
             if (!id && method === 'GET') return json(200, { agents: (await agentRegistry.list(viewer)).map((entry) => agentView(entry, false)) });
+            // CR-036: what Agentico keeps of the runs, under `-` (never the id of an agent).
+            if (id === '-') return activityRoute(request, identity, scope, parts.slice(2), url);
             if (id && !sub && method === 'GET') {
                 const entry = await agentRegistry.get(id, viewer);
                 return entry ? json(200, { agent: agentView(entry, admin) }) : json(404, { error: 'not found' });
@@ -688,6 +846,8 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                         ...(admin && typeof asked.model === 'string' ? { model: asked.model } : {}),
                         ...(admin && ['low', 'medium', 'high', 'max'].includes(String(asked.effort)) ? { effort: asked.effort as 'low' } : {}),
                         ...(asked.dryRun === true ? { dryRun: true } : {}),
+                        // CR-036: a person who confirmed running over the budget of the project (a trigger never may).
+                        ...(asked.confirmOverBudget === true ? { confirmOverBudget: true } : {}),
                         ...(platform && asked.trial === true ? { trial: true } : {}),
                         ...(platform && Array.isArray(asked.guidelines) ? { guidelines: (asked.guidelines as unknown[]).filter((line): line is string => typeof line === 'string') } : {}),
                     },
@@ -733,6 +893,10 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         connections,
         memories,
         fleet: fleetOf,
+        /** CR-036: the activity log of the agents, for the cron of the app (`checkAlerts`, `purge`, `reviewAgent`) and `forget`. */
+        activity,
+        /** CR-035: the one contract, for the triggers of the app on the same server. */
+        agents: agentRunner,
         async handle(request: Request): Promise<Response> {
             const url = new URL(request.url);
             const base = (options.basePath ?? '').replace(/\/+$/, '');
@@ -751,6 +915,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                     return json(status, { error: error.message });
                 }
                 if (error instanceof RunnerError) return json(502, { error: error.code });
+                if (error instanceof AgentActivityError) return json(error.code === 'invalid' ? 400 : error.code === 'not-found' ? 404 : 409, { error: error.message });
                 if (error instanceof AgentRegistryError) return json(error.code === 'invalid' ? 400 : error.code === 'not-found' ? 404 : 409, { error: error.message, ...(error.problems.length ? { problems: error.problems } : {}) });
                 log('agentico server error', { path, error: error instanceof Error ? error.name : 'error' });
                 return json(500, { error: 'failed' });

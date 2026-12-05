@@ -238,6 +238,85 @@ export interface AgenticoDict {
     harnessNoCredit: string;
     harnessNoProvider: string;
     harnessFailed: string;
+    // CR-036: activity, review queue, overview
+    activityTitle: string;
+    activityEmpty: string;
+    activityWhen: string;
+    activityAgent: string;
+    activityCaller: string;
+    activityOutcome: string;
+    activityModel: string;
+    activityCost: string;
+    activityDuration: string;
+    activityProject: string;
+    activityAllAgents: string;
+    activityAllCallers: string;
+    activityAllOutcomes: string;
+    activityAllProjects: string;
+    activityFrom: string;
+    activityCallerTrigger: string;
+    /** `{id}` = who chatted */
+    activityCallerChat: string;
+    /** `{id}` = the person */
+    activityCallerUser: string;
+    activityStatusOk: string;
+    activityStatusBelow: string;
+    activityStatusApproval: string;
+    activityStatusError: string;
+    activityTrial: string;
+    activityFallback: string;
+    /** `{agent}` = agent */
+    activityDetailOf: string;
+    activityInput: string;
+    activityContext: string;
+    activityResult: string;
+    activityReason: string;
+    activityWrites: string;
+    activityAttempts: string;
+    activityPaidBy: string;
+    activityTokens: string;
+    activityVersion: string;
+    activityErrorDetail: string;
+    activityRerun: string;
+    /** `{status}` = outcome */
+    activityRerunDone: string;
+    activityCorrect: string;
+    activityCorrectHelp: string;
+    activityCorrectInvalid: string;
+    activityCorrected: string;
+    /** `{error}` = reason */
+    activityLoadError: string;
+    /** `{error}` = reason */
+    activityActionError: string;
+    activityUnpriced: string;
+    reviewsTitle: string;
+    reviewsEmpty: string;
+    reviewsBelow: string;
+    reviewsApproval: string;
+    reviewsApprove: string;
+    reviewsDiscard: string;
+    /** `{ok}`, `{total}` = counts */
+    reviewsApplied: string;
+    overviewTitle: string;
+    overviewActivity: string;
+    /** `{runs}` = count */
+    overviewRuns: string;
+    overviewToReview: string;
+    overviewSpend: string;
+    /** `{spend}`, `{budget}` = amounts */
+    overviewOfBudget: string;
+    overviewNoBudget: string;
+    overviewTodo: string;
+    overviewNothing: string;
+    /** `{count}`, `{project}` */
+    overviewTodoReview: string;
+    /** `{target}`, `{threshold}`, `{value}`, `{limit}` */
+    overviewTodoSpend: string;
+    /** `{target}`, `{value}`, `{limit}` */
+    overviewTodoFallbacks: string;
+    /** `{agent}` */
+    overviewTodoProposal: string;
+    overviewCloseAlert: string;
     routingFieldTools: string;
     routingToolsEverywhereNote: string;
     routingFieldAllSubagents: string;

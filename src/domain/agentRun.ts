@@ -32,6 +32,8 @@ export interface AgentRunRequest {
         trial?: boolean;
         /** Instead of the guidelines the app keeps (a trial of new ones). */
         guidelines?: string[];
+        /** CR-036: run even though the project is over its monthly budget (a person who confirmed it). */
+        confirmOverBudget?: boolean;
     };
     /** The same `runId` does not run twice: the outcome saved for it is given back. */
     runId?: string;
@@ -40,7 +42,7 @@ export interface AgentRunRequest {
 export type AgentRunStatus = 'ok' | 'below-threshold' | 'needs-approval' | 'error';
 
 /** Why a run gave `error`. */
-export type AgentRunError = 'unknown-agent' | 'unknown-command' | 'invalid-input' | 'unavailable' | 'not-declarative';
+export type AgentRunError = 'unknown-agent' | 'unknown-command' | 'invalid-input' | 'unavailable' | 'not-declarative' | 'over-budget';
 
 /** Who paid for a call: the runner (CR-034) or a key of the app. Never a key or a token. */
 export interface AgentPaidBy {
@@ -106,5 +108,9 @@ export interface AgentRun {
     runId?: string;
     /** Given back for a `runId` that had already run. */
     replayed?: boolean;
+    /** CR-036: its row in the activity log (where the server keeps one). */
+    activityId?: string;
+    /** CR-036: the review it waits for (a trigger's `below-threshold` or `needs-approval`). */
+    reviewId?: string;
     at: string;
 }

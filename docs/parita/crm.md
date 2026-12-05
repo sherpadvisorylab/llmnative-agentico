@@ -116,6 +116,28 @@ arriva (lead e mail), non se la migrazione ha cambiato il comportamento degli ag
 | R9 | Regole imparate per mittente, che evitano il modello | `tests/posta.test.mjs` | ✅ | |
 | R10 | Anonimizzazione (diritto all'oblio) che tocca registro e correzioni | `tests/anonimizzazione.test.mjs` | ✅ | |
 
+### Dove va ogni riga in Agentico (CR-036, fase 4)
+
+Mappa per la migrazione del CRM: le funzioni ci sono in Agentico dalla CR-036, la colonna "Dopo" si riempie quando il
+CRM ci passa (fuori dalla CR-036).
+
+| # | In Agentico | Che cosa resta del CRM |
+|---|---|---|
+| R1 | `agentico_activity`, una riga per lancio con i tentativi dentro (in più: `runId`, impronta, chiamante, progetto, chi ha pagato, costo) | L'adattatore di lettura che rifà le righe per tentativo da `attempts`, per avvisi, dashboard e `misure-agenti.mjs` finché leggono `registroAgenti` |
+| R2 | `GET agents/-/activity`, `AgenticoActivityView`, `GET agents/-/overview` | Dove mettere le viste (Impostazioni, dashboard) |
+| R3 | `pricing: { currency: 'EUR', models }` dal listino di `prezzi.mjs`; il costo si salva nella riga | Togliere la copia del listino dal browser |
+| R4 | Budget del progetto `consuletica/crm` = il tetto, soglie 50/90/100, `checkAlerts()` | Il cron orario chiama `checkAlerts`; `onAlert` manda la mail `avviso-spesa-ai` agli Admin |
+| R5 | Avvisi di ripieghi per agente (quota del giorno prima, `fallbackRates`, predefinita 0,2) | Lo stesso cron; la mail `avviso-ripieghi` |
+| R6 | `corrections.save` (solo aggiunte, riferimenti per l'anonimizzazione), esempi con `similarity` | La somiglianza per mittente e dominio come aggancio `similarity`; `aggiornaPosta` e `spostaContatto` chiamano `corrections.save` |
+| R7 | Proposte e `reviewAgent` (almeno 3 errori, 10 righe da 300 caratteri, prova su 20 casi), approva che supera le altre | `choiceOf` (la `sceltaDi` del CRM), il cron delle 04:00 e `impostazioni/revisore` |
+| R8 | — (la coda di Agentico raccoglie i lanci dei trigger; la Posta resta del CRM) | La pagina Posta e i suoi stati |
+| R9 | — | Le regole per mittente restano del CRM |
+| R10 | `forget({ soggetto })` su righe, correzioni e coda | L'anonimizzazione chiama `forget` con il riferimento che mette nei `refs` dei lanci |
+
+Differenze da decidere alla migrazione: il CRM ha un solo tetto globale, Agentico budget per progetto e per chiave; il
+CRM conta a 0 € i modelli dell'abbonamento senza dirlo, Agentico li segna come costo fisso (`paidBy.kind:
+'subscription'`); la porta del modello del CRM non dà `paidBy` né `costUsd` (vanno aggiunti per il costo per chiave).
+
 ## Connessioni e Agentico
 
 | # | Funzionalità | Verifica | Prima | Dopo |

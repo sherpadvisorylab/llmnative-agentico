@@ -142,3 +142,36 @@ export function getAgenticoPrompts(): AgenticoPrompts {
 export function resetAgenticoPrompts(): void {
     activePrompts = agenticoPromptsEn;
 }
+
+/**
+ * CR-036: what the server adds to the prompt of an agent from what people taught it, and the instruction of the
+ * Reviewer (the agent that proposes guidelines from the corrections). Chosen by the server (`agents.learningPrompts`).
+ */
+export interface AgenticoLearningPrompts {
+    /** Before the approved guidelines, one per line. */
+    guidelinesHeading: string;
+    /** Before the examples: past cases with the answer a person gave, one JSON per line. */
+    examplesHeading: string;
+    /** The instruction of the Reviewer: {max} lines of at most {chars} characters. */
+    reviewerInstruction: string;
+}
+
+export const agenticoLearningPromptsEn: AgenticoLearningPrompts = {
+    guidelinesHeading: '## Guidelines (approved by the people who check your answers: follow them)',
+    examplesHeading: '## Examples (past cases with the answer a person decided: answer alike cases the same way)',
+    reviewerInstruction: [
+        'You review the answers of an agent that people corrected. You get its instruction, the guidelines it follows now, and the cases where a person decided a different answer (its input, what the agent answered, what the person decided).',
+        'Propose the guidelines the agent should follow instead, so that it answers those cases as the person did without getting worse on the others: at most {max} lines, each of at most {chars} characters, each a rule that holds in general (never a single case, a name or a record).',
+        'Keep the current guidelines that still hold. In `result` give `lines` (the full list proposed); in `reason` say in one or two sentences what the errors have in common.',
+    ].join('\n'),
+};
+
+export const agenticoLearningPromptsIt: AgenticoLearningPrompts = {
+    guidelinesHeading: '## Linee guida (approvate da chi controlla le tue risposte: seguile)',
+    examplesHeading: '## Esempi (casi passati con la risposta decisa da una persona: rispondi allo stesso modo ai casi simili)',
+    reviewerInstruction: [
+        'Rivedi le risposte di un agente che le persone hanno corretto. Ricevi la sua istruzione, le linee guida che segue ora e i casi in cui una persona ha deciso una risposta diversa (l\'ingresso, cosa ha risposto l\'agente, cosa ha deciso la persona).',
+        'Proponi le linee guida che l\'agente dovrebbe seguire al loro posto, perché risponda a quei casi come la persona senza peggiorare sugli altri: al massimo {max} righe, ognuna di al massimo {chars} caratteri, ognuna una regola generale (mai un singolo caso, un nome o un record).',
+        'Tieni le linee guida attuali che valgono ancora. In `result` dai `lines` (l\'elenco completo proposto); in `reason` di\' in una o due frasi che cosa hanno in comune gli errori.',
+    ].join('\n'),
+};

@@ -9,8 +9,9 @@ import { agentFingerprint, DEFAULT_ENVELOPE, type AgentSpec, type AgentSpecComma
 import { agentSchemaError, type AgentSchema } from '../domain/agentSchema';
 import type { AgentAttempt, AgentPaidBy, AgentRun, AgentRunError, AgentRunRequest, AgentRunUsage, AgentWrite } from '../domain/agentRun';
 import type { AgenticoRecords } from './ports';
+import type { AgentActivityLog } from './activity';
 
-/** The outcomes saved for their `runId` (D4): only what idempotency needs; the activity log is phase 4. */
+/** The outcomes saved for their `runId` (D4): only what idempotency needs; the activity log is `activity` (CR-036). */
 export const AGENT_RUNS = 'agentico_runs';
 
 /** A call to a model, as the app makes it. It throws when the call fails. */
@@ -115,6 +116,11 @@ export type AgentRunnerDeps = {
     /** Where the outcomes for a `runId` are kept; absent: no idempotency. */
     records?: AgenticoRecords;
     hooks?: AgentRunHooks;
+    /**
+     * CR-036: the activity log — every run written (not a dryRun, a replay or an error of the request), the budget of
+     * the project checked before the model, the guidelines and examples of people in the prompt. Absent: as before.
+     */
+    activity?: AgentActivityLog;
     now?: () => Date;
     wait?: (ms: number) => Promise<void>;
     /** The first wait before a retry; it doubles at each one. */
@@ -125,7 +131,9 @@ export type AgentRunnerDeps = {
 const DEFAULT_RETRIES = 2;
 const RUN_ID = /^[A-Za-z0-9_.:-]{1,200}$/;
 /** Errors of the request itself: not saved for the `runId`, a corrected request may run. */
-const NOT_SAVED: ReadonlySet<AgentRunError> = new Set(['unknown-agent', 'unknown-command', 'invalid-input', 'not-declarative']);
+const NOT_SAVED: ReadonlySet<AgentRunError> = new Set(['unknown-agent', 'unknown-command', 'invalid-input', 'not-declarative', 'over-budget']);
+/** Errors of the request itself: no row in the activity log either. */
+const NOT_LOGGED: ReadonlySet<AgentRunError> = new Set(['unknown-agent', 'unknown-command', 'invalid-input']);
 
 /** The input as the model gets it: only the fields of its schema (all of it when the schema names none). */
 export function boundedInput(schema: AgentSchema, input: Record<string, unknown>): Record<string, unknown> {
@@ -175,6 +183,13 @@ export function createAgentRunner(deps: AgentRunnerDeps) {
         await deps.records.put(AGENT_RUNS, { id: outcome.runId, ...JSON.parse(JSON.stringify(outcome)) }).catch((failure: unknown) => {
             log('agent run not saved', { agent, runId: outcome.runId, error: String(failure) });
         });
+    }
+
+    /** CR-036: the run in the activity log, its row and review given back on the outcome. */
+    async function logged(outcome: AgentRun, request: AgentRunRequest, input: Record<string, unknown>): Promise<AgentRun> {
+        if (!deps.activity || (outcome.error && NOT_LOGGED.has(outcome.error))) return outcome;
+        const row = await deps.activity.record(outcome, request, input);
+        return row ? { ...outcome, activityId: row.id, ...(row.reviewId ? { reviewId: row.reviewId } : {}) } : outcome;
     }
 
     /** An agent written in code: its answer in the contract, its result checked, the writes held back. */
@@ -241,12 +256,17 @@ export function createAgentRunner(deps: AgentRunnerDeps) {
             const bounded = boundedInput(command.inputSchema, request.input ?? {});
             const invalid = agentSchemaError(command.inputSchema, bounded, 'input');
             if (invalid) return failed('invalid-input', invalid, fingerprint);
+            // CR-036: a project at its monthly budget — a trigger stops, a person goes on only having confirmed it.
+            if (deps.activity && !request.options?.dryRun && (request.caller.kind === 'trigger' || !request.options?.confirmOverBudget)) {
+                const over = await safely('budget', card.id, () => deps.activity!.overBudget(request), false);
+                if (over) return logged(failed('over-budget', request.context?.project, fingerprint), request, bounded);
+            }
             if (typeof command.instruction !== 'string') {
                 const execute = deps.code?.(card.id);
                 if (!execute) return failed('not-declarative', `${card.id}.${command.name}`, fingerprint);
                 const outcome = await runCode(card, command, bounded, execute, fingerprint, request, started);
                 await keep(card.id, outcome);
-                return outcome;
+                return logged(outcome, request, bounded);
             }
             if (!deps.model) return failed('unavailable', 'no model port', fingerprint);
             const callModel = deps.model;
@@ -259,10 +279,12 @@ export function createAgentRunner(deps: AgentRunnerDeps) {
             const effort = request.options?.effort ?? card.defaults?.effort;
             if (!model) return failed('unavailable', 'no model', fingerprint);
 
+            // What people taught it (CR-036) first, then what the app adds.
+            const learned = deps.activity ? await safely('learning', card.id, () => deps.activity!.sections({ card, command, request, bounded, trial }), [] as string[]) : [];
             const sections = deps.hooks?.sections
                 ? await safely('sections', card.id, () => deps.hooks!.sections!({ card, command, request, bounded, trial }), [] as string[])
                 : [];
-            const system = `${command.instruction}${sections.join('')}`;
+            const system = `${command.instruction}${learned.join('')}${sections.join('')}`;
             const message = JSON.stringify(bounded);
             if (request.options?.dryRun) {
                 return { ...base, status: 'ok', usage: { inputTokens: 0, outputTokens: 0, durationMs: Date.now() - started, fingerprint }, preview: { system, message } };
@@ -338,7 +360,7 @@ export function createAgentRunner(deps: AgentRunnerDeps) {
             }
 
             await keep(card.id, outcome);
-            return outcome;
+            return logged(outcome, request, bounded);
         } catch (failure) {
             log('agent run failed', { agent: request.agent, error: String(failure) });
             return failed('unavailable', 'the run failed');

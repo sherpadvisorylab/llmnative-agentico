@@ -3,9 +3,9 @@
 // secrets. No React and no browser API here.
 export { createAgenticoServer, scopeOf } from './server';
 export type { AgenticoScope, AgenticoServer, AgenticoServerOptions } from './server';
-export type { AgenticoAppIdentity, AgenticoIdentity, AgenticoKnownProject, AgenticoKnownTenant, AgenticoLegacyIdentity, AgenticoRecords, AgenticoRole, AgenticoSecrets } from './ports';
+export type { AgenticoAppIdentity, AgenticoIdentity, AgenticoKnownProject, AgenticoKnownTenant, AgenticoLegacyIdentity, AgenticoRecords, AgenticoRecordsQuery, AgenticoRole, AgenticoSecrets } from './ports';
 export { memoryNamespace, organizationId, projectKey, inOrganization, APP_ID, ORGANIZATION_ID, PROJECT_REF, namespaceOf, inProject, tenantOf, PROJECT_ID, TENANT_ID, NamespaceError } from './namespace';
-export { memoryStores, fileStores } from './stores';
+export { memoryStores, fileStores, queryRecords, applyRecordsQuery } from './stores';
 export { createConnections, defaultAdapterFactory, CONNECTIONS } from './connections';
 export type { AdapterFactory, Connections, ConnectionsSnapshot, ConnectionResult } from './connections';
 export { createFleet, FleetError, normalizeRunnerUrl, NAMESPACE_KEY_PERMISSIONS, RUNNERS, NAMESPACES } from './runners';
@@ -23,3 +23,8 @@ export { agentSpecContent, agentSpecHash, agentFingerprint, canonicalJson, check
 export type { AgentSpec, AgentSpecCommand, AgentDefaults, AgentEnvelope, AgentTrigger } from '../domain/agentSpec';
 export type { AgentAttempt, AgentCaller, AgentPaidBy, AgentRun, AgentRunContext, AgentRunError, AgentRunRequest, AgentRunStatus, AgentRunUsage, AgentWrite } from '../domain/agentRun';
 export type { AgenticoMigration, AgenticoMigrationOptions, MemoryMove, NamespaceMove } from './migrate';
+export { ACTIVITY, ALERTS, BUDGETS, CORRECTIONS, GUIDELINES, PROPOSALS, REVIEWS, REVIEWER_AGENT, AgentActivityError, createActivity, reviewerCard } from './activity';
+export type { AgentActivityFilter, AgentActivityLog, AgentActivityOptions, AgentActivityViewer } from './activity';
+export { dayOf, fallbackRates, inputSimilarity, learningScope, learningSections, monthOf, monthlySpend, paidByKey, pickExamples, priceOf, projectBudgetKey, runCost } from '../domain/agentActivity';
+export type { AgentActivity, AgentAlert, AgentAlertKind, AgentBudgets, AgentCorrection, AgentGuidelines, AgentModelPrice, AgentPricing, AgentProposal, AgentProposalStatus, AgentReview, AgentReviewStatus } from '../domain/agentActivity';
+export { agenticoLearningPromptsEn, agenticoLearningPromptsIt, type AgenticoLearningPrompts } from '../domain/prompts';

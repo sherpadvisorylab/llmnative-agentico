@@ -5,6 +5,8 @@
 import type { AIConnectionResult, AIConnectionsSnapshot, AIConnectionStore, AIModelDescriptor } from '@llmnative/react';
 import { RunnerClient, type RunnerStatus } from '@llmnative/runner/client';
 import type { RunnerEntry, RunnerFleet, RunnerPairingStart, RunnerPairingState, RunnerSshAccess } from '@llmnative/runner/ui';
+import type { AgentActivity, AgentAlert, AgentBudgets, AgentCorrection, AgentGuidelines, AgentProposal, AgentReview } from '../domain/agentActivity';
+import type { AgentRun } from '../domain/agentRun';
 
 export type AgenticoRole = 'platform' | 'admin' | 'member';
 /**
@@ -120,6 +122,51 @@ export interface AgenticoBackend {
         list(): Promise<{ app?: string; project: string; organization?: string; projects?: AgenticoProject[]; namespaces: AgenticoNamespaceRow[] }>;
         set(namespace: string, patch: { runnerId?: string; memoryId?: string | null }): Promise<void>;
     };
+    /** CR-036: the activity log, the review queue, budgets, alerts and guidelines (absent in a backend written before). */
+    activity?: AgenticoActivityClient;
+}
+
+/** CR-036: the filters of the activity log. */
+export type AgenticoActivityFilter = { agent?: string; caller?: 'trigger' | 'chat' | 'user'; status?: AgentRun['status']; project?: string; from?: string; to?: string; trials?: boolean; limit?: number };
+
+/** CR-036: the totals of the overview, as the server gives them. */
+export type AgenticoActivityOverview = {
+    activity: { runs: number; byStatus: Record<string, number>; cost: number };
+    review: { open: number; byProject: Record<string, number> };
+    spend?: AgenticoBudgetsView;
+    todo: Array<
+        | { kind: 'review'; project: string; count: number }
+        | { kind: 'alert'; id: string; alert: AgentAlert }
+        | { kind: 'proposal'; id: string; agent: string; scope: string }
+    >;
+};
+
+/** CR-036: the budgets of the organization with the spend of the month. */
+export type AgenticoBudgetsView = {
+    budgets: AgentBudgets;
+    spend: { total: number; keys: Record<string, number>; projects: Record<string, number>; unpriced: number };
+    currency: string;
+};
+
+/** CR-036: what Agentico keeps of the runs of the agents on the server (`agents/-/…`). */
+export interface AgenticoActivityClient {
+    list(filter?: AgenticoActivityFilter): Promise<{ activity: AgentActivity[]; currency: string }>;
+    get(id: string): Promise<AgentActivity>;
+    rerun(id: string, options?: { model?: string; confirmOverBudget?: boolean }): Promise<AgentRun>;
+    correct(id: string, corrected: unknown): Promise<AgentCorrection>;
+    reviews(filter?: { status?: AgentReview['status']; project?: string }): Promise<AgentReview[]>;
+    approve(reviewId: string): Promise<AgentReview>;
+    correctReview(reviewId: string, corrected: unknown): Promise<AgentReview>;
+    discard(reviewId: string): Promise<AgentReview>;
+    budgets: { get(): Promise<AgenticoBudgetsView>; set(budgets: AgentBudgets): Promise<AgenticoBudgetsView> };
+    alerts(all?: boolean): Promise<AgentAlert[]>;
+    closeAlert(id: string): Promise<void>;
+    overview(): Promise<AgenticoActivityOverview>;
+    guidelines(agent: string): Promise<{ guidelines: AgentGuidelines | null; proposals: AgentProposal[] }>;
+    clearGuidelines(agent: string): Promise<void>;
+    propose(agent: string, proposed: string[], reason: string): Promise<AgentProposal>;
+    decide(agent: string, proposalId: string, approve: boolean): Promise<AgentProposal>;
+    review(agent: string): Promise<{ proposal?: AgentProposal; errors: number; skipped?: string }>;
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -245,5 +292,40 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
             list: () => call('GET', '/projects'),
             set: async (namespace, patch) => { await call('PUT', `/namespaces/${encodeURIComponent(namespace)}`, patch); },
         },
+        activity: activityClient(call),
+    };
+}
+
+/** CR-036: the client of the routes `agents/-/…`. */
+function activityClient(call: <T>(method: string, path: string, body?: unknown) => Promise<T>): AgenticoActivityClient {
+    const root = '/agents/-';
+    const id = (value: string) => encodeURIComponent(value);
+    const search = (values: Record<string, string | number | boolean | undefined>) => {
+        const params = new URLSearchParams();
+        for (const [key, value] of Object.entries(values)) if (value !== undefined && value !== '') params.set(key, String(value));
+        const text = params.toString();
+        return text ? `?${text}` : '';
+    };
+    return {
+        list: (filter = {}) => call('GET', `${root}/activity${search(filter)}`),
+        get: async (activityId) => (await call<{ activity: AgentActivity }>('GET', `${root}/activity/${id(activityId)}`)).activity,
+        rerun: async (activityId, options = {}) => (await call<{ run: AgentRun }>('POST', `${root}/activity/${id(activityId)}/rerun`, options)).run,
+        correct: async (activityId, corrected) => (await call<{ correction: AgentCorrection }>('POST', `${root}/activity/${id(activityId)}/correct`, { corrected })).correction,
+        reviews: async (filter = {}) => (await call<{ reviews: AgentReview[] }>('GET', `${root}/reviews${search(filter)}`)).reviews,
+        approve: async (reviewId) => (await call<{ review: AgentReview }>('POST', `${root}/reviews/${id(reviewId)}/approve`, {})).review,
+        correctReview: async (reviewId, corrected) => (await call<{ review: AgentReview }>('POST', `${root}/reviews/${id(reviewId)}/correct`, { corrected })).review,
+        discard: async (reviewId) => (await call<{ review: AgentReview }>('POST', `${root}/reviews/${id(reviewId)}/discard`, {})).review,
+        budgets: {
+            get: () => call('GET', `${root}/budgets`),
+            set: (budgets) => call('PUT', `${root}/budgets`, budgets),
+        },
+        alerts: async (all) => (await call<{ alerts: AgentAlert[] }>('GET', `${root}/alerts${all ? '?all=true' : ''}`)).alerts,
+        closeAlert: async (alertId) => { await call('POST', `${root}/alerts/${id(alertId)}/close`, {}); },
+        overview: () => call('GET', `${root}/overview`),
+        guidelines: (agent) => call('GET', `${root}/guidelines/${id(agent)}`),
+        clearGuidelines: async (agent) => { await call('DELETE', `${root}/guidelines/${id(agent)}`); },
+        propose: async (agent, proposed, reason) => (await call<{ proposal: AgentProposal }>('POST', `${root}/proposals/${id(agent)}`, { proposed, reason })).proposal,
+        decide: async (agent, proposalId, approve) => (await call<{ proposal: AgentProposal }>('POST', `${root}/proposals/${id(agent)}/${id(proposalId)}/${approve ? 'approve' : 'reject'}`, {})).proposal,
+        review: (agent) => call('POST', `${root}/review/${id(agent)}`, {}),
     };
 }

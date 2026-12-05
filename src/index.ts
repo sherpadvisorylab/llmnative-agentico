@@ -41,6 +41,8 @@ export { AGENT_SCHEMA_KEYWORDS, agentSchemaError, checkAgentSchema, toAgentSchem
 export { agentSpecContent, agentSpecHash, agentFingerprint, canonicalJson, checkAgentSpec, DEFAULT_ENVELOPE } from './domain/agentSpec';
 export type { AgentSpec, AgentSpecCommand, AgentDefaults, AgentEnvelope, AgentTrigger } from './domain/agentSpec';
 export type { AgentAttempt, AgentCaller, AgentPaidBy, AgentRun, AgentRunContext, AgentRunError, AgentRunRequest, AgentRunStatus, AgentRunUsage, AgentWrite } from './domain/agentRun';
+export { dayOf, fallbackRates, inputSimilarity, learningScope, monthOf, monthlySpend, paidByKey, pickExamples, priceOf, projectBudgetKey, runCost } from './domain/agentActivity';
+export type { AgentActivity, AgentAlert, AgentAlertKind, AgentBudgets, AgentCorrection, AgentGuidelines, AgentModelPrice, AgentPricing, AgentProposal, AgentProposalStatus, AgentReview, AgentReviewStatus } from './domain/agentActivity';
 export { renderSubagentCli, renderRegistryCli } from './domain/cli/renderManifestCli';
 export { applyMicroPrompts, MICRO_PROMPT_REGISTRY, SUMMARY_MICRO_PROMPT } from './domain/microPrompts';
 export type { MicroPrompt } from './domain/microPrompts';
@@ -159,12 +161,18 @@ export {
     type HostToolTurn,
 } from './domain/harness';
 export { useAgenticoHarness } from './presentation/harnessContext';
+// CR-036: the views of the activity log, the review queue and the overview
+export { AgenticoActivityView, AgenticoReviewQueue, AgenticoOverview } from './presentation/AgenticoActivity';
 
 // CR-025: the browser side of the server of Agentico (`@llmnative/agentico/server`)
 export {
     createAgenticoBackend,
     AgenticoBackendError,
     type AgenticoBackend,
+    type AgenticoActivityClient,
+    type AgenticoActivityFilter,
+    type AgenticoActivityOverview,
+    type AgenticoBudgetsView,
     type AgenticoBackendOptions,
     type AgenticoMe,
     type AgenticoMemory,
