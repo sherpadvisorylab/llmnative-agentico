@@ -61,7 +61,7 @@ function setup(options: { answers?: Answer[]; clock?: { at: string }; activity?:
         records: stores.records,
         card: (id) => (id === REVIEWER_AGENT ? activity.reviewerCard() : cards[id]),
         tools,
-        pricing: { currency: 'EUR', models: { light: { input: 0.1, output: 0.4 }, 'vertex/strong': { input: 1, output: 4 } } },
+        pricing: { models: { light: { input: 0.1, output: 0.4 }, 'vertex/strong': { input: 1, output: 4 } } },
         onAlert: async (alert) => { alerts.push(alert); },
         onReview: async (review) => { decisions.push(review); },
         now: () => new Date(clock.at),
@@ -141,11 +141,11 @@ describe('the activity log (AC1, AC2)', () => {
 
 describe('costs and budgets (AC3)', () => {
     it('prices from the port, else from the list; a subscription is outside the spend; an unknown model is counted apart', () => {
-        const pricing = { currency: 'EUR', usdRate: 0.9, models: { light: { input: 1, output: 2 } } };
+        const pricing = { models: { light: { input: 1, output: 2 } } };
         const usage = { inputTokens: 0, outputTokens: 0, durationMs: 1, fingerprint: 'x' };
         const attempt = { fallback: false, attempt: 1, status: 'ok' as const, confidence: 1, at: '' };
         expect(runCost({ usage, attempts: [{ ...attempt, model: 'p/light', inputTokens: 1_000_000, outputTokens: 1_000_000 }] }, pricing)).toEqual({ cost: 3 });
-        expect(runCost({ usage, attempts: [{ ...attempt, model: 'p/light', inputTokens: 10, outputTokens: 10, costUsd: 2 }] }, pricing)).toEqual({ cost: 1.8 });
+        expect(runCost({ usage, attempts: [{ ...attempt, model: 'p/light', inputTokens: 10, outputTokens: 10, costUsd: 2 }] }, pricing)).toEqual({ cost: 2 });
         expect(runCost({ usage, attempts: [{ ...attempt, model: 'claude-code:haiku', inputTokens: 10, outputTokens: 10, paidBy: { provider: 'runner', kind: 'subscription' } }] }, pricing)).toEqual({ cost: 0 });
         expect(runCost({ usage, attempts: [{ ...attempt, model: 'p/unknown', inputTokens: 10, outputTokens: 10 }] }, pricing)).toEqual({ unpriced: true });
     });
@@ -337,7 +337,7 @@ describe('the routes (AC8)', () => {
             agents: {
                 code: [{ spec: classifier }],
                 model: async () => ({ output: { confidence: confidences.shift() ?? 0.9, reason: 'r', result: { kind: 'lead' } }, inputTokens: 10, outputTokens: 10, paidBy: { provider: 'vertex', kind: 'key' } }),
-                activity: { pricing: { currency: 'EUR', models: { light: { input: 1, output: 1 } } } },
+                activity: { pricing: { models: { light: { input: 1, output: 1 } } } },
             },
         });
         const call = async (as: AgenticoIdentity, method: string, path: string, body?: unknown) => {
@@ -367,7 +367,7 @@ describe('the routes (AC8)', () => {
 
         expect((await call(anna, 'GET', '/agents/-/budgets')).status).toBe(403);
         const set = await call(admin, 'PUT', '/agents/-/budgets', { projects: { 'acme/crm': 5 } });
-        expect(set.body).toMatchObject({ budgets: { projects: { 'acme/crm': 5 } }, currency: 'EUR', spend: { projects: { 'acme/crm': 0.00004 } } });
+        expect(set.body).toMatchObject({ budgets: { projects: { 'acme/crm': 5 } }, spend: { projects: { 'acme/crm': 0.00004 } } });
         expect((await call(admin, 'PUT', '/agents/-/budgets', { projects: { x: -1 } })).status).toBe(400);
         expect((await call(stranger, 'GET', '/agents/-/budgets')).body.budgets).toEqual({});
         // At the budget: a trigger stops, a person runs only having confirmed it.
@@ -391,7 +391,7 @@ describe('the routes (AC8)', () => {
         expect(rerun.body.run).toMatchObject({ status: 'ok', agent: 'leadClassifier' });
 
         const overview = (await call(admin, 'GET', '/agents/-/overview')).body;
-        expect(overview).toMatchObject({ activity: { runs: 2, byStatus: { 'below-threshold': 1, ok: 1 } }, review: { open: 0 }, spend: { currency: 'EUR' } });
+        expect(overview).toMatchObject({ activity: { runs: 2, byStatus: { 'below-threshold': 1, ok: 1 } }, review: { open: 0 }, spend: { spend: { total: 0.00004 } } });
 
         expect((await call(admin, 'GET', '/agents/-/guidelines/leadClassifier')).body).toEqual({ guidelines: null, proposals: [] });
         const proposed = await call(anna, 'POST', '/agents/-/proposals/leadClassifier', { proposed: ['A quote is a lead.'], reason: 'seen twice' });

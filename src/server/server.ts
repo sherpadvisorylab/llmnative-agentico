@@ -344,7 +344,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                     ...(query('trials') === 'true' ? { trials: true } : {}),
                     ...(query('limit') ? { limit: Number(query('limit')) || 100 } : {}),
                 };
-                return json(200, { activity: await activity.list(viewer, filter), currency: options.agents!.activity ? options.agents!.activity.pricing?.currency ?? 'USD' : 'USD' });
+                return json(200, { activity: await activity.list(viewer, filter) });
             }
             const row = subId ? await activity.get(subId, viewer) : null;
             if (!row) return json(404, { error: 'not found' });

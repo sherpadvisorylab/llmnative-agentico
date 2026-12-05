@@ -35,7 +35,7 @@ async function setup() {
         agents: {
             code: [{ spec: classifier }],
             model: async () => ({ output: { confidence: confidences.shift() ?? 0.9, reason: 'it asks for a quote', result: { kind: 'lead' } }, inputTokens: 1000, outputTokens: 1000, paidBy: { provider: 'p', kind: 'key' } }),
-            activity: { pricing: { currency: 'EUR', models: { light: { input: 1, output: 1 } } } },
+            activity: { pricing: { models: { light: { input: 1, output: 1 } } } },
         },
     });
     const fetchImpl = ((input: string | URL | Request, init?: RequestInit) => server.handle(new Request(input, init))) as typeof fetch;
@@ -62,7 +62,7 @@ describe('the views of the activity of the agents', () => {
         render(<AgenticoActivityView backend={backend} locale="en" />, { wrapper: wrap });
         expect(await screen.findByText('below threshold 0.30')).toBeInTheDocument();
         expect(screen.getByText('ok 0.95')).toBeInTheDocument();
-        expect(screen.getAllByText('€0.002')).toHaveLength(2);
+        expect(screen.getAllByText('$0.002')).toHaveLength(2);
         fireEvent.click(screen.getByText('below threshold 0.30'));
         const dialog = await screen.findByRole('dialog', { name: 'Run of leadClassifier' });
         expect(within(dialog).getByText('it asks for a quote')).toBeInTheDocument();
@@ -86,7 +86,7 @@ describe('the views of the activity of the agents', () => {
         render(<AgenticoOverview backend={backend} locale="en" />, { wrapper: wrap });
         expect(await screen.findByText('2 runs')).toBeInTheDocument();
         expect(screen.getByText('1 to review in crm')).toBeInTheDocument();
-        expect(screen.getByText('€0.004')).toBeInTheDocument();
+        expect(screen.getByText('$0.004')).toBeInTheDocument();
         expect(screen.getByText('no budget')).toBeInTheDocument();
     });
 });

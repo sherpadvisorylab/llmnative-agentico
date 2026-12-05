@@ -257,7 +257,7 @@ export function createActivity(options: AgentActivityOptions) {
 
     async function getBudgets(organization: string | undefined) {
         const { id: _id, ...budgets } = await budgetsOf(organization);
-        return { budgets, spend: await spendOf(organization), currency: options.pricing?.currency ?? 'USD' };
+        return { budgets, spend: await spendOf(organization) };
     }
 
     async function setBudgets(organization: string | undefined, given: AgentBudgets, by: string): Promise<void> {

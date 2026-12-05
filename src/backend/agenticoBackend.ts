@@ -144,13 +144,13 @@ export type AgenticoActivityOverview = {
 /** CR-036: the budgets of the organization with the spend of the month. */
 export type AgenticoBudgetsView = {
     budgets: AgentBudgets;
+    /** In USD (D1). */
     spend: { total: number; keys: Record<string, number>; projects: Record<string, number>; unpriced: number };
-    currency: string;
 };
 
 /** CR-036: what Agentico keeps of the runs of the agents on the server (`agents/-/…`). */
 export interface AgenticoActivityClient {
-    list(filter?: AgenticoActivityFilter): Promise<{ activity: AgentActivity[]; currency: string }>;
+    list(filter?: AgenticoActivityFilter): Promise<{ activity: AgentActivity[] }>;
     get(id: string): Promise<AgentActivity>;
     rerun(id: string, options?: { model?: string; confirmOverBudget?: boolean }): Promise<AgentRun>;
     correct(id: string, corrected: unknown): Promise<AgentCorrection>;

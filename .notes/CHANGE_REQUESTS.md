@@ -158,11 +158,11 @@ lo usa così finché non migra); il server di Agentico lo attiva sulle sue `reco
 facoltativo `query` (uguaglianze per campo, ordine, limite) per gli host con un database; senza, Agentico filtra in
 memoria la lista. Nessuna rotta esistente cambia. L'id `-` nelle rotte `agents/-/…` non è un id di agente valido.
 
-### Decisioni (proposte, da confermare con l'utente)
+### Decisioni (confermate dall'utente il 5/12/2026)
 
-- **D1 — valuta.** L'app dichiara la sua valuta (`currency`, predefinita `USD`) e il listino è in quella valuta;
-  `costUsd` della porta si converte con un cambio fisso delle impostazioni quando la valuta non è USD. Il CRM è in €
-  con il listino di `prezzi.mjs`, che diventa il suo listino in Agentico. Alternativa: tutto in USD.
+- **D1 — valuta: tutto in USD.** Costi, listino (`pricing.models`, USD per milione di token), budget e avvisi sono
+  in USD come il `costUsd` delle porte; nessuna valuta dell'app né cambio. Il CRM, oggi in €, riscrive in USD il listino
+  di `prezzi.mjs` e il tetto quando migra. (Scartata: valuta dell'app con un cambio fisso.)
 - **D2 — dove sta il registro.** Nelle `records` di Agentico, una riga per lancio; `query` facoltativo per non leggere
   tutta la collezione su un database. Una riga per lancio (non per tentativo come il CRM): l'adattatore di lettura
   della migrazione del CRM rifà le righe per tentativo da `attempts`.
@@ -189,7 +189,7 @@ Fatti in locale, non rilasciati (manca la pubblicazione, che fa l'utente):
   difetto (la rotta del contratto non passava `confirmOverBudget`), corretto con il suo test.
 
 Lacune e cose da decidere (per la sessione con l'utente):
-- D1–D6 da confermare (soprattutto D1, la valuta, e D6, chi decide la coda).
+- ~~D1–D6 da confermare~~: confermate il 5/12/2026 (D1 cambiata in "tutto in USD", D2–D6 come proposte).
 - Correggi usa un editor JSON del risultato, non ancora il modulo costruito dallo schema di uscita (§6.7): il framework
   non ha un modulo da JSON Schema; da proporre come CR del framework o da tenere così.
 - Nessuna UI per budget e limiti (§6.8), per le linee guida e le proposte del Revisore, né la cronologia nella scheda
@@ -199,7 +199,7 @@ Lacune e cose da decidere (per la sessione con l'utente):
 - `purge`, `forget`, la Panoramica e le proposte leggono la lista intera di una collezione: con `query` del database
   filtrano le righe dell'attività, ma `forget` e `purge` restano a lista intera (da rivedere se il registro cresce).
 - La Panoramica somma i budget dei progetti; i limiti per chiave si vedono solo in `GET budgets`.
-- Il CRM: la sua porta del modello non dà `paidBy` né `costUsd`, e conta a 0 € gli abbonamenti senza dirlo (mappa in
+- Il CRM: la sua porta del modello non dà `paidBy` né `costUsd`, conta a 0 € gli abbonamenti senza dirlo, e ragiona in € (D1: va portato in USD) (mappa in
   `docs/parita/crm.md`).
 - Il Revisore usa il modello di ripiego dell'agente che rivede (come il CRM) se l'app non gliene dà uno.
 

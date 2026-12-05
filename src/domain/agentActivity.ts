@@ -10,7 +10,7 @@ export interface AgentActivity extends Omit<AgentRun, 'preview' | 'replayed'> {
     context: AgentRunContext;
     /** The input as the model got it (only the fields of the schema of the command). */
     input: Record<string, unknown>;
-    /** The cost in the currency of the app: from the model port, or from the price list. Absent: not known. */
+    /** The cost in USD: from the model port, or from the price list. Absent: not known. */
     cost?: number;
     /** A model with no price (and no cost from the port): counted apart. */
     unpriced?: boolean;
@@ -20,23 +20,19 @@ export interface AgentActivity extends Omit<AgentRun, 'preview' | 'replayed'> {
     reviewId?: string;
 }
 
-/** The price of a model, per million tokens, in the currency of the app. */
+/** The price of a model, per million tokens, in USD. */
 export interface AgentModelPrice {
     input: number;
     output: number;
 }
 
-/** How the app prices its runs (D1): its currency, its price list, the rate of the costs the ports give in USD. */
+/** How the app prices its runs (D1): its price list, in USD like the costs the model ports give. */
 export interface AgentPricing {
-    /** ISO 4217, e.g. `EUR`; default `USD`. */
-    currency?: string;
     /** By model reference, or by the model without its `provider/` prefix. */
     models?: Record<string, AgentModelPrice>;
-    /** Units of the currency for one USD (the costs the model port gives); default 1. */
-    usdRate?: number;
 }
 
-/** The monthly limits of the app, in its currency. */
+/** The monthly limits of the app, in USD. */
 export interface AgentBudgets {
     /** Per key that pays: `provider` or `provider:account` (as `paidByKey` writes it). */
     keys?: Record<string, number>;
@@ -177,11 +173,10 @@ export function priceOf(pricing: AgentPricing | undefined, model: string | undef
 }
 
 /**
- * The cost of a run in the currency of the app. A subscription has a fixed cost: 0 here, out of the spend. The cost
- * the model port gave (USD) comes first; else each attempt priced from the list. `unpriced`: some attempt had neither.
+ * The cost of a run in USD. A subscription has a fixed cost: 0 here, out of the spend. The cost the model port
+ * gave comes first; else each attempt priced from the list. `unpriced`: some attempt had neither.
  */
 export function runCost(run: Pick<AgentRun, 'attempts' | 'usage'>, pricing?: AgentPricing): { cost?: number; unpriced?: boolean } {
-    const rate = pricing?.usdRate ?? 1;
     const attempts = run.attempts.length
         ? run.attempts
         : run.usage.inputTokens || run.usage.outputTokens || run.usage.costUsd !== undefined
@@ -196,7 +191,7 @@ export function runCost(run: Pick<AgentRun, 'attempts' | 'usage'>, pricing?: Age
             continue;
         }
         if (typeof attempt.costUsd === 'number') {
-            cost += attempt.costUsd * rate;
+            cost += attempt.costUsd;
             known = true;
             continue;
         }

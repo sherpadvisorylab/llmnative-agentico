@@ -54,7 +54,7 @@
 
 | CR | Real state | What is missing |
 |----|-----------|-----------------|
-| CR-036 | 🔄 | Phase 4 (activity log, costs and budgets, alerts, review queue, corrections as examples, guidelines and Reviewer, routes, views): done locally on 2026-12-05, AC1–AC9 with tests and a real Node host. Missing: the decisions D1–D6 confirmed, the release (0.41.0), the gaps listed in the CR. Issue #36. |
+| CR-036 | 🔄 | Phase 4 (activity log, costs and budgets, alerts, review queue, corrections as examples, guidelines and Reviewer, routes, views): done locally on 2026-12-05, AC1–AC9 with tests and a real Node host. D1–D6 confirmed on 2026-12-05 (D1: all in USD). Missing: the release (0.41.0), the gaps listed in the CR. Issue #36. |
 | CR-035 | 🔄 | AC1–AC6 and AC8 done (0.39.0–0.40.4). AC7: the CRM on the contract — merge, release and the measure per attempt (window from 2026-12-04). Issue #35 (no `in-progress` label). |
 | CR-023 | Done (should move to the completed table) | Routing: paths and tools per subagent, tools used everywhere, context per page; settings tabs Subagents, Tools, Pages. Tests: 122 green. Released in 0.22.0, settings polish in 0.22.1. Issue #23. |
 | CR-002 | ⬜ | Replace hand-rolled `<button>`, `<input>` and switch with framework components. Issue #2. |

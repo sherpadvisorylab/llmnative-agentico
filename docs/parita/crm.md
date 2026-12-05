@@ -125,7 +125,7 @@ CRM ci passa (fuori dalla CR-036).
 |---|---|---|
 | R1 | `agentico_activity`, una riga per lancio con i tentativi dentro (in più: `runId`, impronta, chiamante, progetto, chi ha pagato, costo) | L'adattatore di lettura che rifà le righe per tentativo da `attempts`, per avvisi, dashboard e `misure-agenti.mjs` finché leggono `registroAgenti` |
 | R2 | `GET agents/-/activity`, `AgenticoActivityView`, `GET agents/-/overview` | Dove mettere le viste (Impostazioni, dashboard) |
-| R3 | `pricing: { currency: 'EUR', models }` dal listino di `prezzi.mjs`; il costo si salva nella riga | Togliere la copia del listino dal browser |
+| R3 | `pricing: { models }` in USD (D1: costi, budget e avvisi sempre in USD); il costo si salva nella riga | Riscrivere in USD il listino di `prezzi.mjs` e il tetto, togliere la copia del listino dal browser |
 | R4 | Budget del progetto `consuletica/crm` = il tetto, soglie 50/90/100, `checkAlerts()` | Il cron orario chiama `checkAlerts`; `onAlert` manda la mail `avviso-spesa-ai` agli Admin |
 | R5 | Avvisi di ripieghi per agente (quota del giorno prima, `fallbackRates`, predefinita 0,2) | Lo stesso cron; la mail `avviso-ripieghi` |
 | R6 | `corrections.save` (solo aggiunte, riferimenti per l'anonimizzazione), esempi con `similarity` | La somiglianza per mittente e dominio come aggancio `similarity`; `aggiornaPosta` e `spostaContatto` chiamano `corrections.save` |
@@ -134,7 +134,7 @@ CRM ci passa (fuori dalla CR-036).
 | R9 | — | Le regole per mittente restano del CRM |
 | R10 | `forget({ soggetto })` su righe, correzioni e coda | L'anonimizzazione chiama `forget` con il riferimento che mette nei `refs` dei lanci |
 
-Differenze da decidere alla migrazione: il CRM ha un solo tetto globale, Agentico budget per progetto e per chiave; il
+Differenze da decidere alla migrazione: il CRM ragiona in €, Agentico in USD (le mail e la pagina del tetto vanno riscritte); il CRM ha un solo tetto globale, Agentico budget per progetto e per chiave; il
 CRM conta a 0 € i modelli dell'abbonamento senza dirlo, Agentico li segna come costo fisso (`paidBy.kind:
 'subscription'`); la porta del modello del CRM non dà `paidBy` né `costUsd` (vanno aggiunti per il costo per chiave).
 

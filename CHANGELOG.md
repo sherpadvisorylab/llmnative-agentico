@@ -15,8 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `createAgenticoServer`, `agents.activity: false` turns it off) with caller, context, input bounded to the schema,
     outcome, attempts, who paid, tokens, cost, duration and fingerprint; not for a dryRun, a replay or an error of the
     request; trials marked. `purge()` (retention, default 90 days) and `forget(refs)` (rows, corrections, reviews).
-  - **Costs**: from the model port (`costUsd` × `pricing.usdRate`) or the price list of the app (`pricing.models`, per
-    million tokens, in `pricing.currency`); a subscription is a fixed cost, outside the spend; a model without a price is
+  - **Costs**, always in USD: from the model port (`costUsd`) or the price list of the app (`pricing.models`, USD per
+    million tokens); budgets and alerts in USD too; a subscription is a fixed cost, outside the spend; a model without a price is
     counted apart.
   - **Budgets and alerts**: monthly limit per key (`keyAvailable(paidBy)`) and per project — at the cap a trigger gives
     the new error `over-budget` without calling the model, a person runs only with `options.confirmOverBudget`; alerts

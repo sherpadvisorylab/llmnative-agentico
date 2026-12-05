@@ -15,9 +15,10 @@ function useClient(backend: AgenticoBackend): AgenticoActivityClient | null {
     return backend.activity ?? null;
 }
 
-function money(value: number | undefined, currency: string, locale?: string): string {
+/** Costs and budgets are in USD (D1 of CR-036). */
+function money(value: number | undefined, locale?: string): string {
     if (typeof value !== 'number') return '—';
-    return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: value > 0 && value < 0.01 ? 4 : 2 }).format(value);
+    return new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', maximumFractionDigits: value > 0 && value < 0.01 ? 4 : 2 }).format(value);
 }
 
 function statusBadge(t: AgenticoDict, run: Pick<AgentRun, 'status' | 'confidence'>) {
@@ -67,7 +68,7 @@ function CorrectionEditor({ initial, onSave, onClose }: { initial: unknown; onSa
 }
 
 /** The detail of a run: what it got, what it answered, how it went; run it again or correct it. */
-function RunDetail({ client, row, currency, locale, onClose, onChanged }: { client: AgenticoActivityClient; row: AgentActivity; currency: string; locale?: string; onClose: () => void; onChanged: () => void }) {
+function RunDetail({ client, row, locale, onClose, onChanged }: { client: AgenticoActivityClient; row: AgentActivity; locale?: string; onClose: () => void; onChanged: () => void }) {
     const t = useAgenticoI18n();
     const [correcting, setCorrecting] = useState(false);
     const [notice, setNotice] = useState<{ variant: 'success' | 'danger' | 'info'; text: string } | null>(null);
@@ -107,7 +108,7 @@ function RunDetail({ client, row, currency, locale, onClose, onChanged }: { clie
                         { label: t.activityModel, value: usage.model ?? '—' },
                         { label: t.activityPaidBy, value: usage.paidBy ? `${usage.paidBy.provider}${usage.paidBy.account ? ` · ${usage.paidBy.account}` : ''} (${usage.paidBy.kind})` : '—' },
                         { label: t.activityTokens, value: `${usage.inputTokens} / ${usage.outputTokens}` },
-                        { label: t.activityCost, value: row.unpriced && row.cost === undefined ? t.activityUnpriced : money(row.cost, currency, locale) },
+                        { label: t.activityCost, value: row.unpriced && row.cost === undefined ? t.activityUnpriced : money(row.cost, locale) },
                         { label: t.activityDuration, value: `${(usage.durationMs / 1000).toFixed(1)} s` },
                         ...(row.reason ? [{ label: t.activityReason, value: row.reason }] : []),
                         ...(row.error ? [{ label: t.activityErrorDetail, value: `${row.error}${row.detail ? `: ${row.detail}` : ''}` }] : []),
@@ -152,7 +153,6 @@ export function AgenticoActivityView({ backend, locale, projects }: { backend: A
     const client = useClient(backend);
     const [filter, setFilter] = useState<AgenticoActivityFilter>({});
     const [rows, setRows] = useState<AgentActivity[] | null>(null);
-    const [currency, setCurrency] = useState('USD');
     const [error, setError] = useState<string | null>(null);
     const [open, setOpen] = useState<AgentActivity | null>(null);
 
@@ -161,7 +161,6 @@ export function AgenticoActivityView({ backend, locale, projects }: { backend: A
         try {
             const answer = await client.list(filter);
             setRows(answer.activity);
-            setCurrency(answer.currency);
             setError(null);
         } catch (failure) {
             setError(interpolate(t.activityLoadError, { error: reasonOf(failure) }));
@@ -228,14 +227,14 @@ export function AgenticoActivityView({ backend, locale, projects }: { backend: A
                             case 'caller': return callerText(t, row);
                             case 'outcome': return statusBadge(t, row);
                             case 'model': return row.usage.model ?? '—';
-                            case 'cost': return row.unpriced && row.cost === undefined ? t.activityUnpriced : money(row.cost, currency, locale);
+                            case 'cost': return row.unpriced && row.cost === undefined ? t.activityUnpriced : money(row.cost, locale);
                             case 'duration': return `${(row.usage.durationMs / 1000).toFixed(1)} s`;
                             default: return null;
                         }
                     }}
                 />
             )}
-            {open && <RunDetail client={client} row={open} currency={currency} locale={locale} onClose={() => setOpen(null)} onChanged={() => void load()} />}
+            {open && <RunDetail client={client} row={open} locale={locale} onClose={() => setOpen(null)} onChanged={() => void load()} />}
         </Card>
     );
 }
@@ -330,7 +329,7 @@ export function AgenticoOverview({ backend, locale, onOpenReviews }: { backend: 
         const spend = overview?.spend;
         if (!spend) return null;
         const total = Object.values(spend.budgets.projects ?? {}).reduce((sum, value) => sum + value, 0);
-        return { spent: money(spend.spend.total, spend.currency, locale), budget: total > 0 ? money(total, spend.currency, locale) : null };
+        return { spent: money(spend.spend.total, locale), budget: total > 0 ? money(total, locale) : null };
     }, [overview, locale]);
 
     if (!client) return null;
