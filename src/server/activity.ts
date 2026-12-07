@@ -285,6 +285,11 @@ export function createActivity(options: AgentActivityOptions) {
         if (thresholds !== undefined && (!Array.isArray(thresholds) || thresholds.some((value) => typeof value !== 'number' || value <= 0 || value > 1000))) {
             throw new AgentActivityError('invalid', 'thresholds: percentages');
         }
+        const currency = given.currency;
+        if (currency !== undefined && (!currency || typeof currency !== 'object' || typeof currency.code !== 'string' || !/^[A-Z]{3}$/.test(currency.code)
+            || typeof currency.perUsd !== 'number' || !Number.isFinite(currency.perUsd) || currency.perUsd <= 0 || currency.perUsd > 100000)) {
+            throw new AgentActivityError('invalid', 'currency: a code of three letters and a rate from USD above 0');
+        }
         const keys = amounts(given.keys);
         const projects = amounts(given.projects);
         const rates = amounts(given.fallbackRates);
@@ -294,6 +299,7 @@ export function createActivity(options: AgentActivityOptions) {
             ...(projects ? { projects } : {}),
             ...(thresholds ? { thresholds: [...thresholds].sort((a, b) => a - b) } : {}),
             ...(rates ? { fallbackRates: rates } : {}),
+            ...(currency && currency.code !== 'USD' ? { currency: { code: currency.code, perUsd: currency.perUsd } } : {}),
             updatedAt: now().toISOString(),
             updatedBy: by,
         });
@@ -652,12 +658,15 @@ export function createActivity(options: AgentActivityOptions) {
         const byProject: Record<string, number> = {};
         for (const item of open) byProject[item.project ?? '-'] = (byProject[item.project ?? '-'] ?? 0) + 1;
         const budgets = viewer.user ? null : await getBudgets(viewer.organization);
+        // CR-037: the currency of the organization, for every viewer (a member sees the cost of its runs in it).
+        const currency = budgets ? budgets.budgets.currency : (await budgetsOf(viewer.organization)).currency;
         const openAlerts = viewer.user ? [] : await alerts(viewer, true);
         const openProposals = viewer.user ? [] : (await records.list<AgentProposal>(PROPOSALS)).filter((item) => item.status === 'open' && (viewer.platform || !viewer.organization || item.scope === viewer.organization || item.scope.startsWith(`${viewer.organization}/`)));
         return {
             activity: { runs: rows.length, byStatus, cost: Math.round(rows.reduce((sum, row) => sum + (row.cost ?? 0), 0) * 1e6) / 1e6 },
             review: { open: open.length, byProject },
             ...(budgets ? { spend: budgets } : {}),
+            ...(currency ? { currency } : {}),
             todo: [
                 ...Object.entries(byProject).map(([project, count]) => ({ kind: 'review' as const, project, count })),
                 ...openAlerts.map((alert) => ({ kind: 'alert' as const, id: alert.id, alert })),

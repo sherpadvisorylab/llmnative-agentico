@@ -43,6 +43,141 @@
 | [CR-034](#cr-034--runner-agnostico-esito-strutturato-contesto-del-lancio-system-prompt-aggiornamento-e-coolify) | Runner agnostico: esito strutturato, contesto del lancio, system prompt, aggiornamento e Coolify | Alta | CR-031, CR-033, runner 2.1.0 | ✅ |
 | [CR-035](#cr-035--scheda-del-sotto-agente-registro-sul-server-e-contratto-unico) | Scheda del sotto agente, registro sul server e contratto unico | Alta | CR-031, CR-034 | 🔄 |
 | [CR-036](#cr-036--registro-delle-attività-costi-e-budget-revisione-correzioni-e-revisore) | Registro delle attività, costi e budget, revisione, correzioni e Revisore | Alta | CR-035 | 🔄 |
+| [CR-037](#cr-037--pannello-nuovo-gruppi-panoramica-attività-da-rivedere-e-budget-nelle-impostazioni) | Pannello nuovo: gruppi, Panoramica, Attività, Da rivedere e budget nelle impostazioni | Alta | CR-036, framework 3.24.0 | 🔄 |
+| [CR-038](#cr-038--sorgente-unica-sul-server-di-agentico-chiavi-del-cloud-modelli-del-progetto-chat-e-pagine) | Sorgente unica sul server di Agentico: chiavi del Cloud, modelli del progetto, chat e pagine | Alta | CR-037 | ⬜ |
+
+---
+
+## CR-037 — Pannello nuovo: gruppi, Panoramica, Attività, Da rivedere e budget nelle impostazioni
+
+**Stato:** 🔄 in progress (fatto in locale, 0.44.0 da pubblicare)
+**Issue:** [#37](https://github.com/sherpadvisorylab/llmnative-agentico/issues/37)
+**Priorità:** Alta
+**Dipende da:** CR-036 (viste Attività, Da rivedere, Panoramica, Budget), framework 3.24.0 (`TabGroup`)
+**Piano:** `docs/piano-riordino.md`, fase 7 (anticipata); `docs/architettura-agentico.md` §6.2, §6.3, §6.7, §6.8
+
+### Motivazione
+
+Le viste della CR-036 esistono solo come componenti che l'app monta nelle sue pagine: il CRM le ha messe nelle sue
+Impostazioni, CMS e Playbook non le hanno. Il modale delle impostazioni ha ancora le schede orizzontali di §6.1, che
+mescolano persona, progetto e organizzazione. Decisione dell'utente del 7/12/2026: le interfacce di controllo degli
+agenti stanno in Agentico, e le app (CRM, CMS, Playbook) tolgono le loro copie e si agganciano lì. Questa CR fa il
+pannello; la CR-038 sposta i dati sul server di Agentico; le CR delle app tolgono le copie.
+
+### Scope
+
+1. **Modale a gruppi** (§6.2) con `Tab` verticale e `TabGroup` del framework, a destra come oggi:
+   - in cima, senza intestazione: **Panoramica**, **Attività** ("Le mie attività" per un membro), **Da rivedere** con
+     il numero;
+   - **Workspace · <organizzazione>**: Connessioni, Memoria, Progetti, Chat;
+   - **App**: Sotto agenti, Tools, Pagine (MCP con la fase 6);
+   - le schede dell'host (`tabs`) in fondo, come oggi. Ogni gruppo e ogni scheda solo a chi può usarli (tabella §6.2).
+2. **Panoramica, Attività, Da rivedere** dentro il modale con `AgenticoOverview`, `AgenticoActivityView`,
+   `AgenticoReviewQueue`; i link della Panoramica portano alla scheda giusta (Da rivedere filtrato, Progetti, budget).
+3. **Budget nei Progetti** (§6.8): la griglia dei progetti mostra la spesa del mese sul budget (barra, "Al tetto"); la
+   modifica del progetto ha il budget del mese; i limiti per chiave, le soglie e gli avvisi stanno in Connessioni
+   (limite della chiave) e in una sezione Budget e avvisi del Workspace, con `AgenticoBudgets`.
+4. **Valuta di visualizzazione del workspace** (decisione 7/12/2026): un admin dell'organizzazione sceglie valuta e
+   cambio da USD (es. EUR 0,92); tutte le viste del pannello mostrano e scrivono gli importi in quella valuta, salvati
+   sempre in USD (D1 della CR-036). Si legge dal server (CR-038): l'app non passa più `currency`.
+5. **Aprire il pannello su una scheda**: `useAgenticoSettings().open(tab?)` e un link (`#agentico/<scheda>`) che l'app
+   usa dalle sue pagine (es. la card della spesa nella dashboard del CRM).
+6. **Switch del workspace** (§6.3) per chi vede più organizzazioni.
+
+Fuori scope: MCP (fase 6); le linee guida e il Revisore nel pannello (si decidono a parte con l'utente); i dati che
+oggi sono negli store delle app (CR-038).
+
+### Compatibilità
+
+Le schede di oggi restano con lo stesso contenuto, spostate nei gruppi. I componenti esportati restano (un'app li può
+ancora montare). `currency` sulle viste resta come prop facoltativa, sopra il valore del server.
+
+### Criteri di accettazione
+
+- [x] AC1: il modale ha i gruppi e l'ordine di §6.2; un membro non vede Memoria e Progetti né le azioni di admin.
+- [x] AC2: Panoramica, Attività e Da rivedere sono schede del modale, con il numero da rivedere; i link della
+  Panoramica aprono la scheda giusta.
+- [x] AC3: Progetti mostra spesa e budget del mese per progetto e li modifica (admin); soglie e avvisi in Budget e
+  avvisi; i limiti per chiave in Connessioni.
+- [x] AC4: dato EUR a 0,5, una spesa di 2 USD si vede come 1,00 € in ogni vista e un budget scritto 10 € si salva 20 USD.
+- [x] AC5: `open('attivita')` e il link `#agentico/attivita` aprono il pannello su quella scheda.
+- [x] AC6: prova a occhio in un'app vera (il CRM), chiaro e scuro, largo e stretto; testi en/it/de.
+
+  AC1–AC5: `tests/unit/settingsPanel.test.tsx` (8 test); suite 45 file, 253 test; typecheck, build, pack.
+  AC6: provato nel CRM in locale (emulatori, Agentico compilato al posto di quello di npm), Panoramica, Attività,
+  Da rivedere, Connessioni, Progetti, Budget e avvisi, Sotto agenti, chiaro e scuro, 1440 e 390 px.
+
+### Stato (7/12/2026)
+
+Fatto: modale a gruppi; Panoramica, Attività, Da rivedere; budget per progetto in Progetti (`AgenticoProjectBudgets`);
+Budget e avvisi; valuta dell'organizzazione con i budget (`AgentBudgets.currency`, data a ogni viewer da `GET overview`);
+`open(tab)` e il link `#agentico/<tab>`, anche con la chat chiusa.
+
+Trovato e corretto con la prova nel CRM:
+- il modale si disegnava solo con la chat aperta: un link dell'app non lo apriva;
+- la Panoramica della piattaforma che lavora in un'organizzazione (l'Admin del CRM) non aveva spesa né budget:
+  difetto della 0.41–0.43, oggi in produzione nella sezione Panoramica delle Impostazioni del CRM.
+
+Resta: lo switch del workspace (punto 6, per chi vede più organizzazioni: nessuna app oggi); i limiti per chiave
+nella modifica di una connessione (oggi in Budget e avvisi); la tabella di Attività su schermo stretto scorre di lato.
+
+---
+
+## CR-038 — Sorgente unica sul server di Agentico: chiavi del Cloud, modelli del progetto, chat e pagine
+
+**Stato:** ⬜ todo
+**Issue:** [#38](https://github.com/sherpadvisorylab/llmnative-agentico/issues/38)
+**Priorità:** Alta
+**Dipende da:** CR-037
+**Piano:** `docs/piano-riordino.md`, fasi 5 e 7; `docs/architettura-agentico.md` §3.4, §6.5, §6.6.1, §6.8;
+ricognizione delle app del 7/12/2026 (sotto)
+
+### Motivazione
+
+Il pannello disegna già Connessioni, Chat e Pagine, ma molti dati stanno negli store delle app, che li passano ad
+Agentico:
+- chiavi dei provider del Cloud: nei segreti del CRM, in Secret Manager e Integrazioni del CMS, in Brain → Modelli
+  di Playbook (`connections.store`);
+- impostazioni delle chat per persona e regole delle pagine: in Firestore del CMS, nel CRM, nello studio;
+- modello e ripiego per agente, soglia, tentativi e tetto dei ripieghi: nelle Impostazioni → Agenti del CRM;
+- il cambio $→€: nelle Impostazioni del CRM.
+
+Ogni app ha così una sua pagina per la stessa cosa. Decisione del 7/12/2026: la sorgente di verità è il server di
+Agentico; le app registrano agenti, tools, organizzazioni e progetti e leggono da lì.
+
+### Scope
+
+1. **Chiavi del Cloud nei segreti di Agentico** (`backend.connections`), con il limite mensile e la spesa del mese per
+   chiave (§6.8); la porta del modello dell'app le legge dal server di Agentico (`resolveConnection`), non dal suo store.
+2. **Modelli del progetto** (§6.8, Progetti → modifica): una riga per la chat e una per ogni sotto agente con
+   modello, ripiego, effort e — decisione 7/12/2026 — **soglia, tentativi e tetto giornaliero dei ripieghi**; il
+   predefinito è quello consigliato dalla scheda (`defaults`), con l'origine visibile. `createAgentRunner` li usa:
+   valore del progetto, altrimenti la scheda. Avviso per un modello fuori UE (come il CRM).
+3. **Impostazioni delle chat per persona** e **storico delle chat** in uno store del server di Agentico
+   (`agentico_settings`, `agentico_chats`), al posto di quelli dell'app; l'app può ancora passarne uno (compatibilità).
+4. **Pagine come dato dell'app** (§6.6.1) sul server, modificate dall'admin di Agentico, con "Prova un percorso"; le
+   regole in codice dell'app restano il valore di partenza.
+5. **Valuta del workspace** sul server (`GET|PUT …/display-currency`, admin), letta dal pannello e da `onAlert`
+   (l'avviso porta anche gli importi nella valuta del workspace, per le mail dell'app).
+6. **Importazione**: `importFromHost({ keys, projectModels, chatSettings, routing, currency })` per la migrazione di
+   ogni app, ripetibile, che non sovrascrive un valore già scritto in Agentico.
+
+Fuori scope: abbonamenti personali e cascata completa (fase 5); installazione dei runner e memoria sul runner nel
+pacchetto del runner (D7); registrazione degli agenti di Playbook (D3); MCP (fase 6).
+
+### Criteri di accettazione
+
+- [ ] AC1: una chiave del Cloud salvata dal pannello sta nei segreti di Agentico, mai in una risposta; la porta di un
+  host la usa senza store suo; il limite per chiave e la spesa del mese si vedono nella sua modifica.
+- [ ] AC2: dato un progetto con soglia 0,9 e 2 tentativi per un agente, un lancio usa quei valori; senza, quelli della
+  scheda; la riga dice l'origine.
+- [ ] AC3: impostazioni e storico delle chat di una persona stanno sul server di Agentico e la seguono su un altro
+  browser.
+- [ ] AC4: una regola delle Pagine modificata vale per tutte le organizzazioni dell'app; "Prova un percorso" evidenzia
+  la regola che vale.
+- [ ] AC5: `onAlert` riceve gli importi in USD e nella valuta del workspace.
+- [ ] AC6: `importFromHost` due volte scrive una volta; un valore già in Agentico resta.
+- [ ] AC7: rilascio; `docs/parita/*.md` con la riga "Dopo" per le righe spostate.
 
 ---
 

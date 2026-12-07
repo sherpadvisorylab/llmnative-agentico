@@ -89,7 +89,7 @@ export { Agentico, AGENTICO_WIDTH, type AgenticoProps } from './presentation/Age
 export { AGENTICO_MIN_WIDTH, AGENTICO_MAX_WIDTH, AGENTICO_WIDTH_STORAGE_KEY, type AgenticoPanelSize } from './presentation/panelWidth';
 export { AgenticoToggle } from './presentation/AgenticoToggle';
 // ── Settings (CR-022): one schema, shown or fixed by the host, with the connectors of the AI providers ─────────────
-export { useAgenticoSettings, type AgenticoSettingsConfig, type AgenticoSettingsTab } from './presentation/AgenticoSettingsContext';
+export { useAgenticoSettings, AGENTICO_HASH, type AgenticoSettingsConfig, type AgenticoSettingsTab, type AgenticoPanelTab } from './presentation/AgenticoSettingsContext';
 export { AgenticoSettingsModal } from './presentation/AgenticoSettingsModal';
 export {
     AGENTICO_SETTING_KEYS,
@@ -164,6 +164,7 @@ export { useAgenticoHarness } from './presentation/harnessContext';
 // CR-036: the views of the activity log, the review queue and the overview
 export { AgenticoActivityView, AgenticoReviewQueue, AgenticoOverview } from './presentation/AgenticoActivity';
 export { AgenticoBudgets } from './presentation/AgenticoBudgets';
+export { AgenticoProjectBudgets } from './presentation/AgenticoProjectBudgets';
 export type { AgenticoCurrency } from './presentation/activityFormat';
 export { AgenticoGuidelines } from './presentation/AgenticoGuidelines';
 

@@ -9,6 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-07
+
+### Added
+- The settings modal in groups (CR-037, architettura §6.2), with the vertical tabs of @llmnative/react 3.24: on top
+  Overview, Activity ("My activity" for a member) and To review with its count; then `Workspace · <organization>`
+  (Connections, Memory, Projects, Budgets and alerts, Chat) and `App` (Subagents, Tools, Pages); the tabs of the host
+  last. Each tab only to who can use it.
+- Projects shows the spend of the month of each project of the organization on its budget, and an admin changes it
+  (`<AgenticoProjectBudgets>`, exported).
+- The currency of the organization: `AgentBudgets.currency` (`{ code, perUsd }`), set by an admin in Budgets and alerts
+  ("Currency"), given by `GET overview` to every viewer; the views show the amounts in it when the app passes no
+  `currency`. Amounts stay in USD.
+- `useAgenticoSettings().open(tab?)` (`AgenticoPanelTab`) and the link `#agentico/<tab>` (`AGENTICO_HASH`): the app opens
+  the panel on a tab, from its pages too.
+
+### Changed
+- Peer `@llmnative/react` ^3.24.0 (for `TabGroup`).
+- The settings modal is wider (`2xl`) and opens with the chat of Agentico closed too.
+
+### Fixed
+- The overview of the platform working in an organization (the Admin of an app that is the platform) counted no
+  spend nor budget: it now has the organization it works in.
+
 ## [0.43.0] - 2026-12-07
 
 ### Added

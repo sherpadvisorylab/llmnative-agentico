@@ -134,6 +134,8 @@ export type AgenticoActivityOverview = {
     activity: { runs: number; byStatus: Record<string, number>; cost: number };
     review: { open: number; byProject: Record<string, number> };
     spend?: AgenticoBudgetsView;
+    /** CR-037: the currency of the organization (absent: USD). */
+    currency?: { code: string; perUsd: number };
     todo: Array<
         | { kind: 'review'; project: string; count: number }
         | { kind: 'alert'; id: string; alert: AgentAlert }

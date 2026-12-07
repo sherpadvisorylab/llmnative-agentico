@@ -701,7 +701,8 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
         />
     ) : null;
 
-    if (!isOpen) return <>{orchestrator}{resumeRunner}{manualEntryRunner}{resumeWithAIRunner}{startRunner}</>;
+    // CR-037: the settings open from the app (a link `#agentico/<tab>`) with the chat closed too.
+    if (!isOpen) return <>{orchestrator}{resumeRunner}{manualEntryRunner}{resumeWithAIRunner}{startRunner}<AgenticoSettingsModal /></>;
 
     return (
         <>
@@ -773,7 +774,7 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
                         title={t.settingsTitle}
                         variant="link"
                         className="p-1 text-muted-foreground"
-                        onClick={settingsPanel.open}
+                        onClick={() => settingsPanel.open()}
                     />
                 )}
                 <AgenticoToggle />

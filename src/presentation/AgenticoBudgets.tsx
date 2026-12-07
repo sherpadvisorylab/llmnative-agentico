@@ -57,6 +57,7 @@ function fromDraft(t: AgenticoDict, draft: Draft, before: AgentBudgets, currency
         ...(Object.keys(keys).length ? { keys } : {}),
         ...(Object.keys(fallbackRates).length ? { fallbackRates } : {}),
         ...(thresholds.length ? { thresholds } : {}),
+        ...(before.currency ? { currency: before.currency } : {}),
     };
 }
 
@@ -144,11 +145,47 @@ function BudgetsEditor({ view, agents, currency, onSave, onClose }: { view: Agen
     );
 }
 
+/** CR-037: the currency of the organization: its code and how much of it a dollar is. */
+function CurrencyEditor({ budgets, onSave, onClose }: { budgets: AgentBudgets; onSave: (budgets: AgentBudgets) => Promise<void>; onClose: () => void }) {
+    const t = useAgenticoI18n();
+    const [draft, setDraft] = useState({ code: budgets.currency?.code ?? 'USD', rate: String(budgets.currency?.perUsd ?? 1) });
+    const [error, setError] = useState<string | null>(null);
+    const save = async () => {
+        const code = draft.code.trim().toUpperCase();
+        const perUsd = Number(draft.rate.replace(',', '.'));
+        if (!/^[A-Z]{3}$/.test(code) || !Number.isFinite(perUsd) || perUsd <= 0) {
+            setError(t.currencyInvalid);
+            return false;
+        }
+        const { currency: _currency, ...rest } = budgets;
+        try {
+            await onSave(code === 'USD' ? rest : { ...rest, currency: { code, perUsd } });
+            onClose();
+            return true;
+        } catch (failure) {
+            setError(interpolate(t.activityActionError, { error: reasonOf(failure) }));
+            return false;
+        }
+    };
+    return (
+        <Modal title={t.currencyTitle} size="md" position="right" onClose={onClose} onSave={save}>
+            {error && <Alert variant="danger">{error}</Alert>}
+            <Form appearance="empty" showNotice={false} defaultValues={draft}>
+                <div className="space-y-3">
+                    <p className="text-sm text-muted-foreground">{t.currencyHelp}</p>
+                    <Input name="code" label={t.currencyCode} placeholder="EUR" onChange={({ value }) => setDraft((d) => ({ ...d, code: String(value ?? '') }))} />
+                    <Input name="rate" label={t.currencyRate} inputMode="decimal" placeholder="0.92" onChange={({ value }) => setDraft((d) => ({ ...d, rate: String(value ?? '') }))} />
+                </div>
+            </Form>
+        </Modal>
+    );
+}
+
 /**
  * Budgets and limits: the spend of the month (USD), the budget of each project and the limit of each key that pays
  * with what they spent, the thresholds of the alerts and the fallback rates; then the alerts, to close.
  * `agents`: the agents of the app, offered in the fallback rates. `currency`: the currency the amounts are shown and
- * written in (kept in USD all the same); none, USD.
+ * written in (kept in USD all the same); none, the currency of the organization (CR-037), else USD.
  */
 export function AgenticoBudgets({ backend, locale, agents = [], currency }: { backend: AgenticoBackend; locale?: string; agents?: string[]; currency?: AgenticoCurrency }) {
     const t = useAgenticoI18n();
@@ -158,6 +195,7 @@ export function AgenticoBudgets({ backend, locale, agents = [], currency }: { ba
     const [error, setError] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
     const [editing, setEditing] = useState(false);
+    const [editingCurrency, setEditingCurrency] = useState(false);
 
     const load = useCallback(async () => {
         if (!client) return;
@@ -174,6 +212,7 @@ export function AgenticoBudgets({ backend, locale, agents = [], currency }: { ba
 
     const thresholds = useMemo(() => (view?.budgets.thresholds?.length ? [...view.budgets.thresholds].sort((a, b) => a - b) : DEFAULT_THRESHOLDS), [view]);
     if (!client) return null;
+    const shown = currency ?? view?.budgets.currency;
 
     const rows = (limits: Record<string, number> | undefined, spent: Record<string, number>) =>
         [...new Set([...Object.keys(limits ?? {}), ...Object.keys(spent)])].sort().map((name) => ({ name, limit: limits?.[name], spent: spent[name] ?? 0 }));
@@ -187,8 +226,8 @@ export function AgenticoBudgets({ backend, locale, agents = [], currency }: { ba
                     const item = items.find((entry) => entry.name === record._key)!;
                     switch (key) {
                         case 'name': return item.name;
-                        case 'limit': return item.limit === undefined ? '—' : money(item.limit, locale, currency);
-                        case 'spent': return money(item.spent, locale, currency);
+                        case 'limit': return item.limit === undefined ? '—' : money(item.limit, locale, shown);
+                        case 'spent': return money(item.spent, locale, shown);
                         case 'used': return (
                             <span className="flex items-center gap-2">
                                 {usedBadge(t, item.spent, item.limit, thresholds)}
@@ -208,8 +247,9 @@ export function AgenticoBudgets({ backend, locale, agents = [], currency }: { ba
             <Card
                 title={t.budgetsTitle}
                 header={(
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center justify-end gap-1">
                         <ActionButton variant="link" icon="refresh-cw" ariaLabel={t.budgetsTitle} onClick={() => void load()} />
+                        {view && !currency && <ActionButton variant="outline-secondary" icon="coins" label={t.currencyTitle} onClick={() => setEditingCurrency(true)} />}
                         {view && <ActionButton variant="outline-primary" icon="pencil" label={t.budgetsEdit} onClick={() => setEditing(true)} />}
                     </div>
                 )}
@@ -220,7 +260,8 @@ export function AgenticoBudgets({ backend, locale, agents = [], currency }: { ba
                     <div className="space-y-4">
                         <div>
                             <p className="text-sm text-muted-foreground">{t.budgetsSpendOfMonth}</p>
-                            <p className="text-2xl font-semibold">{money(view.spend.total, locale, currency)}</p>
+                            <p className="text-2xl font-semibold">{money(view.spend.total, locale, shown)}</p>
+                            {shown && shown.code !== 'USD' && <p className="text-xs text-muted-foreground">{interpolate(t.currencyShown, { code: shown.code, rate: String(shown.perUsd) })}</p>}
                             {view.spend.unpriced > 0 && <p className="text-xs text-muted-foreground">{interpolate(t.budgetsUnpriced, { count: String(view.spend.unpriced) })}</p>}
                         </div>
                         <div>
@@ -251,24 +292,34 @@ export function AgenticoBudgets({ backend, locale, agents = [], currency }: { ba
                     {open.map((alert) => (
                         <li key={alert.id} className="flex items-center gap-2">
                             <Badge variant="warning">!</Badge>
-                            <span className="flex-1 text-sm">{alertText(t, alert, locale, currency)}</span>
+                            <span className="flex-1 text-sm">{alertText(t, alert, locale, shown)}</span>
                             <span className="text-xs text-muted-foreground">{new Date(alert.at).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })}</span>
                             <LoadingButton variant="link" label={t.overviewCloseAlert} onClick={async () => { await client.closeAlert(alert.id); await load(); }} />
                         </li>
                     ))}
                     {closed.map((alert) => (
                         <li key={alert.id} className="flex items-center gap-2 text-muted-foreground">
-                            <span className="flex-1 text-sm">{alertText(t, alert, locale, currency)}</span>
+                            <span className="flex-1 text-sm">{alertText(t, alert, locale, shown)}</span>
                             <span className="text-xs">{interpolate(t.alertsClosedBy, { by: alert.closedBy ?? '—' })}</span>
                         </li>
                     ))}
                 </ul>
             </Card>
+            {editingCurrency && view && (
+                <CurrencyEditor
+                    budgets={view.budgets}
+                    onClose={() => setEditingCurrency(false)}
+                    onSave={async (budgets) => {
+                        setView(await client.budgets.set(budgets));
+                        setNotice(t.currencySaved);
+                    }}
+                />
+            )}
             {editing && view && (
                 <BudgetsEditor
                     view={view}
                     agents={agents}
-                    currency={currency}
+                    currency={shown}
                     onClose={() => setEditing(false)}
                     onSave={async (budgets) => {
                         setView(await client.budgets.set(budgets));

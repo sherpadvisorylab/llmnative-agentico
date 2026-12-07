@@ -324,12 +324,14 @@ export function AgenticoOverview({ backend, locale, currency, onOpenReviews, onO
         }
     }, [client, t]);
     useEffect(() => { void load(); }, [load]);
+    // CR-037: the currency given, else the one of the organization.
+    const shown = currency ?? overview?.currency;
 
     const budget = useMemo(() => {
         const spend = overview?.spend;
         if (!spend) return null;
         const total = Object.values(spend.budgets.projects ?? {}).reduce((sum, value) => sum + value, 0);
-        return { spent: money(spend.spend.total, locale, currency), budget: total > 0 ? money(total, locale, currency) : null };
+        return { spent: money(spend.spend.total, locale, shown), budget: total > 0 ? money(total, locale, shown) : null };
     }, [overview, locale, currency]);
 
     if (!client) return null;
@@ -369,7 +371,7 @@ export function AgenticoOverview({ backend, locale, currency, onOpenReviews, onO
                                     );
                                 }
                                 if (item.kind === 'alert') {
-                                    const text = alertText(t, item.alert, locale, currency);
+                                    const text = alertText(t, item.alert, locale, shown);
                                     return (
                                         <li key={item.id} className="flex items-center gap-2">
                                             <Badge variant="warning">!</Badge>

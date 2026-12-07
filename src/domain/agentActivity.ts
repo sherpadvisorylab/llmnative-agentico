@@ -42,6 +42,11 @@ export interface AgentBudgets {
     thresholds?: number[];
     /** Per agent: the share of runs on the fallback model, the day before, above which an alert is written (default 0.2). */
     fallbackRates?: Record<string, number>;
+    /**
+     * CR-037: the currency the panel shows the amounts in for the organization, and its rate from USD (`perUsd`: how
+     * much of it a dollar is). Only to show and write them: amounts stay in USD (D1 of CR-036).
+     */
+    currency?: { code: string; perUsd: number };
 }
 
 export type AgentAlertKind = 'spend' | 'fallbacks';

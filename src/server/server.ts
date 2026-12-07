@@ -323,9 +323,11 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         const [sub, subId, action, decision] = rest;
         const admin = RANK[identity.role] >= RANK.admin;
         const platform = identity.role === 'platform';
-        const viewer: AgentActivityViewer = platform ? { platform: true } : { ...(scope.organization ? { organization: scope.organization } : {}), ...(admin ? {} : { user: identity.user.id }) };
+        // CR-037: the platform keeps the organization it works in (the totals, budgets and currency of the overview are of it).
+        const inOrganization = scope.organization ? { organization: scope.organization } : {};
+        const viewer: AgentActivityViewer = platform ? { platform: true, ...inOrganization } : { ...inOrganization, ...(admin ? {} : { user: identity.user.id }) };
         // A member decides the reviews of its organization too (the people who do the work check it): not only its own runs.
-        const orgViewer: AgentActivityViewer = platform ? { platform: true } : { ...(scope.organization ? { organization: scope.organization } : {}) };
+        const orgViewer: AgentActivityViewer = platform ? { platform: true, ...inOrganization } : { ...inOrganization };
         const where = { ...(scope.organization ? { organization: scope.organization } : {}), ...(scope.project ? { project: scope.project } : {}) };
         const by = identity.user.id;
         const query = (name: string) => url.searchParams.get(name) ?? undefined;

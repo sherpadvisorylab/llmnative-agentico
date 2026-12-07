@@ -380,6 +380,26 @@ export interface AgenticoDict {
     guidelinesStatusApproved: string;
     guidelinesStatusRejected: string;
     guidelinesStatusSuperseded: string;
+    // CR-037: the currency of the organization and the panel in groups.
+    currencyTitle: string;
+    currencyHelp: string;
+    currencyCode: string;
+    currencyRate: string;
+    currencyInvalid: string;
+    currencySaved: string;
+    currencyShown: string;
+    panelWorkspace: string;
+    panelWorkspaceOf: string;
+    panelApp: string;
+    panelBudgets: string;
+    panelMyActivity: string;
+    projectsBudget: string;
+    projectsBudgetNone: string;
+    projectsBudgetSpent: string;
+    projectsBudgetSpentOnly: string;
+    projectsBudgetAtLimit: string;
+    projectsBudgetEdit: string;
+    projectsBudgetHelp: string;
     routingFieldTools: string;
     routingToolsEverywhereNote: string;
     routingFieldAllSubagents: string;

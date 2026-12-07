@@ -1,14 +1,21 @@
 // CR-022: the settings modal of Agentico: the settings the host lets the person change, and the connectors of the
 // AI providers (the page of the framework, CR-134), subscriptions on a runner included when the host has them.
-import React, { useState } from 'react';
-import { AIConnections, Form, LoadingButton, ActionButton, Modal, Select, Switch, Tab, TabItem, useAIProviderRegistry, useFormController, type AIReasoningLevel } from '@llmnative/react';
+// CR-037 (architettura §6.2): the tabs in groups, vertical — on top Overview, Activity and To review; then the
+// Workspace (Connections, Memory, Projects, Budgets and alerts, Chat) and the App (Subagents, Tools, Pages); the tabs
+// of the host last. Each group and tab only to who can use it.
+import React, { useEffect, useState } from 'react';
+import { AIConnections, Form, LoadingButton, ActionButton, Modal, Select, Switch, Tab, TabGroup, TabItem, interpolate, useAIProviderRegistry, useFormController, useI18n, type AIReasoningLevel } from '@llmnative/react';
 import { AgenticoPagesSettings, AgenticoSubagentsSettings, AgenticoToolsSettings } from './AgenticoRoutingSettings';
 import { getSubagentRegistry } from '../domain/subagentRegistry';
 import { useAgenticoI18n } from '../i18n';
 import type { AgenticoSettings } from '../domain/settings';
-import { useAgenticoSettings } from './AgenticoSettingsContext';
+import { useAgenticoSettings, type AgenticoPanelTab } from './AgenticoSettingsContext';
 import { useAIModelCatalog } from './useAIModelCatalog';
 import { AgenticoConnectionsTab, AgenticoMemoryTab, AgenticoProjectsTab, useAgenticoMe } from './AgenticoConnectionsSettings';
+import { AgenticoActivityView, AgenticoOverview, AgenticoReviewQueue } from './AgenticoActivity';
+import { AgenticoBudgets } from './AgenticoBudgets';
+import { AgenticoProjectBudgets } from './AgenticoProjectBudgets';
+import type { AgenticoCurrency } from './activityFormat';
 
 const LEVELS: AIReasoningLevel[] = ['low', 'medium', 'high', 'max'];
 
@@ -18,16 +25,43 @@ export function useHasAgenticoSettings(): boolean {
     return shown.length > 0 || Boolean(connections) || Boolean(backend) || getSubagentRegistry().length > 0;
 }
 
+type Entry = { id: AgenticoPanelTab; label: string; node: React.ReactNode };
+
 export function AgenticoSettingsModal() {
     const t = useAgenticoI18n();
-    const { settings, shown, connections, models: hostModels, tabs, backend, save, isOpen, close } = useAgenticoSettings();
+    const { locale } = useI18n();
+    const { settings, shown, connections, models: hostModels, tabs, backend, save, isOpen, close, tab: wanted } = useAgenticoSettings();
     const { me } = useAgenticoMe(isOpen ? backend : undefined);
     const form = useFormController();
     const registry = useAIProviderRegistry()?.registry ?? {};
     const { modelsByProvider } = useAIModelCatalog({ unfiltered: true });
-    const [tab, setTab] = useState(0);
-    // An editor of the routing open on top: this modal is dimmed behind it (CR-023).
+    // The tab shown, and a turn that starts the tabs again on it when the panel moves there by itself (the tabs start
+    // again on it too when they change, e.g. when who looks is known).
+    const [active, setActive] = useState<AgenticoPanelTab | undefined>(wanted);
+    const [turn, setTurn] = useState(0);
+    const [reviewProject, setReviewProject] = useState<string | undefined>(undefined);
+    // CR-037: the currency of the organization and the number to review, from the overview.
+    const [currency, setCurrency] = useState<AgenticoCurrency | undefined>(undefined);
+    const [toReview, setToReview] = useState(0);
+    // An editor open on top: this modal is dimmed behind it (CR-023).
     const [stacked, setStacked] = useState(false);
+    const client = backend?.activity;
+
+    useEffect(() => {
+        if (!isOpen) return;
+        setActive(wanted);
+        setTurn((value) => value + 1);
+    }, [isOpen, wanted]);
+    useEffect(() => {
+        if (!isOpen || !client || !me) return undefined;
+        let live = true;
+        client.overview().then((overview) => {
+            if (!live) return;
+            setCurrency(overview.currency);
+            setToReview(overview.review.open);
+        }, () => undefined);
+        return () => { live = false; };
+    }, [isOpen, client, me]);
     if (!isOpen) return null;
     const hasAgents = getSubagentRegistry().length > 0;
 
@@ -46,116 +80,128 @@ export function AgenticoSettingsModal() {
         threadEvents: settings.threadEvents ? 'on' : '',
         ...Object.fromEntries(providerIds.map((id) => [`provider_${id}`, !settings.providers || settings.providers.includes(id) ? 'on' : ''])),
     };
+    const goTo = (id: AgenticoPanelTab) => {
+        setActive(id);
+        setTurn((value) => value + 1);
+    };
+
+    const chats = (
+        <Form
+            appearance="empty"
+            controller={form}
+            showNotice={false}
+            defaultValues={defaults}
+            onSave={async ({ record }) => {
+                const value = (key: string) => String(record?.[key] ?? '');
+                const allowed = providerIds.filter((id) => value(`provider_${id}`) === 'on');
+                await save({
+                    ...(show('defaultModel') ? { defaultModel: value('defaultModel') || undefined } : {}),
+                    ...(show('reasoning') ? { reasoning: (value('reasoning') || undefined) as AIReasoningLevel | undefined } : {}),
+                    ...(show('providers') ? { providers: allowed.length === providerIds.length ? undefined : allowed } : {}),
+                    ...(show('chatTitles') ? { chatTitles: value('chatTitles') === 'on' } : {}),
+                    ...(show('threadEvents') ? { threadEvents: value('threadEvents') === 'on' } : {}),
+                });
+                close();
+                return undefined;
+            }}
+        >
+            <div className="space-y-3">
+                {show('defaultModel') && (
+                    <Select
+                        name="defaultModel"
+                        label={t.settingsDefaultModel}
+                        placeholderOption={{ label: t.settingsDefaultModelNone, value: '' }}
+                        options={modelOptions}
+                    />
+                )}
+                {show('reasoning') && (
+                    <Select
+                        name="reasoning"
+                        label={t.settingsReasoning}
+                        placeholderOption={{ label: t.settingsReasoningDefault, value: '' }}
+                        options={LEVELS.map((level) => ({ label: levels[level], value: level }))}
+                    />
+                )}
+                {show('providers') && providerIds.length > 0 && (
+                    <fieldset className="space-y-1">
+                        <legend className="text-sm font-medium">{t.settingsProviders}</legend>
+                        {providerIds.map((id) => <Switch key={id} name={`provider_${id}`} label={labelOf(id)} />)}
+                    </fieldset>
+                )}
+                {show('chatTitles') && <Switch name="chatTitles" label={t.settingsChatTitles} />}
+                {show('threadEvents') && <Switch name="threadEvents" label={t.settingsThreadEvents} />}
+            </div>
+        </Form>
+    );
+
+    const member = me?.role === 'member';
+    const top: Entry[] = backend && me && client ? [
+        {
+            id: 'overview',
+            label: t.overviewTitle,
+            node: <AgenticoOverview backend={backend} locale={locale} {...(currency ? { currency } : {})} onOpenReviews={(project) => { setReviewProject(project === '-' ? undefined : project); goTo('reviews'); }} />,
+        },
+        { id: 'activity', label: member ? t.panelMyActivity : t.activityTitle, node: <AgenticoActivityView backend={backend} locale={locale} {...(me.projects ? { projects: me.projects } : {})} {...(currency ? { currency } : {})} /> },
+        ...(member ? [] : [{
+            id: 'reviews' as const,
+            label: toReview > 0 ? `${t.reviewsTitle} (${toReview})` : t.reviewsTitle,
+            node: <AgenticoReviewQueue backend={backend} locale={locale} {...(reviewProject ? { project: reviewProject } : {})} onCount={(count) => { if (!reviewProject) setToReview(count); }} />,
+        }]),
+    ] : [];
+    const workspace: Entry[] = [
+        ...(backend && me ? [{ id: 'connections' as const, label: t.connectionsTab, node: <AgenticoConnectionsTab backend={backend} me={me} onStack={setStacked} {...(connections ? { cloud: connections } : {})} /> }] : []),
+        ...(backend && me && (me.administers?.memories ?? me.role === 'platform') ? [{ id: 'memory' as const, label: t.memoryTab, node: <AgenticoMemoryTab backend={backend} onStack={setStacked} /> }] : []),
+        ...(backend && me && !member ? [{
+            id: 'projects' as const,
+            label: t.projectsTab,
+            node: (
+                <div className="space-y-6">
+                    <AgenticoProjectsTab backend={backend} me={me} />
+                    <AgenticoProjectBudgets backend={backend} me={me} locale={locale} onStack={setStacked} />
+                </div>
+            ),
+        }] : []),
+        ...(backend && me && client && !member ? [{
+            id: 'budgets' as const,
+            label: t.panelBudgets,
+            node: <AgenticoBudgets backend={backend} locale={locale} agents={getSubagentRegistry().map((agent) => agent.id)} />,
+        }] : []),
+        ...(shown.length > 0 ? [{ id: 'chats' as const, label: t.settingsChats, node: chats }] : []),
+        // Before the server of Agentico: the connectors of the host's AI providers.
+        ...(connections && !backend ? [{ id: 'connections' as const, label: t.settingsConnectors, node: <AIConnections {...connections} /> }] : []),
+    ];
+    const app: Entry[] = hasAgents ? [
+        { id: 'subagents', label: t.settingsSubagents, node: <AgenticoSubagentsSettings onStack={setStacked} /> },
+        { id: 'tools', label: t.settingsTools, node: <AgenticoToolsSettings onStack={setStacked} /> },
+        { id: 'pages', label: t.settingsPages, node: <AgenticoPagesSettings onStack={setStacked} /> },
+    ] : [];
+    // CR-024: the host's tabs, drawn by the host.
+    const host: Entry[] = (tabs ?? []).map((extra) => ({ id: `host-${extra.id}` as const, label: extra.label, node: extra.render() }));
+    const all = [...top, ...workspace, ...app, ...host];
+    const found = active ? all.findIndex((entry) => entry.id === active) : -1;
+    const index = found >= 0 ? found : 0;
+    const item = (entry: Entry) => <TabItem key={entry.id} label={entry.label}>{entry.node}</TabItem>;
+    const workspaceLabel = me?.organization ? interpolate(t.panelWorkspaceOf, { name: me.organization }) : t.panelWorkspace;
 
     return (
         <Modal
             title={t.settingsTitle}
             position="right"
-            size="xl"
+            size="2xl"
             stackedBehind={stacked}
             onClose={close}
             footer={(
                 <>
-                    {shown.length > 0 && tab === 0 && <LoadingButton variant="primary" label={t.settingsSave} onClick={(event) => form.save(event)} />}
+                    {all[index]?.id === 'chats' && <LoadingButton variant="primary" label={t.settingsSave} onClick={(event) => form.save(event)} />}
                     <ActionButton variant="link" label={t.settingsClose} onClick={close} />
                 </>
             )}
         >
-            <Tab defaultIndex={0} onChange={setTab} contentClassName="pt-4">
-                {[
-                shown.length > 0 && (
-                    <TabItem key="chats" label={t.settingsChats}>
-                        <Form
-                            appearance="empty"
-                            controller={form}
-                            showNotice={false}
-                            defaultValues={defaults}
-                            onSave={async ({ record }) => {
-                                const value = (key: string) => String(record?.[key] ?? '');
-                                const allowed = providerIds.filter((id) => value(`provider_${id}`) === 'on');
-                                await save({
-                                    ...(show('defaultModel') ? { defaultModel: value('defaultModel') || undefined } : {}),
-                                    ...(show('reasoning') ? { reasoning: (value('reasoning') || undefined) as AIReasoningLevel | undefined } : {}),
-                                    ...(show('providers') ? { providers: allowed.length === providerIds.length ? undefined : allowed } : {}),
-                                    ...(show('chatTitles') ? { chatTitles: value('chatTitles') === 'on' } : {}),
-                                    ...(show('threadEvents') ? { threadEvents: value('threadEvents') === 'on' } : {}),
-                                });
-                                close();
-                                return undefined;
-                            }}
-                        >
-                            <div className="space-y-3">
-                                {show('defaultModel') && (
-                                    <Select
-                                        name="defaultModel"
-                                        label={t.settingsDefaultModel}
-                                        placeholderOption={{ label: t.settingsDefaultModelNone, value: '' }}
-                                        options={modelOptions}
-                                    />
-                                )}
-                                {show('reasoning') && (
-                                    <Select
-                                        name="reasoning"
-                                        label={t.settingsReasoning}
-                                        placeholderOption={{ label: t.settingsReasoningDefault, value: '' }}
-                                        options={LEVELS.map((level) => ({ label: levels[level], value: level }))}
-                                    />
-                                )}
-                                {show('providers') && providerIds.length > 0 && (
-                                    <fieldset className="space-y-1">
-                                        <legend className="text-sm font-medium">{t.settingsProviders}</legend>
-                                        {providerIds.map((id) => <Switch key={id} name={`provider_${id}`} label={labelOf(id)} />)}
-                                    </fieldset>
-                                )}
-                                {show('chatTitles') && <Switch name="chatTitles" label={t.settingsChatTitles} />}
-                                {show('threadEvents') && <Switch name="threadEvents" label={t.settingsThreadEvents} />}
-                            </div>
-                        </Form>
-                    </TabItem>
-                ),
-                hasAgents && (
-                    <TabItem key="subagents" label={t.settingsSubagents}>
-                        <AgenticoSubagentsSettings onStack={setStacked} />
-                    </TabItem>
-                ),
-                hasAgents && (
-                    <TabItem key="tools" label={t.settingsTools}>
-                        <AgenticoToolsSettings onStack={setStacked} />
-                    </TabItem>
-                ),
-                hasAgents && (
-                    <TabItem key="pages" label={t.settingsPages}>
-                        <AgenticoPagesSettings onStack={setStacked} />
-                    </TabItem>
-                ),
-                // CR-026: on the server of Agentico, Connections (Cloud, runners), Memory and Projects.
-                backend && me && (
-                    <TabItem key="connections" label={t.connectionsTab}>
-                        <AgenticoConnectionsTab backend={backend} me={me} onStack={setStacked} {...(connections ? { cloud: connections } : {})} />
-                    </TabItem>
-                ),
-                backend && me && (me.administers?.memories ?? me.role === 'platform') && (
-                    <TabItem key="memory" label={t.memoryTab}>
-                        <AgenticoMemoryTab backend={backend} onStack={setStacked} />
-                    </TabItem>
-                ),
-                backend && me && me.role !== 'member' && (
-                    <TabItem key="projects" label={t.projectsTab}>
-                        <AgenticoProjectsTab backend={backend} me={me} />
-                    </TabItem>
-                ),
-                connections && !backend && (
-                    <TabItem key="connectors" label={t.settingsConnectors}>
-                        <AIConnections {...connections} />
-                    </TabItem>
-                ),
-                // CR-024: the host's tabs, drawn by the host.
-                ...(tabs ?? []).map((extra) => (
-                    <TabItem key={`host-${extra.id}`} label={extra.label}>
-                        {extra.render()}
-                    </TabItem>
-                )),
-                ].filter(Boolean)}
+            <Tab key={`${turn}:${all.map((entry) => entry.id).join(',')}`} layout="left" defaultIndex={index} onChange={(next) => setActive(all[next]?.id)} contentClassName="min-w-0">
+                {top.map(item)}
+                {workspace.length > 0 && <TabGroup label={workspaceLabel}>{workspace.map(item)}</TabGroup>}
+                {app.length > 0 && <TabGroup label={t.panelApp}>{app.map(item)}</TabGroup>}
+                {host.map(item)}
             </Tab>
         </Modal>
     );
