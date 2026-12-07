@@ -50,7 +50,7 @@
 
 ## CR-037 — Pannello nuovo: gruppi, Panoramica, Attività, Da rivedere e budget nelle impostazioni
 
-**Stato:** 🔄 in progress (fatto in locale, 0.44.0 da pubblicare)
+**Stato:** 🔄 in progress (0.44.0 pubblicata il 7/12/2026; resta lo switch del workspace)
 **Issue:** [#37](https://github.com/sherpadvisorylab/llmnative-agentico/issues/37)
 **Priorità:** Alta
 **Dipende da:** CR-036 (viste Attività, Da rivedere, Panoramica, Budget), framework 3.24.0 (`TabGroup`)
