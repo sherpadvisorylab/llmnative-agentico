@@ -194,8 +194,9 @@ Lacune e cose da decidere (per la sessione con l'utente):
 - ~~D1–D6 da confermare~~: confermate il 5/12/2026 (D1 cambiata in "tutto in USD", D2–D6 come proposte).
 - Correggi usa un editor JSON del risultato, non ancora il modulo costruito dallo schema di uscita (§6.7): il framework
   non ha un modulo da JSON Schema; da proporre come CR del framework o da tenere così.
-- Nessuna UI per budget e limiti (§6.8), per le linee guida e le proposte del Revisore, né la cronologia nella scheda
-  dell'agente: solo le API. Vanno con il pannello nuovo (fase 7) o in una CR a parte.
+- ~~Nessuna UI per budget e limiti, linee guida e proposte~~: `AgenticoBudgets` (con gli avvisi) e `AgenticoGuidelines`
+  (proposte, Revisore) in 0.42.0 (6/12/2026), `tests/unit/budgetsGuidelinesViews.test.tsx`; da vedere a occhio in un'app
+  (il CRM ha ancora tetto e Revisore suoi). Resta la cronologia nella scheda dell'agente (pannello nuovo, fase 7).
 - La chat che chiede conferma prima di ogni lancio oltre il budget è della fase 5 (oggi la chat non lancia gli agenti
   del server): qui c'è `confirmOverBudget` nel contratto.
 - `purge`, `forget`, la Panoramica e le proposte leggono la lista intera di una collezione: con `query` del database

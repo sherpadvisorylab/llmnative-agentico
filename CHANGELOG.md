@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-07
+
+### Added
+- `<AgenticoBudgets backend locale agents? />` (CR-036, §6.8): the spend of the month in USD, the budget of each
+  project and the limit of each key that pays with what they spent and the share used (a key at its limit marked
+  exhausted), the alert thresholds and the fallback rates per agent, edited by an admin in one form; then the alerts,
+  open ones to close and the closed ones with who closed them.
+- `<AgenticoGuidelines backend agents agent? locale />` (CR-036, §6.7): for an agent of the app, the guidelines approved
+  in the project (an admin removes them), the open proposals with their reason, errors and trial on the decided cases,
+  current and proposed side by side (approve, reject), those decided before, a person's proposal and the Reviewer to
+  run, saying why it proposed nothing.
+- `<AgenticoOverview onOpenGuidelines? />`: a proposal to decide opens the guidelines of its agent.
+
+### Fixed
+- A spend alert kept its amount to the cent: a budget of a few cents warned of a spend of $0 (now to the millionth).
+
 ## [0.41.1] - 2026-12-05
 
 ### Added

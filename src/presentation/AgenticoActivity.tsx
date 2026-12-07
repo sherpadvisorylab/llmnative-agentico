@@ -8,17 +8,10 @@ import type { AgenticoActivityClient, AgenticoActivityFilter, AgenticoActivityOv
 import type { AgentActivity, AgentReview } from '../domain/agentActivity';
 import type { AgentRun } from '../domain/agentRun';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
-
-const reasonOf = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure));
+import { alertText, money, reasonOf } from './activityFormat';
 
 function useClient(backend: AgenticoBackend): AgenticoActivityClient | null {
     return backend.activity ?? null;
-}
-
-/** Costs and budgets are in USD (D1 of CR-036). */
-function money(value: number | undefined, locale?: string): string {
-    if (typeof value !== 'number') return '—';
-    return new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', maximumFractionDigits: value > 0 && value < 0.01 ? 4 : 2 }).format(value);
 }
 
 function statusBadge(t: AgenticoDict, run: Pick<AgentRun, 'status' | 'confidence'>) {
@@ -308,8 +301,11 @@ export function AgenticoReviewQueue({ backend, locale, project, onCount }: { bac
     );
 }
 
-/** The overview: activity of 30 days, what is to review, the spend of the month against the budget, and what is to do. */
-export function AgenticoOverview({ backend, locale, onOpenReviews }: { backend: AgenticoBackend; locale?: string; onOpenReviews?: (project: string) => void }) {
+/**
+ * The overview: activity of 30 days, what is to review, the spend of the month against the budget, and what is to do.
+ * `onOpenReviews` and `onOpenGuidelines`: where the app shows the queue of a project and the guidelines of an agent.
+ */
+export function AgenticoOverview({ backend, locale, onOpenReviews, onOpenGuidelines }: { backend: AgenticoBackend; locale?: string; onOpenReviews?: (project: string) => void; onOpenGuidelines?: (agent: string) => void }) {
     const t = useAgenticoI18n();
     const client = useClient(backend);
     const [overview, setOverview] = useState<AgenticoActivityOverview | null>(null);
@@ -369,10 +365,7 @@ export function AgenticoOverview({ backend, locale, onOpenReviews }: { backend: 
                                     );
                                 }
                                 if (item.kind === 'alert') {
-                                    const alert = item.alert;
-                                    const text = alert.kind === 'spend'
-                                        ? interpolate(t.overviewTodoSpend, { target: alert.target, threshold: String(alert.threshold ?? ''), value: String(alert.value), limit: String(alert.limit) })
-                                        : interpolate(t.overviewTodoFallbacks, { target: alert.target, value: String(alert.value), limit: String(alert.limit) });
+                                    const text = alertText(t, item.alert, locale);
                                     return (
                                         <li key={item.id} className="flex items-center gap-2">
                                             <Badge variant="warning">!</Badge>
@@ -381,7 +374,11 @@ export function AgenticoOverview({ backend, locale, onOpenReviews }: { backend: 
                                         </li>
                                     );
                                 }
-                                return <li key={item.id} className="text-sm">{interpolate(t.overviewTodoProposal, { agent: item.agent })}</li>;
+                                return (
+                                    <li key={item.id}>
+                                        <ActionButton variant="link" label={interpolate(t.overviewTodoProposal, { agent: item.agent })} onClick={() => onOpenGuidelines?.(item.agent)} />
+                                    </li>
+                                );
                             })}
                         </ul>
                     </Card>

@@ -345,7 +345,8 @@ export function createActivity(options: AgentActivityOptions) {
                     target,
                     ...(organization ? { organization } : {}),
                     ...(project ? { project } : {}),
-                    value: Math.round(spent * 100) / 100,
+                    // To the millionth of a dollar: a small budget spends less than a cent.
+                    value: Math.round(spent * 1_000_000) / 1_000_000,
                     limit,
                     threshold: crossed,
                     at: at.toISOString(),
