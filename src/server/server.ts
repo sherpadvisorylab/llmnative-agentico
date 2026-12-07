@@ -60,6 +60,11 @@ export type AgenticoServerOptions = {
      * declarative ones (D3: its own connections until phase 5); `tools`: its tools with their effect; `hooks`: what
      * the app adds to a run. Absent: no agents here (the routes answer 404).
      */
+    /**
+     * CR-038: who sees the chats kept on the server — `organization` (default): the people of the organization of a
+     * scope; `person`: only who wrote them (an app whose chats are private, as the CMS).
+     */
+    chats?: 'organization' | 'person';
     agents?: {
         code?: AgentCode[];
         /**
@@ -517,19 +522,21 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         }
         if (area === 'chats' && !id) {
             const scopeId = url.searchParams.get('scope') ?? '';
+            // The owner of the chats: the organization, or the person in it.
+            const chatsOwner = options.chats === 'person' ? `${own}|${identity.user.id}` : own;
             if (method === 'GET') {
                 if (!scopeId) throw new HttpError(400, 'scope required');
-                return json(200, { chats: await personal.chats.list(own, scopeId) });
+                return json(200, { chats: await personal.chats.list(chatsOwner, scopeId) });
             }
             if (method === 'PUT') {
-                await personal.chats.save(own, (await body(request)).chat);
+                await personal.chats.save(chatsOwner, (await body(request)).chat);
                 return json(200, { ok: true });
             }
             if (method === 'DELETE') {
                 const subagent = url.searchParams.get('subagent') ?? '';
                 const entity = url.searchParams.get('entity') ?? '';
                 if (!scopeId || !subagent || !entity) throw new HttpError(400, 'scope, subagent and entity required');
-                await personal.chats.remove(own, scopeId, subagent, entity);
+                await personal.chats.remove(chatsOwner, scopeId, subagent, entity);
                 return json(200, { ok: true });
             }
         }

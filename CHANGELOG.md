@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-08
+
+### Added
+- `createAgenticoServer({ chats: 'person' })`: the chats kept on the server are only of who wrote them (an app whose
+  chats are private, as the CMS); `'organization'` (the default) shares them with the people of the organization.
+
 ## [0.45.0] - 2026-12-07
 
 ### Added

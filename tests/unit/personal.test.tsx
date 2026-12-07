@@ -13,9 +13,9 @@ const ANNA: AgenticoIdentity = { user: { id: 'anna' }, role: 'member', app: 'crm
 const BOB: AgenticoIdentity = { user: { id: 'bob' }, role: 'member', app: 'crm', organization: 'acme', project: 'crm' };
 const EVE: AgenticoIdentity = { user: { id: 'eve' }, role: 'admin', app: 'crm', organization: 'other', project: 'crm' };
 
-function setup() {
+function setup(chats?: 'person') {
     let who = ANNA;
-    const server = createAgenticoServer({ identity: async () => who, ...memoryStores(), platformName: 'Test', basePath: '/api', naming: 'organization' });
+    const server = createAgenticoServer({ identity: async () => who, ...memoryStores(), platformName: 'Test', basePath: '/api', naming: 'organization', ...(chats ? { chats } : {}) });
     const fetchImpl = ((input: string | URL | Request, init?: RequestInit) => server.handle(new Request(input, init))) as typeof fetch;
     // Each call is another browser: nothing shared but the server.
     const browser = (identity: AgenticoIdentity) => {
@@ -46,6 +46,16 @@ describe('the settings and the chats on the server (AC3)', () => {
         expect(await browser(EVE).chats!().load('leads')).toEqual([]);
         await browser(BOB).chats!().remove('leads', 'leadClassifier', 'L1');
         expect((await browser(ANNA).chats!().load('leads')).map((item) => item.entityId)).toEqual(['L2']);
+    });
+
+    it('with chats "person" each person sees only the chats they wrote', async () => {
+        const { browser } = setup('person');
+        await browser(ANNA).chats!().save(chat('L1'));
+        await browser(BOB).chats!().save(chat('L2'));
+        expect((await browser(ANNA).chats!().load('leads')).map((item) => item.entityId)).toEqual(['L1']);
+        expect((await browser(BOB).chats!().load('leads')).map((item) => item.entityId)).toEqual(['L2']);
+        await browser(BOB).chats!().remove('leads', 'leadClassifier', 'L1');
+        expect((await browser(ANNA).chats!().load('leads')).map((item) => item.entityId)).toEqual(['L1']);
     });
 
     it('the panel reads the settings from the server, and moves there once what this browser had', async () => {
