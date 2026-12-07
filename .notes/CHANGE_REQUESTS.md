@@ -125,7 +125,7 @@ nella modifica di una connessione (oggi in Budget e avvisi); la tabella di Attiv
 
 ## CR-038 — Sorgente unica sul server di Agentico: chiavi del Cloud, modelli del progetto, chat e pagine
 
-**Stato:** 🔄 in progress (0.45.0 pronta, da pubblicare)
+**Stato:** 🔄 in progress (0.45.0 pubblicata il 7/12/2026; restano le migrazioni delle app)
 **Issue:** [#38](https://github.com/sherpadvisorylab/llmnative-agentico/issues/38)
 **Priorità:** Alta
 **Dipende da:** CR-037
