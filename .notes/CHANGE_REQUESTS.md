@@ -44,7 +44,7 @@
 | [CR-035](#cr-035--scheda-del-sotto-agente-registro-sul-server-e-contratto-unico) | Scheda del sotto agente, registro sul server e contratto unico | Alta | CR-031, CR-034 | 🔄 |
 | [CR-036](#cr-036--registro-delle-attività-costi-e-budget-revisione-correzioni-e-revisore) | Registro delle attività, costi e budget, revisione, correzioni e Revisore | Alta | CR-035 | 🔄 |
 | [CR-037](#cr-037--pannello-nuovo-gruppi-panoramica-attività-da-rivedere-e-budget-nelle-impostazioni) | Pannello nuovo: gruppi, Panoramica, Attività, Da rivedere e budget nelle impostazioni | Alta | CR-036, framework 3.24.0 | 🔄 |
-| [CR-038](#cr-038--sorgente-unica-sul-server-di-agentico-chiavi-del-cloud-modelli-del-progetto-chat-e-pagine) | Sorgente unica sul server di Agentico: chiavi del Cloud, modelli del progetto, chat e pagine | Alta | CR-037 | ⬜ |
+| [CR-038](#cr-038--sorgente-unica-sul-server-di-agentico-chiavi-del-cloud-modelli-del-progetto-chat-e-pagine) | Sorgente unica sul server di Agentico: chiavi del Cloud, modelli del progetto, chat e pagine | Alta | CR-037 | 🔄 |
 
 ---
 
@@ -125,7 +125,7 @@ nella modifica di una connessione (oggi in Budget e avvisi); la tabella di Attiv
 
 ## CR-038 — Sorgente unica sul server di Agentico: chiavi del Cloud, modelli del progetto, chat e pagine
 
-**Stato:** ⬜ todo
+**Stato:** 🔄 in progress (0.45.0 pronta, da pubblicare)
 **Issue:** [#38](https://github.com/sherpadvisorylab/llmnative-agentico/issues/38)
 **Priorità:** Alta
 **Dipende da:** CR-037
@@ -167,17 +167,38 @@ pacchetto del runner (D7); registrazione degli agenti di Playbook (D3); MCP (fas
 
 ### Criteri di accettazione
 
-- [ ] AC1: una chiave del Cloud salvata dal pannello sta nei segreti di Agentico, mai in una risposta; la porta di un
+- [x] AC1: una chiave del Cloud salvata dal pannello sta nei segreti di Agentico, mai in una risposta; la porta di un
   host la usa senza store suo; il limite per chiave e la spesa del mese si vedono nella sua modifica.
-- [ ] AC2: dato un progetto con soglia 0,9 e 2 tentativi per un agente, un lancio usa quei valori; senza, quelli della
+- [x] AC2: dato un progetto con soglia 0,9 e 2 tentativi per un agente, un lancio usa quei valori; senza, quelli della
   scheda; la riga dice l'origine.
-- [ ] AC3: impostazioni e storico delle chat di una persona stanno sul server di Agentico e la seguono su un altro
+- [x] AC3: impostazioni e storico delle chat di una persona stanno sul server di Agentico e la seguono su un altro
   browser.
-- [ ] AC4: una regola delle Pagine modificata vale per tutte le organizzazioni dell'app; "Prova un percorso" evidenzia
+- [x] AC4: una regola delle Pagine modificata vale per tutte le organizzazioni dell'app; "Prova un percorso" evidenzia
   la regola che vale.
-- [ ] AC5: `onAlert` riceve gli importi in USD e nella valuta del workspace.
-- [ ] AC6: `importFromHost` due volte scrive una volta; un valore già in Agentico resta.
+- [x] AC5: `onAlert` riceve gli importi in USD e nella valuta del workspace.
+- [x] AC6: `importFromHost` due volte scrive una volta; un valore già in Agentico resta.
 - [ ] AC7: rilascio; `docs/parita/*.md` con la riga "Dopo" per le righe spostate.
+
+### Stato (7/12/2026)
+
+Fatto in locale, 0.45.0 (gate verdi: typecheck, 51 file / 273 test, build):
+- AC1: `createConnectionsModelPort` (predefinita senza `agents.model`), chiavi dell'organizzazione del lancio in ordine,
+  salta la chiave al limite del mese e quella che fallisce; spesa e limite per chiave nella modale del provider
+  (`AgenticoKeySpend`). Test `tests/server/modelPort.test.ts`, `tests/unit/keySpend.test.tsx`.
+- AC2: `agentico_models`, `GET|PUT agents/-/models`, editor in Progetti (`AgenticoProjectModels`), richiesta → progetto →
+  hook dell'app → scheda, tetto giornaliero dei ripieghi. Test `tests/server/projectModels.test.ts`, pannello in
+  `settingsPanel.test.tsx`.
+- AC3: `me/settings` e `chats` sul server, predefiniti con un backend; le impostazioni del browser spostate una volta.
+  Test `tests/unit/personal.test.tsx`.
+- AC4: `routing` per app, modificato dalla piattaforma, sola lettura per gli altri; "Prova un percorso" era già nelle
+  Pagine. Test `tests/unit/serverRouting.test.tsx`.
+- AC5: `AgentAlert.display` e `GET|PUT agents/-/currency`.
+- AC6: `server.importFromHost`. Test `tests/server/importFromHost.test.ts`.
+
+Resta: AC7 (rilascio 0.45.0; la riga "Dopo" di `docs/parita/*.md` si scrive con la migrazione di ogni app: CRM #415,
+CMS #2, Playbook #4). Note: il framework non ha un prompt di sistema in `complete`: la porta delle chiavi mette
+l'istruzione in testa al messaggio (da proporre al framework); il modello della chat del progetto è salvato ma la chat lo
+userà quando le chat passeranno dal server (oggi parte dalle impostazioni della persona).
 
 ---
 

@@ -23,6 +23,7 @@ import {
     useI18n,
 } from '@llmnative/react';
 import type { AIConnectionsProps } from '@llmnative/react';
+import { AgenticoKeySpend } from './AgenticoKeySpend';
 import type { RunnerProvider, RunnerStatus } from '@llmnative/runner/client';
 import { AddRunner, RunnerAccounts, textsFor, type RunnerEntry } from '@llmnative/runner/ui';
 import type { AgenticoBackend, AgenticoMe, AgenticoMemory, AgenticoMemoryCheck, AgenticoMemoryNamespace, AgenticoNamespaceRow, AgenticoRunnerCoolify, AgenticoRunnerDefault, AgenticoRunnerUpdate } from '../backend/agenticoBackend';
@@ -113,7 +114,18 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack }: { backen
             </div>
             {open === 'cloud' && (
                 <Modal title={t.cloudTitle} position="right" size="xl" onClose={close} footer={<ActionButton variant="link" label={t.settingsClose} onClick={close} />}>
-                    <AIConnections {...(cloud ?? {})} store={store} readOnly={cloud?.readOnly ?? me.role === 'member'} />
+                    <AIConnections
+                        {...(cloud ?? {})}
+                        store={store}
+                        readOnly={cloud?.readOnly ?? me.role === 'member'}
+                        renderProvider={(provider) => (
+                            <>
+                                {cloud?.renderProvider?.(provider)}
+                                {/* CR-038: the keys kept in Agentico, with their spend and limit (not those of an app's store). */}
+                                {!cloud?.store && backend.activity && me.role !== 'member' && <AgenticoKeySpend provider={provider} store={store} client={backend.activity} locale={locale} />}
+                            </>
+                        )}
+                    />
                 </Modal>
             )}
             {open === 'mine' && (

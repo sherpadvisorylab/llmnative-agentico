@@ -189,13 +189,19 @@ export function createConnections(deps: ConnectionsDeps) {
             await write(record);
         },
 
-        /** The adapter of a provider with its first account: what the server answers with. */
-        async adapter(namespace: string, provider: string): Promise<AIProviderAdapter | null> {
+        /** The adapter of a provider with an account (absent: its first): what the server answers with. */
+        async adapter(namespace: string, provider: string, accountId?: string): Promise<AIProviderAdapter | null> {
             const record = await read(namespace);
             const found = record.providers.find((item) => item.id === provider);
-            const account = found?.accounts[0];
+            const account = accountId ? found?.accounts.find((item) => item.id === accountId) : found?.accounts[0];
             if (!found || !account) return null;
             return adapterOf(provider, await fieldsOf(namespace, found, account));
+        },
+
+        /** CR-038: the accounts of a provider in the order they are used (never a key). */
+        async accounts(namespace: string, provider: string): Promise<Array<{ id: string; label?: string }>> {
+            const found = (await read(namespace)).providers.find((item) => item.id === provider);
+            return (found?.accounts ?? []).map(({ id, label }) => ({ id, ...(label ? { label } : {}) }));
         },
 
         async models(namespace: string, provider: string): Promise<AIModelDescriptor[]> {

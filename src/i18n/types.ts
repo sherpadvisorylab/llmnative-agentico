@@ -400,6 +400,35 @@ export interface AgenticoDict {
     projectsBudgetAtLimit: string;
     projectsBudgetEdit: string;
     projectsBudgetHelp: string;
+    /** CR-038: the models of a project. */
+    modelsTitle: string;
+    modelsHelp: string;
+    modelsChat: string;
+    modelsChatHelp: string;
+    modelsModel: string;
+    modelsFallback: string;
+    modelsEffort: string;
+    modelsThreshold: string;
+    modelsRetries: string;
+    modelsFallbacksPerDay: string;
+    modelsFallbacksPerDayHelp: string;
+    modelsNoCap: string;
+    modelsNone: string;
+    modelsUseDefault: string;
+    modelsNotListed: string;
+    modelsOutsideEu: string;
+    modelsOutsideEuHint: string;
+    modelsOriginProject: string;
+    modelsOriginApp: string;
+    modelsOriginCard: string;
+    modelsOriginDefault: string;
+    modelsNoAgents: string;
+    /** CR-038: the spend and limit of each Cloud key. */
+    keysSpendTitle: string;
+    keysSpendAccount: string;
+    keysSpendLimit: string;
+    keysSpendAtLimit: string;
+    keysSpendHelp: string;
     routingFieldTools: string;
     routingToolsEverywhereNote: string;
     routingFieldAllSubagents: string;

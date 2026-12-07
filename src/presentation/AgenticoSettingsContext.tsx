@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { AIConnectionsProps } from '@llmnative/react';
 import type { AgenticoBackend } from '../backend/agenticoBackend';
+import { adoptEntityChatBackend } from '../domain/entityChatStore';
 import type { AgentExecutorModel } from '../domain/agentDefinition';
 import {
     browserSettingsStore,
@@ -76,7 +77,15 @@ export const AGENTICO_HASH = '#agentico';
 const AgenticoSettingsContext = createContext<AgenticoSettingsContextValue | null>(null);
 
 export function AgenticoSettingsProvider({ config, children }: { config?: AgenticoSettingsConfig; children: React.ReactNode }) {
-    const store = config?.store ?? browserSettingsStore;
+    // CR-038: the store of the app, else the server of Agentico (the settings follow the person), else this browser.
+    const backend = config?.backend;
+    const store = useMemo(() => config?.store ?? backend?.settingsStore?.() ?? browserSettingsStore, [config?.store, backend]);
+    // The chats too are kept on the server of Agentico, when the app keeps them nowhere else: set while rendering, as
+    // the chats of the children sync in their first effects (they run before this provider's).
+    useMemo(() => {
+        const chats = backend?.chats?.();
+        if (chats) adoptEntityChatBackend(chats);
+    }, [backend]);
     const [saved, setSaved] = useState<Partial<AgenticoSettings>>({});
     const [isOpen, setIsOpen] = useState(false);
     const [tab, setTab] = useState<AgenticoPanelTab | undefined>(undefined);
@@ -96,7 +105,17 @@ export function AgenticoSettingsProvider({ config, children }: { config?: Agenti
     }, []);
     useEffect(() => {
         let live = true;
-        store.load().then((values) => { if (live) setSaved(values ?? {}); }, () => undefined);
+        store.load().then(async (values) => {
+            let loaded = values ?? {};
+            // CR-038: what this browser kept before the server did, moved there once.
+            if (store !== browserSettingsStore && !Object.keys(loaded).length) {
+                const before = await browserSettingsStore.load();
+                if (Object.keys(before).length) {
+                    await store.save(before).then(() => { loaded = before; }, () => undefined);
+                }
+            }
+            if (live) setSaved(loaded);
+        }, () => undefined);
         return () => { live = false; };
     }, [store]);
     const fixedKey = JSON.stringify(config?.fixed ?? {});

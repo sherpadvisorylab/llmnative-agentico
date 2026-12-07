@@ -11,6 +11,7 @@ import {
     type AgentActivity, type AgentAlert, type AgentBudgets, type AgentCorrection, type AgentGuidelines, type AgentPricing, type AgentProposal, type AgentReview,
 } from '../domain/agentActivity';
 import { agenticoLearningPromptsEn, type AgenticoLearningPrompts } from '../domain/prompts';
+import { cleanProjectModels, type AgentModelChoice, type AgentProjectModels } from '../domain/projectModels';
 import type { AgenticoRecords } from './ports';
 import { queryRecords } from './stores';
 import type { AgentServerTool } from './agents';
@@ -22,6 +23,8 @@ export const GUIDELINES = 'agentico_guidelines';
 export const PROPOSALS = 'agentico_proposals';
 export const ALERTS = 'agentico_alerts';
 export const BUDGETS = 'agentico_budgets';
+/** CR-038: the models of a project (its key: `organization/project`, as the budgets). */
+export const MODELS = 'agentico_models';
 
 /** The agent of Agentico that proposes guidelines from the corrections (the Reviewer). */
 export const REVIEWER_AGENT = 'agenticoReviewer';
@@ -97,6 +100,13 @@ export class AgentActivityError extends Error {
 }
 
 const organizationKey = (organization: string | undefined) => organization ?? '-';
+/** An amount in USD and its limit in a currency, to the cent. */
+const displayAmounts = (currency: { code: string; perUsd: number }, value: number, limit: number) => ({
+    code: currency.code,
+    perUsd: currency.perUsd,
+    value: Math.round(value * currency.perUsd * 100) / 100,
+    limit: Math.round(limit * currency.perUsd * 100) / 100,
+});
 const json = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const random = () => Math.random().toString(36).slice(2, 10);
 
@@ -305,6 +315,45 @@ export function createActivity(options: AgentActivityOptions) {
         });
     }
 
+    // ── The models of a project (CR-038) ──
+
+    type ModelsRecord = AgentProjectModels & { id: string; updatedAt?: string; updatedBy?: string };
+
+    /** The models of a project (by its key), as saved; empty when none. */
+    async function getModels(project: string): Promise<AgentProjectModels> {
+        const saved = await records.get<ModelsRecord>(MODELS, project);
+        if (!saved) return {};
+        const { id: _id, updatedAt: _at, updatedBy: _by, ...models } = saved;
+        return models;
+    }
+
+    async function setModels(project: string, given: unknown, by: string): Promise<AgentProjectModels> {
+        if (!project || project.length > 300) throw new AgentActivityError('invalid', 'project: its key');
+        let models: AgentProjectModels;
+        try {
+            models = cleanProjectModels(given);
+        } catch (failure) {
+            throw new AgentActivityError('invalid', String((failure as Error).message));
+        }
+        await records.put<ModelsRecord>(MODELS, { id: project, ...models, updatedAt: now().toISOString(), updatedBy: by });
+        return models;
+    }
+
+    /** The row of an agent in the models of the project of a request (absent: none). */
+    async function modelsFor(agent: string, request: AgentRunRequest): Promise<AgentModelChoice | undefined> {
+        const project = projectBudgetKey(request.context);
+        if (!project) return undefined;
+        return (await getModels(project)).agents?.[agent];
+    }
+
+    /** The runs of an agent in the project of a request that went to the fallback model today (UTC). */
+    async function fallbacksToday(agent: string, request: AgentRunRequest): Promise<number> {
+        const project = projectBudgetKey(request.context);
+        const today = dayOf(now().toISOString());
+        const rows = await rowsSince(request.context?.organization, `${today}T00:00:00.000Z`);
+        return rows.filter((row) => !row.trial && row.agent === agent && projectBudgetKey(row.context) === project && row.attempts.some((attempt) => attempt.fallback)).length;
+    }
+
     // ── Alerts ──
 
     /** An alert written once: told to the app first, kept only when that did not fail (tried again next time). */
@@ -360,6 +409,8 @@ export function createActivity(options: AgentActivityOptions) {
                     value: Math.round(spent * 1_000_000) / 1_000_000,
                     limit,
                     threshold: crossed,
+                    // CR-038: the amounts in the currency of the organization too, for the mails of the app.
+                    ...(budgets.currency ? { display: displayAmounts(budgets.currency, spent, limit) } : {}),
                     at: at.toISOString(),
                 };
                 if (await raise(alert)) raised.push(alert);
@@ -684,6 +735,7 @@ export function createActivity(options: AgentActivityOptions) {
         overBudget,
         keyAvailable,
         budgets: { get: getBudgets, set: setBudgets, spend: spendOf },
+        models: { get: getModels, set: setModels, of: modelsFor, fallbacksToday },
         checkAlerts,
         alerts,
         closeAlert,

@@ -10,6 +10,7 @@ import { agentSchemaError, type AgentSchema } from '../domain/agentSchema';
 import type { AgentAttempt, AgentPaidBy, AgentRun, AgentRunError, AgentRunRequest, AgentRunUsage, AgentWrite } from '../domain/agentRun';
 import type { AgenticoRecords } from './ports';
 import type { AgentActivityLog } from './activity';
+import { resolveModelChoice, type AgentModelChoice } from '../domain/projectModels';
 
 /** The outcomes saved for their `runId` (D4): only what idempotency needs; the activity log is `activity` (CR-036). */
 export const AGENT_RUNS = 'agentico_runs';
@@ -22,12 +23,17 @@ export type AgentModelPort = (request: {
     /** The schema of the whole answer (the envelope with the result inside). */
     schema: AgentSchema;
     effort?: 'low' | 'medium' | 'high' | 'max';
+    /** CR-038: where the run is (the organization whose keys pay, the project). */
+    context?: AgentRunRequest['context'];
 }) => Promise<{ output: unknown; inputTokens?: number; outputTokens?: number; paidBy?: AgentPaidBy; costUsd?: number }>;
 
 /** What the app adds to a run. Each hook is optional; a hook that fails is logged and the run goes on without it. */
 export interface AgentRunHooks {
-    /** The settings of the app for the agent (its admin may change model, fallback, threshold, retries). */
-    settings?(card: AgentSpec, request: AgentRunRequest): Promise<Partial<Pick<NonNullable<AgentSpec['defaults']>, 'model' | 'fallbackModel' | 'threshold' | 'retries'>>>;
+    /**
+     * The settings of the app for the agent (its admin may change model, fallback, threshold, retries). CR-038: the
+     * models of the project in Agentico come first; this is what the app had before them.
+     */
+    settings?(card: AgentSpec, request: AgentRunRequest): Promise<Partial<Pick<AgentModelChoice, 'model' | 'fallbackModel' | 'threshold' | 'retries' | 'effort' | 'fallbacksPerDay'>>>;
     /**
      * Texts appended to the instruction, as given (each with its own separator): guidelines, examples of past
      * decisions. A trial gets `trial` true (and `request.options.guidelines` when it tries new ones).
@@ -128,7 +134,6 @@ export type AgentRunnerDeps = {
     log?: (event: string, details: Record<string, unknown>) => void;
 };
 
-const DEFAULT_RETRIES = 2;
 const RUN_ID = /^[A-Za-z0-9_.:-]{1,200}$/;
 /** Errors of the request itself: not saved for the `runId`, a corrected request may run. */
 const NOT_SAVED: ReadonlySet<AgentRunError> = new Set(['unknown-agent', 'unknown-command', 'invalid-input', 'not-declarative', 'over-budget']);
@@ -271,12 +276,16 @@ export function createAgentRunner(deps: AgentRunnerDeps) {
             if (!deps.model) return failed('unavailable', 'no model port', fingerprint);
             const callModel = deps.model;
 
+            // CR-038: the request, then the models of the project, then the app, then the card.
             const settings = deps.hooks?.settings ? await safely('settings', card.id, () => deps.hooks!.settings!(card, request), {}) : {};
-            const model = request.options?.model ?? settings.model ?? card.defaults?.model;
-            const fallbackModel = settings.fallbackModel ?? card.defaults?.fallbackModel;
-            const threshold = settings.threshold ?? card.defaults?.threshold ?? 0;
-            const retries = settings.retries ?? card.defaults?.retries ?? DEFAULT_RETRIES;
-            const effort = request.options?.effort ?? card.defaults?.effort;
+            const project = deps.activity ? await safely('models', card.id, () => deps.activity!.models.of(card.id, request), undefined) : undefined;
+            const chosen = resolveModelChoice({
+                request: { ...(request.options?.model ? { model: request.options.model } : {}), ...(request.options?.effort ? { effort: request.options.effort } : {}) },
+                project,
+                app: settings,
+                card: card.defaults,
+            }).values;
+            const { model, fallbackModel, threshold, retries, effort } = chosen;
             if (!model) return failed('unavailable', 'no model', fingerprint);
 
             // What people taught it (CR-036) first, then what the app adds.
@@ -302,7 +311,7 @@ export function createAgentRunner(deps: AgentRunnerDeps) {
                     const entry: AgentAttempt = { model: phaseModel, fallback, attempt, status: 'error', confidence: null, inputTokens: 0, outputTokens: 0, at: now().toISOString() };
                     let answer: Answer | null = null;
                     try {
-                        const response = await callModel({ model: phaseModel, system, message, schema, ...(effort ? { effort } : {}) });
+                        const response = await callModel({ model: phaseModel, system, message, schema, ...(effort ? { effort } : {}), ...(request.context ? { context: request.context } : {}) });
                         entry.inputTokens = Number(response.inputTokens) || 0;
                         entry.outputTokens = Number(response.outputTokens) || 0;
                         if (response.paidBy) entry.paidBy = response.paidBy;
@@ -348,11 +357,21 @@ export function createAgentRunner(deps: AgentRunnerDeps) {
                 attempts,
             });
 
+            /** CR-038: the daily cap of fallbacks of the project (a run past it keeps the first answer). */
+            const fallbackAllowed = async () => {
+                const cap = chosen.fallbacksPerDay;
+                if (typeof cap !== 'number' || !deps.activity) return true;
+                const used = await safely('fallbacks', card.id, () => deps.activity!.models.fallbacksToday(card.id, request), 0);
+                if (used < cap) return true;
+                log('agent fallback cap reached', { agent: card.id, project: request.context?.project, cap });
+                return false;
+            };
+
             let outcome: AgentRun;
             const first = await phase(model, false);
             if (!first) outcome = { ...failed('unavailable', attempts.at(-1)?.error, fingerprint), usage: usage(), attempts };
             else if (trial || first.confidence >= threshold) outcome = answered(first.confidence >= threshold ? 'ok' : 'below-threshold', first, false);
-            else if (!fallbackModel) outcome = answered('below-threshold', first, false);
+            else if (!fallbackModel || !(await fallbackAllowed())) outcome = answered('below-threshold', first, false);
             else {
                 const second = await phase(fallbackModel, true);
                 if (!second) outcome = { ...failed('unavailable', attempts.at(-1)?.error, fingerprint), fallback: true, usage: usage(), attempts };

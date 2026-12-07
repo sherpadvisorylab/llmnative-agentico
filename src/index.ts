@@ -42,6 +42,8 @@ export { agentSpecContent, agentSpecHash, agentFingerprint, canonicalJson, check
 export type { AgentSpec, AgentSpecCommand, AgentDefaults, AgentEnvelope, AgentTrigger } from './domain/agentSpec';
 export type { AgentAttempt, AgentCaller, AgentPaidBy, AgentRun, AgentRunContext, AgentRunError, AgentRunRequest, AgentRunStatus, AgentRunUsage, AgentWrite } from './domain/agentRun';
 export { dayOf, fallbackRates, inputSimilarity, learningScope, monthOf, monthlySpend, paidByKey, pickExamples, priceOf, projectBudgetKey, runCost } from './domain/agentActivity';
+export { checkModelChoice, cleanProjectModels, resolveModelChoice } from './domain/projectModels';
+export type { AgentEffort, AgentModelChoice, AgentModelField, AgentModelOrigin, AgentProjectModels, ResolvedModelChoice } from './domain/projectModels';
 export type { AgentActivity, AgentAlert, AgentAlertKind, AgentBudgets, AgentCorrection, AgentGuidelines, AgentModelPrice, AgentPricing, AgentProposal, AgentProposalStatus, AgentReview, AgentReviewStatus } from './domain/agentActivity';
 export { renderSubagentCli, renderRegistryCli } from './domain/cli/renderManifestCli';
 export { applyMicroPrompts, MICRO_PROMPT_REGISTRY, SUMMARY_MICRO_PROMPT } from './domain/microPrompts';
@@ -177,6 +179,7 @@ export {
     type AgenticoActivityFilter,
     type AgenticoActivityOverview,
     type AgenticoBudgetsView,
+    type AgenticoAgentCard,
     type AgenticoBackendOptions,
     type AgenticoMe,
     type AgenticoMemory,

@@ -9,6 +9,9 @@ import { createMemories, MemoryError, type MemoryEntry, type MemoryViewer } from
 import { APP_ID, inProject, memoryNamespace, namespaceOf, NamespaceError, ORGANIZATION_ID, organizationId, PROJECT_REF, tenantOf } from './namespace';
 import type { AgenticoIdentity, AgenticoKnownProject, AgenticoKnownTenant, AgenticoRecords, AgenticoRole, AgenticoSecrets } from './ports';
 import { createAgentRunner, type AgentModelPort, type AgentRunHooks, type AgentServerTool } from './agents';
+import { createConnectionsModelPort } from './modelPort';
+import { PersonalError, createPersonal } from './personal';
+import { importFromHost, type AgenticoHostImport } from './importFromHost';
 import { AgentRegistryError, createAgentRegistry, type AgentCode, type AgentEntry, type AgentScope } from './agentRegistry';
 import type { AgentRunRequest } from '../domain/agentRun';
 import type { AgentSpec } from '../domain/agentSpec';
@@ -59,7 +62,13 @@ export type AgenticoServerOptions = {
      */
     agents?: {
         code?: AgentCode[];
+        /**
+         * CR-038: absent, the agents answer with the Cloud keys kept in Agentico (`createConnectionsModelPort`): those
+         * of the organization of the run, else of `namespace`. A port of the app still wins (until it migrates).
+         */
         model?: AgentModelPort;
+        /** CR-038: the connections that pay for a run without an organization (an app without organizations: the app). */
+        namespace?: string;
         tools?: AgentServerTool[];
         hooks?: AgentRunHooks;
         /**
@@ -136,6 +145,8 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
     const { records, secrets } = options;
     const log = options.log ?? (() => undefined);
     const fetchImpl = options.fetch ?? fetch;
+    // CR-038: the settings of the chats of each person and the chats, kept here.
+    const personal = createPersonal({ records, ...(options.now ? { now: () => new Date(options.now!()) } : {}) });
     const connections = createConnections({ records, secrets, ...(options.adapter ? { adapter: options.adapter } : {}) });
     const memories = createMemories({ records, secrets, fetch: fetchImpl, ...(options.now ? { now: options.now } : {}) });
     const fleets = new Map<string, ReturnType<typeof createFleet>>();
@@ -183,7 +194,12 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             code: (id) => agentRegistry.code(id),
             records,
             log,
-            ...(options.agents!.model ? { model: options.agents!.model } : {}),
+            model: options.agents!.model ?? createConnectionsModelPort({
+                connections,
+                namespace: (context) => context?.organization ?? options.agents!.namespace,
+                ...(activity ? { keyAvailable: activity.keyAvailable } : {}),
+                log,
+            }),
             ...(options.agents!.tools ? { tools: options.agents!.tools } : {}),
             ...(options.agents!.hooks ? { hooks: options.agents!.hooks } : {}),
             ...(options.now ? { now: () => new Date(options.now!()) } : {}),
@@ -392,6 +408,35 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 return json(200, await activity.budgets.get(organization));
             }
         }
+        // CR-038: the currency of the organization (to show and write amounts; they stay in USD): read by everyone in
+        // it, set by its admins.
+        if (sub === 'currency' && !subId) {
+            const organization = platform ? query('organization') ?? scope.organization : scope.organization;
+            if (method === 'GET') return json(200, { currency: (await activity.budgets.get(organization)).budgets.currency ?? null });
+            if (method === 'PUT') {
+                need(identity, 'admin');
+                const given = (await body(request)).currency as { code?: unknown; perUsd?: unknown } | null | undefined;
+                const { currency: _before, ...rest } = (await activity.budgets.get(organization)).budgets;
+                await activity.budgets.set(organization, { ...rest, ...(given ? { currency: given as never } : {}) }, by);
+                log('agent currency set', { organization: organization ?? '-', by });
+                return json(200, { currency: (await activity.budgets.get(organization)).budgets.currency ?? null });
+            }
+        }
+        // CR-038: the models of a project (its key `organization/project`), for the admins of its organization.
+        if (sub === 'models' && !subId) {
+            need(identity, 'admin');
+            const given = method === 'PUT' ? await body(request) : {};
+            const project = String((method === 'PUT' ? given.project : query('project')) ?? '');
+            const organization = platform ? undefined : scope.organization;
+            const ours = platform || (organization ? project.startsWith(`${organization}/`) : !project.includes('/'));
+            if (!project || !ours) throw new HttpError(400, 'project: the key of a project of the organization');
+            if (method === 'GET') return json(200, { project, models: await activity.models.get(project) });
+            if (method === 'PUT') {
+                const models = await activity.models.set(project, given.models, by);
+                log('agent models set', { project, by });
+                return json(200, { project, models });
+            }
+        }
         if (sub === 'alerts') {
             need(identity, 'admin');
             if (!subId && method === 'GET') return json(200, { alerts: await activity.alerts(orgViewer, query('all') !== 'true') });
@@ -453,6 +498,41 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         const scope = scopeOf(identity, naming);
         const project = scope.app;
         const own = scope.key;
+
+        // CR-038: the settings of the chats of the person (in this app), and the chats of a scope of the organization.
+        if (area === 'me' && id === 'settings' && !sub) {
+            if (method === 'GET') return json(200, { settings: await personal.settings.get(scope.app, identity.user.id) });
+            if (method === 'PUT') return json(200, { settings: await personal.settings.set(scope.app, identity.user.id, (await body(request)).settings) });
+        }
+        // CR-038 (§6.6.1): the Pages of the app, the same for all its organizations; the platform changes them.
+        if (area === 'routing' && !id) {
+            const editable = identity.role === 'platform';
+            if (method === 'GET') return json(200, { changes: await personal.routing.get(scope.app), editable });
+            if (method === 'PUT') {
+                need(identity, 'platform');
+                const changes = await personal.routing.set(scope.app, (await body(request)).changes, identity.user.id);
+                log('routing set', { app: scope.app, by: identity.user.id });
+                return json(200, { changes, editable });
+            }
+        }
+        if (area === 'chats' && !id) {
+            const scopeId = url.searchParams.get('scope') ?? '';
+            if (method === 'GET') {
+                if (!scopeId) throw new HttpError(400, 'scope required');
+                return json(200, { chats: await personal.chats.list(own, scopeId) });
+            }
+            if (method === 'PUT') {
+                await personal.chats.save(own, (await body(request)).chat);
+                return json(200, { ok: true });
+            }
+            if (method === 'DELETE') {
+                const subagent = url.searchParams.get('subagent') ?? '';
+                const entity = url.searchParams.get('entity') ?? '';
+                if (!scopeId || !subagent || !entity) throw new HttpError(400, 'scope, subagent and entity required');
+                await personal.chats.remove(own, scopeId, subagent, entity);
+                return json(200, { ok: true });
+            }
+        }
 
         if (area === 'me' && method === 'GET') {
             // Whether the namespace has a runner (its own, or a runner of the app it would be put on).
@@ -899,6 +979,11 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         activity,
         /** CR-035: the one contract, for the triggers of the app on the same server. */
         agents: agentRunner,
+        /**
+         * CR-038: what the app had in its own stores (keys, models of its projects, settings of the chats, Pages,
+         * currency), moved here; it may run at every start: a value already here is never overwritten.
+         */
+        importFromHost: (given: AgenticoHostImport) => importFromHost({ connections, personal, activity }, given),
         async handle(request: Request): Promise<Response> {
             const url = new URL(request.url);
             const base = (options.basePath ?? '').replace(/\/+$/, '');
@@ -917,6 +1002,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                     return json(status, { error: error.message });
                 }
                 if (error instanceof RunnerError) return json(502, { error: error.code });
+                if (error instanceof PersonalError) return json(400, { error: error.message });
                 if (error instanceof AgentActivityError) return json(error.code === 'invalid' ? 400 : error.code === 'not-found' ? 404 : 409, { error: error.message });
                 if (error instanceof AgentRegistryError) return json(error.code === 'invalid' ? 400 : error.code === 'not-found' ? 404 : 409, { error: error.message, ...(error.problems.length ? { problems: error.problems } : {}) });
                 log('agentico server error', { path, error: error instanceof Error ? error.name : 'error' });

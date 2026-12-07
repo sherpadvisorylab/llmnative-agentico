@@ -6,6 +6,7 @@ import { ActionButton, Alert, Badge, Form, Input, Modal, Percentage, Table, inte
 import type { AgenticoBackend, AgenticoBudgetsView, AgenticoMe, AgenticoProject } from '../backend/agenticoBackend';
 import { useAgenticoI18n } from '../i18n';
 import { currencyCode, fromUsd, money, reasonOf, toUsd } from './activityFormat';
+import { AgenticoProjectModels, type AgenticoModelOption } from './AgenticoProjectModels';
 
 type Row = { key: string; name: string; spent: number; limit?: number };
 
@@ -48,13 +49,21 @@ function BudgetEditor({ row, view, onSave, onClose }: { row: Row; view: Agentico
 }
 
 /** The budget of the month of each project of the organization, with what it spent; an admin changes it. */
-export function AgenticoProjectBudgets({ backend, me, locale, onStack }: { backend: AgenticoBackend; me: AgenticoMe; locale?: string; onStack?: (open: boolean) => void }) {
+export function AgenticoProjectBudgets({ backend, me, locale, onStack, models = [] }: {
+    backend: AgenticoBackend;
+    me: AgenticoMe;
+    locale?: string;
+    onStack?: (open: boolean) => void;
+    /** CR-038: the models the editor of the models of a project offers. */
+    models?: AgenticoModelOption[];
+}) {
     const t = useAgenticoI18n();
     const client = backend.activity ?? null;
     const [view, setView] = useState<AgenticoBudgetsView | null>(null);
     const [projects, setProjects] = useState<AgenticoProject[]>([]);
     const [organization, setOrganization] = useState<string | undefined>(me.organization);
     const [editing, setEditing] = useState<Row | null>(null);
+    const [modelsOf, setModelsOf] = useState<Row | null>(null);
     const [error, setError] = useState<string | null>(null);
 
     const load = useCallback(async () => {
@@ -70,7 +79,7 @@ export function AgenticoProjectBudgets({ backend, me, locale, onStack }: { backe
         }
     }, [client, backend, me.organization]);
     useEffect(() => { void load(); }, [load]);
-    useEffect(() => { onStack?.(editing !== null); }, [editing, onStack]);
+    useEffect(() => { onStack?.(editing !== null || modelsOf !== null); }, [editing, modelsOf, onStack]);
 
     if (!client || me.role === 'member') return null;
     const keyOf = (project: string) => (organization ? `${organization}/${project}` : project);
@@ -109,12 +118,18 @@ export function AgenticoProjectBudgets({ backend, me, locale, onStack }: { backe
                                     {pct >= 100 ? <Badge variant="danger">{t.projectsBudgetAtLimit}</Badge> : <span className="text-xs text-muted-foreground">{`${pct}%`}</span>}
                                 </span>
                             );
-                            case 'edit': return <ActionButton variant="link" icon="pencil" ariaLabel={`${t.projectsBudgetEdit} · ${row.name}`} onClick={() => setEditing(row)} />;
+                            case 'edit': return (
+                                <span className="flex items-center justify-end gap-1">
+                                    {client.models && <ActionButton variant="link" icon="bot" ariaLabel={`${t.modelsTitle} · ${row.name}`} title={t.modelsTitle} onClick={() => setModelsOf(row)} />}
+                                    <ActionButton variant="link" icon="pencil" ariaLabel={`${t.projectsBudgetEdit} · ${row.name}`} title={t.projectsBudgetEdit} onClick={() => setEditing(row)} />
+                                </span>
+                            );
                             default: return null;
                         }
                     }}
                 />
             )}
+            {modelsOf && client.models && <AgenticoProjectModels client={client} project={modelsOf.key} name={modelsOf.name} models={models} onClose={() => setModelsOf(null)} />}
             {editing && view && (
                 <BudgetEditor
                     row={editing}

@@ -7,6 +7,11 @@ import { RunnerClient, type RunnerStatus } from '@llmnative/runner/client';
 import type { RunnerEntry, RunnerFleet, RunnerPairingStart, RunnerPairingState, RunnerSshAccess } from '@llmnative/runner/ui';
 import type { AgentActivity, AgentAlert, AgentBudgets, AgentCorrection, AgentGuidelines, AgentProposal, AgentReview } from '../domain/agentActivity';
 import type { AgentRun } from '../domain/agentRun';
+import type { AgentProjectModels } from '../domain/projectModels';
+import type { AgenticoSettings, AgenticoSettingsStore } from '../domain/settings';
+import type { EntityChatBackend, EntityChatSnapshot } from '../domain/entityChatStore';
+import type { AgenticoRoutingChanges, AgenticoRoutingStore } from '../domain/routing';
+import type { AgentDefaults } from '../domain/agentSpec';
 
 export type AgenticoRole = 'platform' | 'admin' | 'member';
 /**
@@ -92,6 +97,12 @@ export interface AgenticoBackend {
     };
     /** Cloud: the providers of the framework with the keys of the namespace (or of another, for the platform). */
     connections(namespace?: string): AIConnectionStore;
+    /** CR-038: the settings of the chats of the person, kept on the server (they follow them to another browser). */
+    settingsStore?(): AgenticoSettingsStore;
+    /** CR-038: the Pages of the app on the server (the same for all its organizations; the platform changes them). */
+    routingStore?(): AgenticoRoutingStore;
+    /** CR-038: the chats of the scopes of the organization, kept on the server (`configureEntityChatStore`). */
+    chats?(): EntityChatBackend;
     /** The runners of the project: the store of the screens of @llmnative/runner/ui. */
     fleet: RunnerFleet;
     /** The runner of the namespace, as the person (their chats, models, subscriptions). */
@@ -143,6 +154,9 @@ export type AgenticoActivityOverview = {
     >;
 };
 
+/** CR-038: an agent on the server as the panel lists it. */
+export type AgenticoAgentCard = { id: string; label: string; description?: string; defaults?: AgentDefaults };
+
 /** CR-036: the budgets of the organization with the spend of the month. */
 export type AgenticoBudgetsView = {
     budgets: AgentBudgets;
@@ -161,6 +175,12 @@ export interface AgenticoActivityClient {
     correctReview(reviewId: string, corrected: unknown): Promise<AgentReview>;
     discard(reviewId: string): Promise<AgentReview>;
     budgets: { get(): Promise<AgenticoBudgetsView>; set(budgets: AgentBudgets): Promise<AgenticoBudgetsView> };
+    /** CR-038: the currency of the organization (null: USD); set by an admin. */
+    currency?: { get(): Promise<{ code: string; perUsd: number } | null>; set(currency: { code: string; perUsd: number } | null): Promise<{ code: string; perUsd: number } | null> };
+    /** CR-038: the agents on the server where the person is (their card's defaults), for the models of a project. */
+    cards?(): Promise<AgenticoAgentCard[]>;
+    /** CR-038: the models of a project (its key `organization/project`); absent on a server before. */
+    models?: { get(project: string): Promise<AgentProjectModels>; set(project: string, models: AgentProjectModels): Promise<AgentProjectModels> };
     alerts(all?: boolean): Promise<AgentAlert[]>;
     closeAlert(id: string): Promise<void>;
     overview(): Promise<AgenticoActivityOverview>;
@@ -260,6 +280,29 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
     return {
         ...(options.id ? { id: options.id } : {}),
         me: () => call<AgenticoMe>('GET', '/me'),
+        settingsStore: () => ({
+            load: async () => (await call<{ settings: Partial<AgenticoSettings> }>('GET', '/me/settings')).settings,
+            save: async (settings) => { await call('PUT', '/me/settings', { settings }); },
+        }),
+        routingStore: () => {
+            let editable: boolean | undefined;
+            return {
+                load: async () => {
+                    const answer = await call<{ changes: AgenticoRoutingChanges; editable: boolean }>('GET', '/routing');
+                    editable = answer.editable;
+                    return answer.changes;
+                },
+                save: async (changes) => { await call('PUT', '/routing', { changes }); },
+                canSave: async () => editable ?? (await call<{ editable: boolean }>('GET', '/routing')).editable,
+            };
+        },
+        chats: () => ({
+            load: async (scopeId) => (await call<{ chats: EntityChatSnapshot[] }>('GET', `/chats?scope=${encodeURIComponent(scopeId)}`)).chats,
+            save: async (chat) => { await call('PUT', '/chats', { chat }); },
+            remove: async (scopeId, subagentId, entityId) => {
+                await call('DELETE', `/chats?${new URLSearchParams({ scope: scopeId, subagent: subagentId, entity: entityId })}`);
+            },
+        }),
         /** CR-034: the names of the accounts of the namespace on the runner (provider, id, name), for the replies of the chat. */
         runnerUpdates: {
             latest: async () => (await call<{ version: string | null }>('GET', '/runners/latest')).version,
@@ -320,6 +363,15 @@ function activityClient(call: <T>(method: string, path: string, body?: unknown) 
         budgets: {
             get: () => call('GET', `${root}/budgets`),
             set: (budgets) => call('PUT', `${root}/budgets`, budgets),
+        },
+        currency: {
+            get: async () => (await call<{ currency: { code: string; perUsd: number } | null }>('GET', `${root}/currency`)).currency,
+            set: async (currency) => (await call<{ currency: { code: string; perUsd: number } | null }>('PUT', `${root}/currency`, { currency })).currency,
+        },
+        cards: async () => (await call<{ agents: AgenticoAgentCard[] }>('GET', '/agents')).agents,
+        models: {
+            get: async (project) => (await call<{ models: AgentProjectModels }>('GET', `${root}/models?project=${encodeURIComponent(project)}`)).models,
+            set: async (project, models) => (await call<{ models: AgentProjectModels }>('PUT', `${root}/models`, { project, models })).models,
         },
         alerts: async (all) => (await call<{ alerts: AgentAlert[] }>('GET', `${root}/alerts${all ? '?all=true' : ''}`)).alerts,
         closeAlert: async (alertId) => { await call('POST', `${root}/alerts/${id(alertId)}/close`, {}); },

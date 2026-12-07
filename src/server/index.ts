@@ -23,8 +23,11 @@ export { agentSpecContent, agentSpecHash, agentFingerprint, canonicalJson, check
 export type { AgentSpec, AgentSpecCommand, AgentDefaults, AgentEnvelope, AgentTrigger } from '../domain/agentSpec';
 export type { AgentAttempt, AgentCaller, AgentPaidBy, AgentRun, AgentRunContext, AgentRunError, AgentRunRequest, AgentRunStatus, AgentRunUsage, AgentWrite } from '../domain/agentRun';
 export type { AgenticoMigration, AgenticoMigrationOptions, MemoryMove, NamespaceMove } from './migrate';
-export { ACTIVITY, ALERTS, BUDGETS, CORRECTIONS, GUIDELINES, PROPOSALS, REVIEWS, REVIEWER_AGENT, AgentActivityError, createActivity, reviewerCard } from './activity';
+export { ACTIVITY, ALERTS, BUDGETS, CORRECTIONS, GUIDELINES, MODELS, PROPOSALS, REVIEWS, REVIEWER_AGENT, AgentActivityError, createActivity, reviewerCard } from './activity';
 export type { AgentActivityFilter, AgentActivityLog, AgentActivityOptions, AgentActivityViewer } from './activity';
 export { dayOf, fallbackRates, inputSimilarity, learningScope, learningSections, monthOf, monthlySpend, paidByKey, pickExamples, priceOf, projectBudgetKey, runCost } from '../domain/agentActivity';
 export type { AgentActivity, AgentAlert, AgentAlertKind, AgentBudgets, AgentCorrection, AgentGuidelines, AgentModelPrice, AgentPricing, AgentProposal, AgentProposalStatus, AgentReview, AgentReviewStatus } from '../domain/agentActivity';
 export { agenticoLearningPromptsEn, agenticoLearningPromptsIt, type AgenticoLearningPrompts } from '../domain/prompts';
+export { createConnectionsModelPort, splitModelReference, type ConnectionsModelPortOptions } from './modelPort';
+export { CHATS, ROUTING, SETTINGS, PersonalError, cleanSettings, createPersonal, type Personal } from './personal';
+export { importFromHost, type AgenticoHostImport, type AgenticoHostImportReport } from './importFromHost';

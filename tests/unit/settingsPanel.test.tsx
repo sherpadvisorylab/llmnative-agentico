@@ -132,6 +132,30 @@ describe('the panel in groups (CR-037)', () => {
         expect(await within(dialog).findByText('€0.002 of €10.00')).toBeInTheDocument();
     });
 
+    it('Projects: the models of a project (CR-038) — each agent from its card, with the origin; a threshold saved is of the project', async () => {
+        const { backend } = await setup(ADMIN);
+        renderPanel(backend, 'projects');
+        fireEvent.click(screen.getByText('open'));
+        const dialog = await screen.findByRole('dialog');
+        fireEvent.click(await within(dialog).findByRole('button', { name: 'Models of the project · CRM' }));
+        const editor = await screen.findByRole('dialog', { name: 'Models of the project · CRM' });
+        const row = await waitFor(() => {
+            const found = editor.querySelector('[data-agent="leadClassifier"]') as HTMLElement | null;
+            if (!found) throw new Error('no row');
+            return found;
+        });
+        expect(within(row).getByText('Lead classifier')).toBeInTheDocument();
+        expect(within(row).getByText('From the card')).toBeInTheDocument();
+        expect(within(row).getByText('From the card: p/light')).toBeInTheDocument();
+        expect(within(editor.querySelector('[data-agent="__chat"]') as HTMLElement).getByText('Chat')).toBeInTheDocument();
+
+        fireEvent.change(within(row).getByLabelText('Confidence threshold (0–1)'), { target: { value: '0,9' } });
+        fireEvent.change(within(row).getByLabelText('Retries'), { target: { value: '2' } });
+        expect(within(row).getByText('Of the project')).toBeInTheDocument();
+        await act(async () => { fireEvent.click(within(editor).getByRole('button', { name: 'Save' })); });
+        await waitFor(async () => expect(await backend.activity!.models!.get('acme/crm')).toEqual({ agents: { leadClassifier: { threshold: 0.9, retries: 2 } } }));
+    });
+
     it('Budgets and alerts: an admin sets the currency of the organization; the amounts are shown in it and the budgets keep it', async () => {
         const { backend } = await setup(ADMIN);
         await backend.activity!.budgets.set({ projects: { 'acme/crm': 0.008 } });

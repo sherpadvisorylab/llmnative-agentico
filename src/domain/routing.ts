@@ -88,6 +88,42 @@ export interface AgenticoRoutingStore {
     load(): Promise<AgenticoRoutingChanges | null>;
     /** Keeps the changes (only what differs from the defaults; `{}` = back to the defaults). */
     save(changes: AgenticoRoutingChanges): Promise<void>;
+    /** CR-038: whether the person may change them (absent: yes); the settings show them read-only otherwise. */
+    canSave?(): Promise<boolean>;
+}
+
+/** CR-038: the changes as a store keeps them, checked: only known fields, page rules with a pattern that compiles. */
+export function cleanRoutingChanges(given: unknown): AgenticoRoutingChanges {
+    const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+    if (!isRecord(given)) throw new Error('routing: an object');
+    const out: AgenticoRoutingChanges = {};
+    if (given.pages !== undefined) {
+        if (!Array.isArray(given.pages)) throw new Error('pages: a list');
+        out.pages = given.pages.map((rule, index) => {
+            if (!isRecord(rule) || typeof rule.id !== 'string' || !rule.id || typeof rule.pattern !== 'string') throw new Error(`pages[${index}]: id and pattern`);
+            const compiled = compileRoutePattern(rule.pattern, typeof rule.flags === 'string' ? rule.flags : '');
+            if (compiled instanceof Error) throw new Error(`pages[${index}]: ${compiled.message}`);
+            return {
+                id: rule.id.slice(0, 100),
+                pattern: rule.pattern.slice(0, 500),
+                ...(typeof rule.label === 'string' ? { label: rule.label.slice(0, 200) } : {}),
+                ...(typeof rule.flags === 'string' ? { flags: rule.flags.slice(0, 10) } : {}),
+                ...(typeof rule.context === 'string' ? { context: rule.context.slice(0, 4000) } : {}),
+                ...(rule.disabled === true ? { disabled: true } : {}),
+            };
+        });
+    }
+    if (given.pageOrder !== undefined) {
+        if (!Array.isArray(given.pageOrder) || given.pageOrder.some((id) => typeof id !== 'string')) throw new Error('pageOrder: a list of ids');
+        out.pageOrder = given.pageOrder as string[];
+    }
+    for (const field of ['subagents', 'tools'] as const) {
+        const map = given[field];
+        if (map === undefined) continue;
+        if (!isRecord(map) || Object.values(map).some((entry) => !isRecord(entry))) throw new Error(`${field}: a map of entries`);
+        (out as Record<string, unknown>)[field] = map;
+    }
+    return out;
 }
 
 /** The page rule matching a path. */

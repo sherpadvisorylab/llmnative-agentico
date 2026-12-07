@@ -71,6 +71,10 @@ export function AgenticoSettingsModal() {
     const modelOptions = hostModels
         ? hostModels.map((model) => ({ label: model.group ? `${model.group} / ${model.label}` : model.label, value: model.value }))
         : Object.values(modelsByProvider).flat().map((model) => ({ label: `${model.providerLabel ?? model.provider} / ${model.model}`, value: model.id }));
+    // CR-038: the same models for the models of a project, each with where it processes the data (the catalog says it).
+    const projectModelOptions = hostModels
+        ? hostModels.map((model) => ({ label: model.label, value: model.value, ...(model.group ? { group: model.group } : {}) }))
+        : Object.values(modelsByProvider).flat().map((model) => ({ label: model.model, value: model.id, group: model.providerLabel ?? model.provider, outsideEu: model.dataRegion !== 'eu' }));
     const levels: Record<AIReasoningLevel, string> = { low: t.settingsReasoningLow, medium: t.settingsReasoningMedium, high: t.settingsReasoningHigh, max: t.settingsReasoningMax };
     const show = (key: keyof AgenticoSettings) => shown.includes(key);
     const defaults: Record<string, string> = {
@@ -157,7 +161,7 @@ export function AgenticoSettingsModal() {
             node: (
                 <div className="space-y-6">
                     <AgenticoProjectsTab backend={backend} me={me} />
-                    <AgenticoProjectBudgets backend={backend} me={me} locale={locale} onStack={setStacked} />
+                    <AgenticoProjectBudgets backend={backend} me={me} locale={locale} onStack={setStacked} models={projectModelOptions} />
                 </div>
             ),
         }] : []),

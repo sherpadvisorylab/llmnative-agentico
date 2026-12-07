@@ -111,6 +111,15 @@ export function configureEntityChatStore(options: { storageKey: string; backend?
     backend = options.backend;
 }
 
+/** CR-038: the backend of the server of Agentico, unless the host configured one of its own. */
+export function adoptEntityChatBackend(given: EntityChatBackend): void {
+    if (backend && !adopted) return;
+    backend = given;
+    adopted = true;
+}
+/** The backend was adopted from the server of Agentico (another one replaces it), not configured by the host. */
+let adopted = false;
+
 /** CR-013: whether the host keeps the chats too. */
 export const hasEntityChatBackend = (): boolean => Boolean(backend);
 

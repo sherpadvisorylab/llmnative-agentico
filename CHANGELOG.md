@@ -9,6 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-07
+
+### Added
+- The models of a project (CR-038, architettura §6.8): in Projects, for the chat and each agent on the server, model,
+  fallback, effort, confidence threshold, retries and daily cap of fallbacks; an empty field keeps what the card
+  recommends, and each row says where its values come from; a warning for models outside the EU. Kept in
+  `agentico_models` (`GET|PUT agents/-/models`, admins of the organization); `createAgentRunner` uses them: the
+  request, then the project, then the `settings` hook of the app, then the card. Past the daily cap of fallbacks a run
+  keeps the first answer (below the threshold, to review).
+- The agents on the server answer with the Cloud keys kept in Agentico (`createConnectionsModelPort`, the default when
+  the app passes no `agents.model`): the keys of the organization of the run in their order, skipping a key at its
+  monthly limit and one that fails; who paid is the account (`provider:account`). The modal of a Cloud provider shows
+  the spend of the month of each key and its limit, changed by an admin.
+- The settings of the chats of each person (`agentico_settings`, `GET|PUT me/settings`) and the chats of the scopes of
+  the organization (`agentico_chats`, `GET|PUT|DELETE chats`) on the server of Agentico: with a backend and no store of
+  the app they are kept there and follow the person to another browser; what this browser had is moved there once.
+- The Pages of the app on the server (`agentico_routing`, `GET|PUT routing`): the same for all its organizations,
+  changed by the platform, read-only for the others (`AgenticoRoutingStore.canSave`).
+- `GET|PUT agents/-/currency`: the currency of the organization, read by everyone in it, set by its admins. The spend
+  alerts carry the amounts in it too (`AgentAlert.display`), for the mails of the app.
+- `importFromHost({ app, keys, projectModels, chatSettings, routing, currency })` on the server: what an app had in its
+  stores, moved into Agentico; it may run at every start and never overwrites a value already there.
+
+### Changed
+- `AgentModelPort` gets the `context` of the run.
+
 ## [0.44.0] - 2026-12-07
 
 ### Added

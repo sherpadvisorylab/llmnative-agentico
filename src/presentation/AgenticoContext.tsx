@@ -561,8 +561,12 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
     // person is in the app, then what the page or the anchored component says about what is open there.
     const routePath = routeProp?.path ?? null;
     const routeDefaults = routeProp?.defaults ?? NO_ROUTING;
-    const routeStore = routeProp?.store ?? null;
-    const routeReadOnly = routeProp?.readOnly ?? false;
+    // CR-038: the store of the app, else the Pages kept on the server of Agentico (when the app routes at all).
+    const settingsBackend = settings?.backend;
+    const serverRouteStore = useMemo(() => (routeProp && routeProp.store === undefined ? settingsBackend?.routingStore?.() ?? null : null), [routeProp ? 1 : 0, routeProp?.store, settingsBackend]); // eslint-disable-line react-hooks/exhaustive-deps
+    const routeStore = routeProp?.store ?? serverRouteStore;
+    const [mayChangeRoutes, setMayChangeRoutes] = useState(true);
+    const routeReadOnly = routeProp?.readOnly ?? !mayChangeRoutes;
     const [routeChanges, setRouteChanges] = useState<AgenticoRoutingChanges>({});
     const [routeError, setRouteError] = useState<string | null>(null);
     useEffect(() => {
@@ -571,7 +575,12 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
         if (!routeStore) return;
         let live = true;
         routeStore.load().then(
-            (changes) => { if (live) setRouteChanges(changes ?? {}); },
+            async (changes) => {
+                if (!live) return;
+                setRouteChanges(changes ?? {});
+                const may = routeStore.canSave ? await routeStore.canSave().catch(() => false) : true;
+                if (live) setMayChangeRoutes(may);
+            },
             (error: unknown) => { if (live) setRouteError(error instanceof Error ? error.message : String(error)); },
         );
         return () => { live = false; };

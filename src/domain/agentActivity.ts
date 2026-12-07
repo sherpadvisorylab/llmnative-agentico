@@ -64,6 +64,11 @@ export interface AgentAlert {
     limit: number;
     /** spend: the threshold crossed (50, 90, 100). */
     threshold?: number;
+    /**
+     * CR-038, spend: the spend and the limit in the currency of the organization (`value` and `limit` stay in USD),
+     * to the cent, with the rate used. Absent when the organization shows USD.
+     */
+    display?: { code: string; perUsd: number; value: number; limit: number };
     at: string;
     /** Told to the app (`onAlert`) without failing. */
     notifiedAt?: string;
