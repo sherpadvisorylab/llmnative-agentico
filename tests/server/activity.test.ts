@@ -181,6 +181,15 @@ describe('costs and budgets (AC3)', () => {
         expect(await activity.overBudget({ ...trigger(), context: { organization: 'acme', project: 'web' } })).toBe(false);
     });
 
+    it('with budgets "alert" the runs go on past the budget of the project, and the alert is raised all the same', async () => {
+        const { runner, activity } = setup({ answers: [{ confidence: 0.9 }, { confidence: 0.9 }], activity: { budgets: 'alert' } });
+        await activity.budgets.set('acme', { projects: { 'acme/crm': 0.0003 } }, 'admin');
+        await runner.run(trigger());
+        expect((await runner.run(trigger())).status).toBe('ok');
+        expect(await activity.overBudget(trigger())).toBe(false);
+        expect((await activity.checkAlerts()).map((alert) => [alert.kind, alert.target, alert.threshold])).toEqual([['spend', 'project:acme/crm', 100]]);
+    });
+
     it('says a key at its limit is exhausted until the next month; a subscription never is', async () => {
         const clock = { at: '2026-12-05T10:00:00.000Z' };
         const { runner, activity } = setup({ clock, answers: [{ confidence: 0.9 }] });

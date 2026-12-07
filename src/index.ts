@@ -164,6 +164,7 @@ export { useAgenticoHarness } from './presentation/harnessContext';
 // CR-036: the views of the activity log, the review queue and the overview
 export { AgenticoActivityView, AgenticoReviewQueue, AgenticoOverview } from './presentation/AgenticoActivity';
 export { AgenticoBudgets } from './presentation/AgenticoBudgets';
+export type { AgenticoCurrency } from './presentation/activityFormat';
 export { AgenticoGuidelines } from './presentation/AgenticoGuidelines';
 
 // CR-025: the browser side of the server of Agentico (`@llmnative/agentico/server`)

@@ -8,7 +8,7 @@ import type { AgenticoActivityClient, AgenticoActivityFilter, AgenticoActivityOv
 import type { AgentActivity, AgentReview } from '../domain/agentActivity';
 import type { AgentRun } from '../domain/agentRun';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
-import { alertText, money, reasonOf } from './activityFormat';
+import { alertText, money, reasonOf, type AgenticoCurrency } from './activityFormat';
 
 function useClient(backend: AgenticoBackend): AgenticoActivityClient | null {
     return backend.activity ?? null;
@@ -61,7 +61,7 @@ function CorrectionEditor({ initial, onSave, onClose }: { initial: unknown; onSa
 }
 
 /** The detail of a run: what it got, what it answered, how it went; run it again or correct it. */
-function RunDetail({ client, row, locale, onClose, onChanged }: { client: AgenticoActivityClient; row: AgentActivity; locale?: string; onClose: () => void; onChanged: () => void }) {
+function RunDetail({ client, row, locale, currency, onClose, onChanged }: { client: AgenticoActivityClient; row: AgentActivity; locale?: string; currency?: AgenticoCurrency; onClose: () => void; onChanged: () => void }) {
     const t = useAgenticoI18n();
     const [correcting, setCorrecting] = useState(false);
     const [notice, setNotice] = useState<{ variant: 'success' | 'danger' | 'info'; text: string } | null>(null);
@@ -101,7 +101,7 @@ function RunDetail({ client, row, locale, onClose, onChanged }: { client: Agenti
                         { label: t.activityModel, value: usage.model ?? '—' },
                         { label: t.activityPaidBy, value: usage.paidBy ? `${usage.paidBy.provider}${usage.paidBy.account ? ` · ${usage.paidBy.account}` : ''} (${usage.paidBy.kind})` : '—' },
                         { label: t.activityTokens, value: `${usage.inputTokens} / ${usage.outputTokens}` },
-                        { label: t.activityCost, value: row.unpriced && row.cost === undefined ? t.activityUnpriced : money(row.cost, locale) },
+                        { label: t.activityCost, value: row.unpriced && row.cost === undefined ? t.activityUnpriced : money(row.cost, locale, currency) },
                         { label: t.activityDuration, value: `${(usage.durationMs / 1000).toFixed(1)} s` },
                         ...(row.reason ? [{ label: t.activityReason, value: row.reason }] : []),
                         ...(row.error ? [{ label: t.activityErrorDetail, value: `${row.error}${row.detail ? `: ${row.detail}` : ''}` }] : []),
@@ -140,8 +140,11 @@ function RunDetail({ client, row, locale, onClose, onChanged }: { client: Agenti
     );
 }
 
-/** Activity: the runs of the agents where the person is (a member: only theirs), with their filters. */
-export function AgenticoActivityView({ backend, locale, projects }: { backend: AgenticoBackend; locale?: string; projects?: Array<{ id: string; name?: string }> }) {
+/**
+ * Activity: the runs of the agents where the person is (a member: only theirs), with their filters. `currency`: the
+ * currency the costs are shown in (kept in USD); none, USD.
+ */
+export function AgenticoActivityView({ backend, locale, projects, currency }: { backend: AgenticoBackend; locale?: string; projects?: Array<{ id: string; name?: string }>; currency?: AgenticoCurrency }) {
     const t = useAgenticoI18n();
     const client = useClient(backend);
     const [filter, setFilter] = useState<AgenticoActivityFilter>({});
@@ -220,14 +223,14 @@ export function AgenticoActivityView({ backend, locale, projects }: { backend: A
                             case 'caller': return callerText(t, row);
                             case 'outcome': return statusBadge(t, row);
                             case 'model': return row.usage.model ?? '—';
-                            case 'cost': return row.unpriced && row.cost === undefined ? t.activityUnpriced : money(row.cost, locale);
+                            case 'cost': return row.unpriced && row.cost === undefined ? t.activityUnpriced : money(row.cost, locale, currency);
                             case 'duration': return `${(row.usage.durationMs / 1000).toFixed(1)} s`;
                             default: return null;
                         }
                     }}
                 />
             )}
-            {open && <RunDetail client={client} row={open} locale={locale} onClose={() => setOpen(null)} onChanged={() => void load()} />}
+            {open && <RunDetail client={client} row={open} locale={locale} currency={currency} onClose={() => setOpen(null)} onChanged={() => void load()} />}
         </Card>
     );
 }
@@ -304,8 +307,9 @@ export function AgenticoReviewQueue({ backend, locale, project, onCount }: { bac
 /**
  * The overview: activity of 30 days, what is to review, the spend of the month against the budget, and what is to do.
  * `onOpenReviews` and `onOpenGuidelines`: where the app shows the queue of a project and the guidelines of an agent.
+ * `currency`: the currency the amounts are shown in (kept in USD); none, USD.
  */
-export function AgenticoOverview({ backend, locale, onOpenReviews, onOpenGuidelines }: { backend: AgenticoBackend; locale?: string; onOpenReviews?: (project: string) => void; onOpenGuidelines?: (agent: string) => void }) {
+export function AgenticoOverview({ backend, locale, currency, onOpenReviews, onOpenGuidelines }: { backend: AgenticoBackend; locale?: string; currency?: AgenticoCurrency; onOpenReviews?: (project: string) => void; onOpenGuidelines?: (agent: string) => void }) {
     const t = useAgenticoI18n();
     const client = useClient(backend);
     const [overview, setOverview] = useState<AgenticoActivityOverview | null>(null);
@@ -325,8 +329,8 @@ export function AgenticoOverview({ backend, locale, onOpenReviews, onOpenGuideli
         const spend = overview?.spend;
         if (!spend) return null;
         const total = Object.values(spend.budgets.projects ?? {}).reduce((sum, value) => sum + value, 0);
-        return { spent: money(spend.spend.total, locale), budget: total > 0 ? money(total, locale) : null };
-    }, [overview, locale]);
+        return { spent: money(spend.spend.total, locale, currency), budget: total > 0 ? money(total, locale, currency) : null };
+    }, [overview, locale, currency]);
 
     if (!client) return null;
     return (
@@ -365,7 +369,7 @@ export function AgenticoOverview({ backend, locale, onOpenReviews, onOpenGuideli
                                     );
                                 }
                                 if (item.kind === 'alert') {
-                                    const text = alertText(t, item.alert, locale);
+                                    const text = alertText(t, item.alert, locale, currency);
                                     return (
                                         <li key={item.id} className="flex items-center gap-2">
                                             <Badge variant="warning">!</Badge>

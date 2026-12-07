@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-07
+
+### Added
+- `currency?: AgenticoCurrency` (`{ code, perUsd }`, exported type) on `<AgenticoBudgets>`, `<AgenticoOverview>` and
+  `<AgenticoActivityView>`: the amounts, always kept and computed in USD, are shown in that currency at the rate the
+  app gives (e.g. `{ code: 'EUR', perUsd: 0.92 }`). The budgets editor shows and takes the amounts in it and saves them
+  back in USD; a field left as it was keeps the amount it had. None, USD as before.
+- `activity.budgets?: 'stop' | 'alert'` (default `'stop'`, as before): with `'alert'` the budget of a project only
+  raises its alerts, a trigger's runs go on past it (an app whose agents must not stop).
+
 ## [0.42.0] - 2026-12-07
 
 ### Added

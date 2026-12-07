@@ -5,7 +5,7 @@ import { ActionButton, Alert, Badge, Card, Form, Input, LoadingButton, Modal, Ta
 import type { AgenticoBackend, AgenticoBudgetsView } from '../backend/agenticoBackend';
 import type { AgentAlert, AgentBudgets } from '../domain/agentActivity';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
-import { alertText, money, reasonOf } from './activityFormat';
+import { alertText, currencyCode, fromUsd, money, reasonOf, toUsd, type AgenticoCurrency } from './activityFormat';
 
 const DEFAULT_THRESHOLDS = [50, 90, 100];
 
@@ -19,25 +19,35 @@ function usedBadge(t: AgenticoDict, spent: number, limit: number | undefined, th
 
 type Draft = { projects: Record<string, string>; keys: Record<string, string>; rates: Record<string, string>; thresholds: string };
 
-const toText = (map: Record<string, number> | undefined) => Object.fromEntries(Object.entries(map ?? {}).map(([name, value]) => [name, String(value)]));
+/** Amounts as the fields show them: money in the currency shown (to four decimals, as small limits are), rates as they are. */
+const toText = (map: Record<string, number> | undefined, currency?: AgenticoCurrency) =>
+    Object.fromEntries(Object.entries(map ?? {}).map(([name, value]) => [name, String(currency ? Math.round(fromUsd(value, currency) * 10_000) / 10_000 : value)]));
 
-/** The draft back to budgets: an empty field is no limit; anything else a number of 0 or more. */
-function fromDraft(t: AgenticoDict, draft: Draft): AgentBudgets | string {
-    const amounts = (map: Record<string, string>, label: string): Record<string, number> | string => {
+/**
+ * The draft back to budgets: an empty field is no limit; anything else a number of 0 or more. Money goes back to USD;
+ * a field left as it was keeps the amount it had (no drift from the rounding of the conversion).
+ */
+function fromDraft(t: AgenticoDict, draft: Draft, before: AgentBudgets, currency?: AgenticoCurrency): AgentBudgets | string {
+    const amounts = (map: Record<string, string>, label: string, kept: Record<string, number> | undefined, money: boolean): Record<string, number> | string => {
+        const shown = toText(kept, money ? currency : undefined);
         const out: Record<string, number> = {};
         for (const [name, text] of Object.entries(map)) {
             if (!name.trim() || !text.trim()) continue;
+            if (kept?.[name] !== undefined && text === shown[name]) {
+                out[name.trim()] = kept[name];
+                continue;
+            }
             const value = Number(text.replace(',', '.'));
             if (!Number.isFinite(value) || value < 0) return interpolate(t.budgetsInvalid, { field: `${label} ${name}` });
-            out[name.trim()] = value;
+            out[name.trim()] = money ? toUsd(value, currency) : value;
         }
         return out;
     };
-    const projects = amounts(draft.projects, t.budgetsProject);
+    const projects = amounts(draft.projects, t.budgetsProject, before.projects, true);
     if (typeof projects === 'string') return projects;
-    const keys = amounts(draft.keys, t.budgetsKey);
+    const keys = amounts(draft.keys, t.budgetsKey, before.keys, true);
     if (typeof keys === 'string') return keys;
-    const fallbackRates = amounts(draft.rates, t.budgetsAgent);
+    const fallbackRates = amounts(draft.rates, t.budgetsAgent, before.fallbackRates, false);
     if (typeof fallbackRates === 'string') return fallbackRates;
     const parts = draft.thresholds.split(/[,;\s]+/).filter(Boolean);
     const thresholds = parts.map(Number);
@@ -91,18 +101,18 @@ function AmountFields({ group, title, help, names, draft, onChange }: { group: s
     );
 }
 
-function BudgetsEditor({ view, agents, onSave, onClose }: { view: AgenticoBudgetsView; agents: string[]; onSave: (budgets: AgentBudgets) => Promise<void>; onClose: () => void }) {
+function BudgetsEditor({ view, agents, currency, onSave, onClose }: { view: AgenticoBudgetsView; agents: string[]; currency?: AgenticoCurrency; onSave: (budgets: AgentBudgets) => Promise<void>; onClose: () => void }) {
     const t = useAgenticoI18n();
     const { budgets, spend } = view;
     const [draft, setDraft] = useState<Draft>({
-        projects: toText(budgets.projects),
-        keys: toText(budgets.keys),
+        projects: toText(budgets.projects, currency),
+        keys: toText(budgets.keys, currency),
         rates: toText(budgets.fallbackRates),
         thresholds: (budgets.thresholds ?? []).join(', '),
     });
     const [error, setError] = useState<string | null>(null);
     const save = async () => {
-        const next = fromDraft(t, draft);
+        const next = fromDraft(t, draft, budgets, currency);
         if (typeof next === 'string') {
             setError(next);
             return false;
@@ -122,8 +132,8 @@ function BudgetsEditor({ view, agents, onSave, onClose }: { view: AgenticoBudget
         <Modal title={t.budgetsTitle} size="lg" position="right" onClose={onClose} onSave={save}>
             {error && <Alert variant="danger">{error}</Alert>}
             <div className="space-y-5">
-                    <AmountFields group="projects" title={`${t.budgetsProjects} (USD)`} names={names(budgets.projects, spend.projects)} draft={draft.projects} onChange={(projects) => setDraft((d) => ({ ...d, projects }))} />
-                    <AmountFields group="keys" title={`${t.budgetsKeys} (USD)`} names={names(budgets.keys, spend.keys)} draft={draft.keys} onChange={(keys) => setDraft((d) => ({ ...d, keys }))} />
+                    <AmountFields group="projects" title={`${t.budgetsProjects} (${currencyCode(currency)})`} names={names(budgets.projects, spend.projects)} draft={draft.projects} onChange={(projects) => setDraft((d) => ({ ...d, projects }))} />
+                    <AmountFields group="keys" title={`${t.budgetsKeys} (${currencyCode(currency)})`} names={names(budgets.keys, spend.keys)} draft={draft.keys} onChange={(keys) => setDraft((d) => ({ ...d, keys }))} />
                     <Form appearance="empty" showNotice={false} defaultValues={{ thresholds: draft.thresholds }}>
                         <Input name="thresholds" label={t.budgetsThresholds} placeholder={DEFAULT_THRESHOLDS.join(', ')} onChange={({ value }) => setDraft((d) => ({ ...d, thresholds: String(value ?? '') }))} />
                         <p className="mt-1 text-xs text-muted-foreground">{t.budgetsThresholdsHelp}</p>
@@ -137,9 +147,10 @@ function BudgetsEditor({ view, agents, onSave, onClose }: { view: AgenticoBudget
 /**
  * Budgets and limits: the spend of the month (USD), the budget of each project and the limit of each key that pays
  * with what they spent, the thresholds of the alerts and the fallback rates; then the alerts, to close.
- * `agents`: the agents of the app, offered in the fallback rates.
+ * `agents`: the agents of the app, offered in the fallback rates. `currency`: the currency the amounts are shown and
+ * written in (kept in USD all the same); none, USD.
  */
-export function AgenticoBudgets({ backend, locale, agents = [] }: { backend: AgenticoBackend; locale?: string; agents?: string[] }) {
+export function AgenticoBudgets({ backend, locale, agents = [], currency }: { backend: AgenticoBackend; locale?: string; agents?: string[]; currency?: AgenticoCurrency }) {
     const t = useAgenticoI18n();
     const client = backend.activity ?? null;
     const [view, setView] = useState<AgenticoBudgetsView | null>(null);
@@ -176,8 +187,8 @@ export function AgenticoBudgets({ backend, locale, agents = [] }: { backend: Age
                     const item = items.find((entry) => entry.name === record._key)!;
                     switch (key) {
                         case 'name': return item.name;
-                        case 'limit': return item.limit === undefined ? '—' : money(item.limit, locale);
-                        case 'spent': return money(item.spent, locale);
+                        case 'limit': return item.limit === undefined ? '—' : money(item.limit, locale, currency);
+                        case 'spent': return money(item.spent, locale, currency);
                         case 'used': return (
                             <span className="flex items-center gap-2">
                                 {usedBadge(t, item.spent, item.limit, thresholds)}
@@ -209,7 +220,7 @@ export function AgenticoBudgets({ backend, locale, agents = [] }: { backend: Age
                     <div className="space-y-4">
                         <div>
                             <p className="text-sm text-muted-foreground">{t.budgetsSpendOfMonth}</p>
-                            <p className="text-2xl font-semibold">{money(view.spend.total, locale)}</p>
+                            <p className="text-2xl font-semibold">{money(view.spend.total, locale, currency)}</p>
                             {view.spend.unpriced > 0 && <p className="text-xs text-muted-foreground">{interpolate(t.budgetsUnpriced, { count: String(view.spend.unpriced) })}</p>}
                         </div>
                         <div>
@@ -240,14 +251,14 @@ export function AgenticoBudgets({ backend, locale, agents = [] }: { backend: Age
                     {open.map((alert) => (
                         <li key={alert.id} className="flex items-center gap-2">
                             <Badge variant="warning">!</Badge>
-                            <span className="flex-1 text-sm">{alertText(t, alert, locale)}</span>
+                            <span className="flex-1 text-sm">{alertText(t, alert, locale, currency)}</span>
                             <span className="text-xs text-muted-foreground">{new Date(alert.at).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })}</span>
                             <LoadingButton variant="link" label={t.overviewCloseAlert} onClick={async () => { await client.closeAlert(alert.id); await load(); }} />
                         </li>
                     ))}
                     {closed.map((alert) => (
                         <li key={alert.id} className="flex items-center gap-2 text-muted-foreground">
-                            <span className="flex-1 text-sm">{alertText(t, alert, locale)}</span>
+                            <span className="flex-1 text-sm">{alertText(t, alert, locale, currency)}</span>
                             <span className="text-xs">{interpolate(t.alertsClosedBy, { by: alert.closedBy ?? '—' })}</span>
                         </li>
                     ))}
@@ -257,6 +268,7 @@ export function AgenticoBudgets({ backend, locale, agents = [] }: { backend: Age
                 <BudgetsEditor
                     view={view}
                     agents={agents}
+                    currency={currency}
                     onClose={() => setEditing(false)}
                     onSave={async (budgets) => {
                         setView(await client.budgets.set(budgets));

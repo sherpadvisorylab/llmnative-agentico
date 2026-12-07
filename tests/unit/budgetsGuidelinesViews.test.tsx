@@ -82,6 +82,24 @@ describe('the views of the budgets and of the guidelines', () => {
         expect(screen.getByText('75%, 100%')).toBeInTheDocument();
     });
 
+    it('Budgets in another currency: shown and written in it, kept in USD; a field left as it was keeps its amount', async () => {
+        const { backend } = await setup();
+        await backend.activity!.budgets.set({ projects: { 'acme/crm': 0.003 }, keys: { p: 0.007 } });
+        render(<AgenticoBudgets backend={backend} locale="en" currency={{ code: 'EUR', perUsd: 0.5 }} />, { wrapper: wrap });
+        expect(await screen.findByText('€0.002', { selector: 'p' })).toBeInTheDocument();
+        expect(screen.getByText('€0.0015')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByText('Edit'));
+        const dialog = await screen.findByRole('dialog', { name: 'Budgets and limits' });
+        expect(within(dialog).getByText('Budget per project (EUR)')).toBeInTheDocument();
+        fireEvent.change(within(dialog).getByLabelText('acme/crm'), { target: { value: '10' } });
+        await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Save' })); });
+
+        expect(await screen.findByText('Budgets saved.')).toBeInTheDocument();
+        expect((await backend.activity!.budgets.get()).budgets).toMatchObject({ projects: { 'acme/crm': 20 }, keys: { p: 0.007 } });
+        expect(screen.getByText('€10.00')).toBeInTheDocument();
+    });
+
     it('Budgets refuses a value that is not an amount, and saves nothing', async () => {
         const { backend } = await setup();
         render(<AgenticoBudgets backend={backend} locale="en" />, { wrapper: wrap });

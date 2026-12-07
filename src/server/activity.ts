@@ -66,6 +66,11 @@ export type AgentActivityOptions = {
      * Off for an app that keeps its own queue of those cases: the row is written all the same, without `reviewId`.
      */
     queue?: boolean;
+    /**
+     * What the budget of a project does once spent (default `'stop'`): `'stop'` stops a trigger's runs (a person goes on
+     * having confirmed); `'alert'` only raises the alerts, the runs go on (an app whose agents must not stop).
+     */
+    budgets?: 'stop' | 'alert';
     /** Days a row is kept (default 90). */
     retentionDays?: number;
     /** The examples in the prompt: at most `max` (default 5) of the `latest` corrections (default 60); 0 turns them off. */
@@ -245,7 +250,7 @@ export function createActivity(options: AgentActivityOptions) {
     /** Whether the project of a request is at its monthly budget (a trial never is). */
     async function overBudget(request: AgentRunRequest): Promise<boolean> {
         const project = projectBudgetKey(request.context);
-        if (!project || request.options?.trial) return false;
+        if (!project || request.options?.trial || options.budgets === 'alert') return false;
         const limit = (await budgetsOf(request.context?.organization)).projects?.[project];
         if (typeof limit !== 'number') return false;
         return ((await spendOf(request.context?.organization)).projects[project] ?? 0) >= limit;
