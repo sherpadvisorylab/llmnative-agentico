@@ -88,6 +88,20 @@ describe('the panel in groups (CR-037)', () => {
         expect(tabNamed(dialog, 'Overview')).toHaveAttribute('aria-selected', 'true');
     });
 
+    it('as the prototype (CR-039): titled Agentico with where the person works, an icon per tab, the projects in the overview', async () => {
+        const { backend } = await setup(ADMIN);
+        renderPanel(backend);
+        fireEvent.click(screen.getByText('open'));
+        const dialog = await screen.findByRole('dialog');
+        await waitFor(() => expect(tabNamed(dialog, 'Overview')).toBeInTheDocument());
+        expect(within(dialog).getByRole('heading', { name: 'Agentico' })).toBeInTheDocument();
+        expect(await within(dialog).findByText('acme · project CRM')).toBeInTheDocument();
+        for (const tab of within(dialog).getAllByRole('tab')) expect(tab.querySelector('svg')).not.toBeNull();
+        // The table of the projects: the one the person works in is "here".
+        const row = (await within(dialog).findByRole('cell', { name: /CRM/ })).closest('tr')!;
+        expect(within(row).getByText('here')).toBeInTheDocument();
+    });
+
     it('a member sees only their activity, without To review, Projects, Budgets or Memory', async () => {
         const { backend } = await setup(MEMBER);
         renderPanel(backend);

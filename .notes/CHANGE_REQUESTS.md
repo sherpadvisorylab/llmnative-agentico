@@ -45,6 +45,55 @@
 | [CR-036](#cr-036--registro-delle-attività-costi-e-budget-revisione-correzioni-e-revisore) | Registro delle attività, costi e budget, revisione, correzioni e Revisore | Alta | CR-035 | 🔄 |
 | [CR-037](#cr-037--pannello-nuovo-gruppi-panoramica-attività-da-rivedere-e-budget-nelle-impostazioni) | Pannello nuovo: gruppi, Panoramica, Attività, Da rivedere e budget nelle impostazioni | Alta | CR-036, framework 3.24.0 | 🔄 |
 | [CR-038](#cr-038--sorgente-unica-sul-server-di-agentico-chiavi-del-cloud-modelli-del-progetto-chat-e-pagine) | Sorgente unica sul server di Agentico: chiavi del Cloud, modelli del progetto, chat e pagine | Alta | CR-037 | 🔄 |
+| [CR-039](#cr-039--pannello-come-il-prototipo-intestazione-menu-con-icone-panoramica-e-connessioni) | Pannello come il prototipo: intestazione, menu con icone, Panoramica e Connessioni | Alta | CR-037, CR-038 | 🔄 |
+
+---
+
+## CR-039 — Pannello come il prototipo: intestazione, menu con icone, Panoramica e Connessioni
+
+**Stato:** 🔄 in progress (0.47.0 pubblicata l'8/12/2026; restano la prova a occhio e la scelta del workspace)
+**Issue:** [#39](https://github.com/sherpadvisorylab/llmnative-agentico/issues/39)
+**Priorità:** Alta
+**Dipende da:** CR-037, CR-038
+**Piano:** `docs/piano-riordino.md`, fase 7; disegno `docs/agentico-ui.html` (prototipo), `docs/architettura-agentico.md` §6.2, §6.3, §6.4, §6.7
+
+### Motivazione
+
+La CR-037 ha messo le schede nei gruppi del prototipo ma ha lasciato il loro contenuto com'era. Alla prova nel CMS
+(8/12/2026) l'utente ha visto che il pannello non è quello del prototipo: titolo "Impostazioni" senza il contesto,
+menu di solo testo e largo, Panoramica senza la tabella dei progetti, Connessioni come due riquadri che aprono modali
+invece delle sezioni Abbonamenti, Cloud e runner.
+
+### Scope
+
+1. **Intestazione**: titolo "Agentico", sotto l'organizzazione e il progetto in cui si lavora ("Acme · progetto
+   Sede di Milano"); la scelta del workspace quando chi guarda ne vede più d'uno (resto della CR-037, punto 6).
+2. **Menu**: un'icona per voce, il numero da rivedere come badge, menu stretto separato dal contenuto da una linea,
+   contenuto senza riquadro intorno.
+3. **Panoramica**: i tre riquadri (attività di 30 giorni con i progetti, da rivedere, spesa del mese sul budget con la
+   barra), "Da fare" con l'icona e "Rivedi" a destra, la tabella dei progetti (progetto con "qui", dove gira,
+   attività, da rivedere, spesa sul budget del mese) che apre il progetto. Il server dà le attività per progetto.
+4. **Connessioni a sezioni**: I miei abbonamenti (le schede dei provider con il numero di account); Cloud (le schede
+   dei provider collegati, "+ Provider"); un blocco per runner con stato, versione, i progetti che ci girano, le schede
+   delle sue sottoscrizioni e il predefinito; "Aggiungi un runner". Le schede aprono le modali di oggi.
+
+Fuori scope: MCP (fase 6); dove sta "Budget e avvisi" (resta nel Workspace finché l'utente non decide).
+
+### Criteri di accettazione
+
+- [ ] AC1: il modale si chiama Agentico e mostra organizzazione e progetto; con più workspace c'è la scelta.
+- [x] AC2: ogni voce del menu ha l'icona; Da rivedere ha il numero come badge.
+- [x] AC3: la Panoramica ha i tre riquadri, Da fare e la tabella dei progetti con attività, da rivedere e spesa.
+- [x] AC4: Connessioni mostra le sezioni Abbonamenti, Cloud e runner con le schede dei provider; le schede aprono le
+  modali di oggi.
+- [ ] AC5: prova a occhio nel CMS, chiaro e scuro, largo e stretto; testi en/it/de.
+
+  AC2–AC4: `tests/unit/settingsPanel.test.tsx` (titolo, icone, tabella dei progetti), `activityViews`,
+  `budgetsGuidelinesViews`, `connectionsSettings` aggiornati; suite 51 file, 275 test; typecheck, build, pack.
+  AC1: titolo e contesto fatti; la scelta del workspace aspetta un'app che ne passi più d'uno.
+
+Trovato nel CMS: le schede finivano sotto il menu. Era il `Tab` del framework (`flex-col md:flex-row` battuto dal
+`flex-col` del Tailwind del CMS): corretto nel framework (CR-161, 3.25.1) e nel CMS (`@source` del framework).
 
 ---
 

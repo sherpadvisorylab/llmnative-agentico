@@ -67,7 +67,8 @@ describe('the settings on the server of Agentico', () => {
         const dialog = await screen.findByRole('dialog');
         await waitFor(() => expect(within(dialog).getByText('Connections')).toBeInTheDocument());
         fireEvent.click(within(dialog).getByText('Connections'));
-        expect(await within(dialog).findByText('Your subscriptions on the runner of the workspace.')).toBeInTheDocument();
+        // CR-039: their subscriptions in a section of their own.
+        expect(await within(dialog).findByText('My subscriptions')).toBeInTheDocument();
         expect(within(dialog).queryByText('Add a runner')).not.toBeInTheDocument();
         expect(within(dialog).queryByText('Memory')).not.toBeInTheDocument();
         expect(within(dialog).queryByText('Projects')).not.toBeInTheDocument();
@@ -80,7 +81,8 @@ describe('the settings on the server of Agentico', () => {
         const dialog = await screen.findByRole('dialog');
         await waitFor(() => expect(within(dialog).getByText('Connections')).toBeInTheDocument());
         fireEvent.click(within(dialog).getByText('Connections'));
-        expect(await within(dialog).findByText('2 connected')).toBeInTheDocument();
+        // CR-039: a card for each provider of the Cloud.
+        await waitFor(() => expect(within(dialog).getAllByText('API key')).toHaveLength(2));
         // CR-027: an admin administers the memories of their namespace.
         fireEvent.click(within(dialog).getByText('Memory'));
         expect(await within(dialog).findByText('Add a memory')).toBeInTheDocument();
@@ -95,7 +97,7 @@ describe('the settings on the server of Agentico', () => {
         await waitFor(() => expect(within(dialog).getByText('Connections')).toBeInTheDocument());
         fireEvent.click(within(dialog).getByText('Connections'));
         // https://runner.test: its main label.
-        fireEvent.click(await within(dialog).findByText('runner'));
+        fireEvent.click(await within(dialog).findByText('Runner · runner'));
         expect(await screen.findAllByText('runner')).not.toHaveLength(0);
         expect(screen.queryByRole('button', { name: 'Rename' })).not.toBeInTheDocument();
     });
@@ -121,7 +123,7 @@ describe('the settings on the server of Agentico', () => {
         const dialog = await screen.findByRole('dialog');
         await waitFor(() => expect(within(dialog).getByText('Connections')).toBeInTheDocument());
         fireEvent.click(within(dialog).getByText('Connections'));
-        fireEvent.click(await within(dialog).findByText('runner'));
+        fireEvent.click(await within(dialog).findByText('Runner · runner'));
         expect(await screen.findByText('On Coolify? Link its resource to update it from here.')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Link Coolify' }));
         fireEvent.change(document.querySelector('input[name="coolifyUrl"]')!, { target: { value: 'https://coolify.test' } });
@@ -135,6 +137,8 @@ describe('the settings on the server of Agentico', () => {
     it('while a runner updates, its restart (the proxy answers 502) is not shown as an error; then how it went (CR-034)', async () => {
         const base = { agentImage: 'x', updatable: true, load: { chats: 0, answering: 0, completions: 0, maxChats: 4 }, machine: { totalBytes: 1, availableBytes: 1, cpus: 2 }, tenants: [] };
         const answers: Array<() => unknown> = [
+            // CR-039: the section of the runner reads its state first (online, version).
+            () => ({ ...base, version: '2.5.0', update: { status: 'running', from: '2.5.0', to: '2.6.0', at: '2026-12-03T18:10:00Z' } }),
             () => ({ ...base, version: '2.5.0', update: { status: 'running', from: '2.5.0', to: '2.6.0', at: '2026-12-03T18:10:00Z' } }),
             () => { throw new Error('http-502'); },
             () => ({ ...base, version: '2.6.0', update: { status: 'done', from: '2.5.0', to: '2.6.0', at: '2026-12-03T18:11:00Z' } }),
@@ -149,7 +153,7 @@ describe('the settings on the server of Agentico', () => {
         const dialog = await screen.findByRole('dialog');
         await waitFor(() => expect(within(dialog).getByText('Connections')).toBeInTheDocument());
         fireEvent.click(within(dialog).getByText('Connections'));
-        fireEvent.click(await within(dialog).findByText('runner'));
+        fireEvent.click(await within(dialog).findByText('Runner · runner'));
         expect(await screen.findByText(/Updating from 2.5.0 to 2.6.0/)).toBeInTheDocument();
         // Watched all along: the error would show between the 502 and the next read, then go.
         let shown = false;
@@ -157,7 +161,7 @@ describe('the settings on the server of Agentico', () => {
         watch.observe(document.body, { subtree: true, childList: true, characterData: true });
         expect(await screen.findByText('Updated from 2.5.0 to 2.6.0.', {}, { timeout: 12_000 })).toBeInTheDocument();
         watch.disconnect();
-        expect(read).toBeGreaterThanOrEqual(3);
+        expect(read).toBeGreaterThanOrEqual(4);
         expect(shown).toBe(false);
     }, 20_000);
 });

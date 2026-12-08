@@ -1,9 +1,12 @@
-// CR-026: the tabs Connections, Memory and Projects of the settings, on the server of Agentico (CR-025). The macro
-// connections are boxes that open a modal: Cloud (the AI providers of the framework), one per runner of the project,
-// Add a runner (installed or connected with the challenge on the runner). Switches, never checkboxes.
+// CR-026: the tabs Connections, Memory and Projects of the settings, on the server of Agentico (CR-025). CR-039 (the
+// prototype): Connections in sections, one under the other — my subscriptions, the Cloud, one per runner of the project
+// with its subscriptions and defaults, Add a runner; a section and its providers open the modals (Cloud: the AI providers
+// of the framework; a runner: its state and accounts; Add a runner: installed or connected with the challenge on the
+// runner). Switches, never checkboxes.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     AIConnections,
+    AI_PROVIDER_DESCRIPTORS,
     ActionButton,
     Alert,
     Badge,
@@ -45,6 +48,72 @@ export function useAgenticoMe(backend: AgenticoBackend | undefined) {
     return { me, error };
 }
 
+/** CR-039: the name and icon of a provider of a runner (a subscription, or a key by use that opencode runs). */
+const RUNNER_PROVIDERS: Record<string, { label: string; icon: string }> = {
+    'claude-code': { label: 'Claude Code', icon: 'sparkles' },
+    'opencode-go': { label: 'opencode Go', icon: 'terminal' },
+    'opencode-zen': { label: 'opencode Zen', icon: 'terminal' },
+};
+const runnerProvider = (id: string) => RUNNER_PROVIDERS[id] ?? { label: id, icon: 'terminal' };
+
+/** CR-039: the accounts of a list, counted by provider, in the order they come. */
+function countByProvider(accounts: Array<{ provider: string }>): Array<[string, number]> {
+    const counts = new Map<string, number>();
+    for (const account of accounts) counts.set(account.provider, (counts.get(account.provider) ?? 0) + 1);
+    return [...counts.entries()];
+}
+
+/** CR-039: a provider in a section of Connections: its icon, name, what it is, how many accounts. */
+function ProviderCard({ icon, title, subtitle, count, onClick }: { icon: string; title: string; subtitle?: string; count?: number; onClick?: () => void }) {
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-4 text-left transition-colors hover:bg-muted/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Icon name={icon} size={18} /></span>
+            <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold text-foreground">{title}</span>
+                {subtitle && <span className="block truncate text-xs text-muted-foreground">{subtitle}</span>}
+            </span>
+            {typeof count === 'number' && <Badge variant="info" className="shrink-0 rounded-full">{count}</Badge>}
+        </button>
+    );
+}
+
+/** CR-039: a section of Connections (my subscriptions, the Cloud, a runner): a header with its action, its providers, a footer. */
+function ConnectionSection({ icon, title, description, badges, action, onOpen, children, footer }: {
+    icon: string;
+    title: React.ReactNode;
+    description?: React.ReactNode;
+    badges?: React.ReactNode;
+    action?: React.ReactNode;
+    /** The title opens the section (its modal). */
+    onOpen?: () => void;
+    children?: React.ReactNode;
+    footer?: React.ReactNode;
+}) {
+    return (
+        <section className="overflow-hidden rounded-xl border border-border bg-card">
+            <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Icon name={icon} size={18} /></span>
+                <div className="min-w-0 flex-1">
+                    {onOpen ? (
+                        <button type="button" onClick={onOpen} className="inline-flex items-center gap-1 text-sm font-semibold text-foreground hover:underline">
+                            {title}<Icon name="chevron-right" size={14} />
+                        </button>
+                    ) : <p className="text-sm font-semibold text-foreground">{title}</p>}
+                    {description && <p className="truncate text-xs text-muted-foreground">{description}</p>}
+                </div>
+                {badges}
+                {action}
+            </div>
+            {children && <div className="grid gap-3 p-4 sm:grid-cols-2">{children}</div>}
+            {footer && <div className="flex flex-wrap items-center gap-2 border-t border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">{footer}</div>}
+        </section>
+    );
+}
+
 /**
  * Connections: Cloud, the runners of the project, Add a runner. `cloud`: the connections of the host when it keeps its
  * AI keys itself (its own store, the providers it allows); without it, those of the server of Agentico.
@@ -58,6 +127,15 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack }: { backen
     const store = useMemo(() => cloud?.store ?? backend.connections(), [backend, cloud?.store]);
     const [connected, setConnected] = useState<number | null>(null);
     const [runners, setRunners] = useState<RunnerEntry[] | null>(null);
+    // CR-039: what the sections show — the providers of the Cloud with their accounts, my subscriptions, the accounts and
+    // defaults of the runner of the namespace, the state of each runner and the projects on it.
+    const [cloudProviders, setCloudProviders] = useState<Array<{ id: string; accounts: number }>>([]);
+    const [mine, setMine] = useState<Array<[string, number]>>([]);
+    const [ownRunner, setOwnRunner] = useState<string | null>(null);
+    const [ownAccounts, setOwnAccounts] = useState<Array<[string, number]>>([]);
+    const [ownDefaults, setOwnDefaults] = useState<Record<string, AgenticoRunnerDefault>>({});
+    const [statuses, setStatuses] = useState<Record<string, RunnerStatus | null>>({});
+    const [projectsOn, setProjectsOn] = useState<Record<string, string[]>>({});
     const [error, setError] = useState<string | null>(null);
     const [open, setOpenState] = useState<'cloud' | 'add' | 'mine' | { runner: RunnerEntry } | null>(null);
     // A modal of a subscription over "My subscriptions": that one dims behind it.
@@ -68,15 +146,39 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack }: { backen
         onStack?.(next !== null);
     };
 
+    const cloudLabel = (id: string) => AI_PROVIDER_DESCRIPTORS.find((descriptor) => descriptor.id === id)?.label ?? id;
+    const reasoningLabel = (level: string) => ({ low: t.settingsReasoningLow, medium: t.settingsReasoningMedium, high: t.settingsReasoningHigh, max: t.settingsReasoningMax } as Record<string, string>)[level] ?? level;
     const load = useCallback(async () => {
         try {
-            setConnected((await store.load()).providers.length);
-            if (administers) setRunners(await backend.fleet.list());
+            const snapshot = await store.load();
+            setConnected(snapshot.providers.length);
+            setCloudProviders(snapshot.providers.map((provider) => ({ id: provider.id, accounts: provider.accounts?.length ?? 1 })));
+            if (me.hasRunner) {
+                backend.runner().accounts.list().then((read) => setMine(countByProvider(read.accounts.filter((account) => account.scope === 'user'))), () => setMine([]));
+            }
+            if (administers) {
+                const list = await backend.fleet.list();
+                setRunners(list);
+                for (const runner of list) {
+                    backend.fleet.status(runner.id).then((status) => setStatuses((before) => ({ ...before, [runner.id]: status })), () => setStatuses((before) => ({ ...before, [runner.id]: null })));
+                }
+                backend.projects.list().then((read) => {
+                    const on: Record<string, string[]> = {};
+                    for (const row of read.namespaces) if (row.runner) (on[row.runner.id] ??= []).push(row.name ?? row.tenant ?? row.namespace);
+                    setProjectsOn(on);
+                    const own = read.namespaces.find((row) => row.namespace === me.namespace)?.runner?.id ?? null;
+                    setOwnRunner(own);
+                    if (own) {
+                        backend.runnerOfNamespace().accounts.list().then((accounts) => setOwnAccounts(countByProvider(accounts.accounts)), () => setOwnAccounts([]));
+                        backend.runnerDefaults.get().then(setOwnDefaults, () => setOwnDefaults({}));
+                    }
+                }, () => undefined);
+            }
             setError(null);
         } catch (failure) {
             setError(reason(failure));
         }
-    }, [backend, store, administers]);
+    }, [backend, store, administers, me.hasRunner, me.namespace]);
     useEffect(() => { void load(); }, [load]);
     const close = () => {
         setOpen(null);
@@ -84,34 +186,82 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack }: { backen
     };
 
     return (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-4">
             <p className="text-sm text-muted-foreground">{t.connectionsIntro}</p>
             {error && <Alert variant="danger">{interpolate(t.connectionsError, { error })}</Alert>}
-            <div className="grid gap-3 sm:grid-cols-2">
-                <ListCard
-                    icon="cloud"
-                    title={t.cloudTitle}
-                    description={t.cloudDescription}
-                    badge={connected ? <Badge variant="success">{interpolate(t.cloudConnected, { count: connected })}</Badge> : <Badge variant="light">{t.cloudNone}</Badge>}
-                    onClick={() => setOpen('cloud')}
-                />
-                {administers && runners?.map((runner) => (
-                    <ListCard
+            {me.hasRunner && (
+                <ConnectionSection
+                    icon="user"
+                    title={t.connMineTitle}
+                    description={t.connMineDescription}
+                    action={<ActionButton variant="outline-primary" icon="plus" label={t.connProvider} onClick={() => setOpen('mine')} />}
+                >
+                    {mine.length === 0
+                        ? <p className="text-sm text-muted-foreground sm:col-span-2">{t.connNone}</p>
+                        : mine.map(([provider, count]) => (
+                            <ProviderCard key={provider} icon={runnerProvider(provider).icon} title={runnerProvider(provider).label} subtitle={t.connSubscription} count={count} onClick={() => setOpen('mine')} />
+                        ))}
+                </ConnectionSection>
+            )}
+            <ConnectionSection
+                icon="cloud"
+                title={t.cloudTitle}
+                description={t.connCloudDescription}
+                onOpen={() => setOpen('cloud')}
+                {...((cloud?.readOnly ?? me.role === 'member') ? {} : { action: <ActionButton variant="outline-primary" icon="plus" label={t.connProvider} onClick={() => setOpen('cloud')} /> })}
+            >
+                {!connected || cloudProviders.length === 0
+                    ? <p className="text-sm text-muted-foreground sm:col-span-2">{t.cloudNone}</p>
+                    : cloudProviders.map((provider) => (
+                        <ProviderCard key={provider.id} icon="cloud" title={cloudLabel(provider.id)} subtitle={t.connApiKey} count={provider.accounts} onClick={() => setOpen('cloud')} />
+                    ))}
+            </ConnectionSection>
+            {administers && runners?.map((runner) => {
+                const status = statuses[runner.id];
+                const own = runner.id === ownRunner;
+                const projects = projectsOn[runner.id] ?? [];
+                const defaults = own ? Object.entries(ownDefaults).filter(([, value]) => value.model) : [];
+                return (
+                    <ConnectionSection
                         key={runner.id}
                         icon="server"
-                        title={nameOfHost(runner.url)}
-                        description={runner.url}
-                        badge={runner.draining ? <Badge variant="warning">{t.runnerDraining}</Badge> : runner.isDefault ? <Badge variant="info">{t.runnerDefault}</Badge> : undefined}
-                        onClick={() => setOpen({ runner })}
-                    />
-                ))}
-                {!administers && me.hasRunner && (
-                    <ListCard icon="server" title={t.runnerOfProject} description={t.runnerOfProjectDescription} onClick={() => setOpen('mine')} />
-                )}
-                {administers && (
-                    <ListCard icon="plus" dashed title={t.runnerAdd} description={t.runnerAddDescription} onClick={() => setOpen('add')} />
-                )}
-            </div>
+                        title={interpolate(t.connRunnerOf, { name: nameOfHost(runner.url) })}
+                        description={<><span className="font-mono">{runner.url}</span>{projects.length > 0 && <> · {interpolate(t.connRunnerProjects, { projects: projects.join(', ') })}</>}</>}
+                        onOpen={() => setOpen({ runner })}
+                        badges={(
+                            <span className="flex items-center gap-2">
+                                {runner.draining && <Badge variant="warning">{t.runnerDraining}</Badge>}
+                                {runner.isDefault && <Badge variant="info">{t.runnerDefault}</Badge>}
+                                {status !== undefined && <Badge variant={status ? 'success' : 'danger'}>{status ? t.connOnline : t.connOffline}</Badge>}
+                                {status?.version && <span className="text-xs text-muted-foreground">v{status.version}</span>}
+                            </span>
+                        )}
+                        action={<ActionButton variant="outline-primary" icon="plus" label={t.connHarness} onClick={() => setOpen({ runner })} />}
+                        {...(defaults.length > 0 ? {
+                            footer: (
+                                <>
+                                    <span>{t.connDefault}</span>
+                                    {defaults.map(([provider, value]) => (
+                                        <span key={provider} className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-0.5 text-xs">
+                                            <span className="font-medium text-foreground">{value.model}</span>
+                                            {value.reasoning && <span className="text-muted-foreground">{reasoningLabel(value.reasoning)}</span>}
+                                        </span>
+                                    ))}
+                                </>
+                            ),
+                        } : {})}
+                    >
+                        {own && ownAccounts.length > 0
+                            ? ownAccounts.map(([provider, count]) => (
+                                <ProviderCard key={provider} icon={runnerProvider(provider).icon} title={runnerProvider(provider).label} subtitle={provider === 'claude-code' ? t.connSubscription : t.connByUse} count={count} onClick={() => setOpen({ runner })} />
+                            ))
+                            : null}
+                    </ConnectionSection>
+                );
+            })}
+            {administers && (
+                <ListCard icon="plus" dashed title={t.runnerAdd} description={t.runnerAddDescription} onClick={() => setOpen('add')} />
+            )}
             {open === 'cloud' && (
                 <Modal title={t.cloudTitle} position="right" size="xl" onClose={close} footer={<ActionButton variant="link" label={t.settingsClose} onClick={close} />}>
                     <AIConnections

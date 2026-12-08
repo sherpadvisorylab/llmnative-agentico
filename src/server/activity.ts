@@ -704,7 +704,12 @@ export function createActivity(options: AgentActivityOptions) {
         const since = new Date(at.getTime() - 30 * DAY).toISOString();
         const rows = (await rowsSince(viewer.organization, since, Boolean(viewer.platform))).filter((row) => !row.trial && visible(row, viewer));
         const byStatus: Record<string, number> = {};
-        for (const row of rows) byStatus[row.status] = (byStatus[row.status] ?? 0) + 1;
+        // CR-039: the runs of each project (the table of the overview); '-' when a run has no project.
+        const runsByProject: Record<string, number> = {};
+        for (const row of rows) {
+            byStatus[row.status] = (byStatus[row.status] ?? 0) + 1;
+            runsByProject[row.context?.project ?? '-'] = (runsByProject[row.context?.project ?? '-'] ?? 0) + 1;
+        }
         const open = viewer.user ? [] : await reviews(viewer, { status: 'open' });
         const byProject: Record<string, number> = {};
         for (const item of open) byProject[item.project ?? '-'] = (byProject[item.project ?? '-'] ?? 0) + 1;
@@ -714,7 +719,7 @@ export function createActivity(options: AgentActivityOptions) {
         const openAlerts = viewer.user ? [] : await alerts(viewer, true);
         const openProposals = viewer.user ? [] : (await records.list<AgentProposal>(PROPOSALS)).filter((item) => item.status === 'open' && (viewer.platform || !viewer.organization || item.scope === viewer.organization || item.scope.startsWith(`${viewer.organization}/`)));
         return {
-            activity: { runs: rows.length, byStatus, cost: Math.round(rows.reduce((sum, row) => sum + (row.cost ?? 0), 0) * 1e6) / 1e6 },
+            activity: { runs: rows.length, byStatus, byProject: runsByProject, cost: Math.round(rows.reduce((sum, row) => sum + (row.cost ?? 0), 0) * 1e6) / 1e6 },
             review: { open: open.length, byProject },
             ...(budgets ? { spend: budgets } : {}),
             ...(currency ? { currency } : {}),

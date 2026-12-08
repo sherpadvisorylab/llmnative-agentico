@@ -3,8 +3,8 @@
 // triggers below the threshold or waiting for approval: approve, correct, discard) and the Overview (the three totals
 // and what is to do). Each reads the backend of the app (`backend.activity`); the app puts them where it wants.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActionButton, Alert, Badge, Card, Code, CodeEditor, DescriptionList, Form, Input, LoadingButton, Modal, Select, Table, interpolate } from '@llmnative/react';
-import type { AgenticoActivityClient, AgenticoActivityFilter, AgenticoActivityOverview, AgenticoBackend } from '../backend/agenticoBackend';
+import { ActionButton, Alert, Badge, Card, Code, CodeEditor, DescriptionList, Form, Input, LoadingButton, Modal, Percentage, Select, Table, Icon, interpolate } from '@llmnative/react';
+import type { AgenticoActivityClient, AgenticoActivityFilter, AgenticoActivityOverview, AgenticoBackend, AgenticoMe } from '../backend/agenticoBackend';
 import type { AgentActivity, AgentReview } from '../domain/agentActivity';
 import type { AgentRun } from '../domain/agentRun';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
@@ -304,16 +304,43 @@ export function AgenticoReviewQueue({ backend, locale, project, onCount }: { bac
     );
 }
 
+/** CR-039: one of the three totals on top of the overview, as in the prototype. */
+function OverviewTile({ label, value, note, bar }: { label: string; value: React.ReactNode; note?: React.ReactNode; bar?: number }) {
+    return (
+        <div className="rounded-xl border border-border bg-card p-4">
+            <p className="text-xs text-muted-foreground">{label}</p>
+            <p className="mt-1 text-2xl font-semibold text-foreground">{value}</p>
+            {note && <p className="mt-0.5 text-xs text-muted-foreground">{note}</p>}
+            {typeof bar === 'number' && (
+                <div className="mt-2">
+                    <Percentage value={Math.min(bar, 100)} appearance="bar" showText={false} variant={bar >= 100 ? 'danger' : bar >= 80 ? 'warning' : 'primary'} />
+                </div>
+            )}
+        </div>
+    );
+}
+
 /**
- * The overview: activity of 30 days, what is to review, the spend of the month against the budget, and what is to do.
- * `onOpenReviews` and `onOpenGuidelines`: where the app shows the queue of a project and the guidelines of an agent.
- * `currency`: the currency the amounts are shown in (kept in USD); none, USD.
+ * CR-037, CR-039 (the prototype): the three totals (activity of 30 days, to review, spend of the month on the budget),
+ * what is to do, and the projects of the organization with where they run, their activity, what is to review and their
+ * spend on the budget of the month.
  */
-export function AgenticoOverview({ backend, locale, currency, onOpenReviews, onOpenGuidelines }: { backend: AgenticoBackend; locale?: string; currency?: AgenticoCurrency; onOpenReviews?: (project: string) => void; onOpenGuidelines?: (agent: string) => void }) {
+export function AgenticoOverview({ backend, me, locale, currency, onOpenReviews, onOpenGuidelines, onOpenProjects }: {
+    backend: AgenticoBackend;
+    /** Who looks: the projects of the organization and the one the person works in. */
+    me?: AgenticoMe;
+    locale?: string;
+    currency?: AgenticoCurrency;
+    onOpenReviews?: (project: string) => void;
+    onOpenGuidelines?: (agent: string) => void;
+    /** A row of the projects: the tab of the projects. */
+    onOpenProjects?: () => void;
+}) {
     const t = useAgenticoI18n();
     const client = useClient(backend);
     const [overview, setOverview] = useState<AgenticoActivityOverview | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [runner, setRunner] = useState<string | null | undefined>(undefined);
     const load = useCallback(async () => {
         if (!client) return;
         try {
@@ -324,72 +351,158 @@ export function AgenticoOverview({ backend, locale, currency, onOpenReviews, onO
         }
     }, [client, t]);
     useEffect(() => { void load(); }, [load]);
+    // Where the projects of the organization run: the runner of its namespace (who may read it), else the Cloud.
+    useEffect(() => {
+        if (!me || me.role === 'member') return undefined;
+        let live = true;
+        backend.projects.list().then((read) => {
+            if (!live) return;
+            const own = read.namespaces.find((row) => row.namespace === me.namespace);
+            setRunner(own?.runner ? own.runner.name ?? own.runner.id : null);
+        }, () => undefined);
+        return () => { live = false; };
+    }, [backend, me]);
     // CR-037: the currency given, else the one of the organization.
     const shown = currency ?? overview?.currency;
+    const keyOf = (project: string) => (me?.organization ? `${me.organization}/${project}` : project);
 
-    const budget = useMemo(() => {
+    const totals = useMemo(() => {
         const spend = overview?.spend;
         if (!spend) return null;
-        const total = Object.values(spend.budgets.projects ?? {}).reduce((sum, value) => sum + value, 0);
-        return { spent: money(spend.spend.total, locale, shown), budget: total > 0 ? money(total, locale, shown) : null };
-    }, [overview, locale, currency]);
+        const budget = Object.values(spend.budgets.projects ?? {}).reduce((sum, value) => sum + value, 0);
+        return { spent: spend.spend.total, budget };
+    }, [overview]);
 
     if (!client) return null;
+    const projects = me?.projects ?? [];
+    const activeProjects = Object.keys(overview?.activity.byProject ?? {}).filter((id) => id !== '-').length;
+    const nameOf = (id: string) => projects.find((project) => project.id === id)?.name ?? id;
     return (
-        <div className="space-y-3">
+        <div className="space-y-5">
             {error && <Alert variant="danger">{error}</Alert>}
+            {!overview && !error && <p className="text-sm text-muted-foreground">…</p>}
             {overview && (
                 <>
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                        <Card title={t.overviewActivity}>
-                            <p className="text-2xl font-semibold">{interpolate(t.overviewRuns, { runs: String(overview.activity.runs) })}</p>
-                            <div className="mt-1 flex flex-wrap gap-1">
-                                {Object.entries(overview.activity.byStatus).map(([status, count]) => (
-                                    <span key={status}>{statusBadge(t, { status: status as AgentRun['status'] })} {count}</span>
-                                ))}
-                            </div>
-                        </Card>
-                        <Card title={t.overviewToReview}>
-                            <p className="text-2xl font-semibold">{overview.review.open}</p>
-                        </Card>
-                        {budget && (
-                            <Card title={t.overviewSpend}>
-                                <p className="text-2xl font-semibold">{budget.budget ? interpolate(t.overviewOfBudget, { spend: budget.spent, budget: budget.budget }) : budget.spent}</p>
-                                {!budget.budget && <p className="text-xs text-muted-foreground">{t.overviewNoBudget}</p>}
-                            </Card>
+                        <OverviewTile
+                            label={t.overviewActivity}
+                            value={overview.activity.runs}
+                            {...(activeProjects ? { note: interpolate(t.overviewProjectsCount, { count: String(activeProjects) }) } : {})}
+                        />
+                        <OverviewTile label={t.overviewToReview} value={overview.review.open} note={t.overviewWaiting} />
+                        {totals && (
+                            <OverviewTile
+                                label={t.overviewSpend}
+                                value={money(totals.spent, locale, shown)}
+                                note={totals.budget > 0 ? interpolate(t.overviewOfBudgetLine, { budget: money(totals.budget, locale, shown) }) : t.overviewNoBudget}
+                                {...(totals.budget > 0 ? { bar: (totals.spent / totals.budget) * 100 } : {})}
+                            />
                         )}
                     </div>
-                    <Card title={t.overviewTodo}>
-                        {overview.todo.length === 0 && <p className="text-sm text-muted-foreground">{t.overviewNothing}</p>}
-                        <ul className="space-y-2">
-                            {overview.todo.map((item) => {
-                                if (item.kind === 'review') {
+
+                    <section className="space-y-2">
+                        <h3 className="text-sm font-semibold text-foreground">{t.overviewTodo}</h3>
+                        {overview.todo.length === 0 ? (
+                            <p className="text-sm text-muted-foreground">{t.overviewNothing}</p>
+                        ) : (
+                            <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+                                {overview.todo.map((item) => {
+                                    if (item.kind === 'review') {
+                                        return (
+                                            <li key={`review-${item.project}`} className="flex items-center gap-3 px-4 py-3">
+                                                <Icon name="inbox" size={16} className="shrink-0 text-warning" />
+                                                <span className="min-w-0 flex-1 text-sm">{interpolate(t.overviewTodoReview, { count: String(item.count), project: item.project === '-' ? '—' : nameOf(item.project) })}</span>
+                                                <ActionButton variant="link" label={t.overviewReview} onClick={() => onOpenReviews?.(item.project)} />
+                                            </li>
+                                        );
+                                    }
+                                    if (item.kind === 'alert') {
+                                        return (
+                                            <li key={item.id} className="flex items-center gap-3 px-4 py-3">
+                                                <Icon name="triangle-alert" size={16} className="shrink-0 text-warning" />
+                                                <span className="min-w-0 flex-1 text-sm">{alertText(t, item.alert, locale, shown)}</span>
+                                                <LoadingButton variant="link" label={t.overviewCloseAlert} onClick={async () => { await client.closeAlert(item.id); await load(); }} />
+                                            </li>
+                                        );
+                                    }
                                     return (
-                                        <li key={`review-${item.project}`}>
-                                            <ActionButton variant="link" label={interpolate(t.overviewTodoReview, { count: String(item.count), project: item.project })} onClick={() => onOpenReviews?.(item.project)} />
+                                        <li key={item.id} className="flex items-center gap-3 px-4 py-3">
+                                            <Icon name="file-pen" size={16} className="shrink-0 text-info" />
+                                            <span className="min-w-0 flex-1 text-sm">{interpolate(t.overviewTodoProposal, { agent: item.agent })}</span>
+                                            <ActionButton variant="link" label={t.overviewReview} onClick={() => onOpenGuidelines?.(item.agent)} />
                                         </li>
                                     );
-                                }
-                                if (item.kind === 'alert') {
-                                    const text = alertText(t, item.alert, locale, shown);
-                                    return (
-                                        <li key={item.id} className="flex items-center gap-2">
-                                            <Badge variant="warning">!</Badge>
-                                            <span className="flex-1 text-sm">{text}</span>
-                                            <LoadingButton variant="link" label={t.overviewCloseAlert} onClick={async () => { await client.closeAlert(item.id); await load(); }} />
-                                        </li>
-                                    );
-                                }
-                                return (
-                                    <li key={item.id}>
-                                        <ActionButton variant="link" label={interpolate(t.overviewTodoProposal, { agent: item.agent })} onClick={() => onOpenGuidelines?.(item.agent)} />
-                                    </li>
-                                );
-                            })}
-                        </ul>
-                    </Card>
+                                })}
+                            </ul>
+                        )}
+                    </section>
+
+                    {projects.length > 0 && (
+                        <section className="space-y-2">
+                            <h3 className="text-sm font-semibold text-foreground">{t.overviewProjects}</h3>
+                            <div className="overflow-x-auto rounded-xl border border-border">
+                                <table className="w-full min-w-[36rem] text-sm">
+                                    <thead className="bg-muted/40 text-xs text-muted-foreground">
+                                        <tr>
+                                            <th className="px-4 py-2 text-left font-medium">{t.overviewProject}</th>
+                                            <th className="px-4 py-2 text-left font-medium">{t.overviewWhere}</th>
+                                            <th className="px-4 py-2 text-right font-medium">{t.overviewRunsColumn}</th>
+                                            <th className="px-4 py-2 text-right font-medium">{t.overviewToReview}</th>
+                                            <th className="px-4 py-2 text-left font-medium">{t.overviewSpend}</th>
+                                            {onOpenProjects && <th className="w-8" aria-hidden="true" />}
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-border">
+                                        {projects.map((project) => {
+                                            const key = keyOf(project.id);
+                                            const spent = overview.spend?.spend.projects[key] ?? 0;
+                                            const budget = overview.spend?.budgets.projects?.[key];
+                                            const open = overview.review.byProject[project.id] ?? 0;
+                                            return (
+                                                <tr
+                                                    key={project.id}
+                                                    className={onOpenProjects ? 'cursor-pointer hover:bg-muted/40' : undefined}
+                                                    onClick={onOpenProjects}
+                                                >
+                                                    <td className="px-4 py-3 font-medium text-foreground">
+                                                        <span className="inline-flex items-center gap-2">
+                                                            {project.name ?? project.id}
+                                                            {project.id === me?.project && <Badge variant="info">{t.overviewHere}</Badge>}
+                                                        </span>
+                                                    </td>
+                                                    <td className="px-4 py-3 text-muted-foreground">
+                                                        {runner === undefined ? '—' : (
+                                                            <span className="inline-flex items-center gap-1.5">
+                                                                <Icon name={runner ? 'server' : 'cloud'} size={14} className="text-primary" />
+                                                                {runner ?? t.overviewCloud}
+                                                            </span>
+                                                        )}
+                                                    </td>
+                                                    <td className="px-4 py-3 text-right tabular-nums">{overview.activity.byProject?.[project.id] ?? 0}</td>
+                                                    <td className="px-4 py-3 text-right">{open > 0 ? <Badge variant="warning">{open}</Badge> : <span className="text-muted-foreground">0</span>}</td>
+                                                    <td className="px-4 py-3">
+                                                        {overview.spend ? (
+                                                            <div className="min-w-[9rem] space-y-1">
+                                                                <div className="flex justify-between gap-2 text-xs">
+                                                                    <span className="tabular-nums text-foreground">{money(spent, locale, shown)}</span>
+                                                                    {budget ? <span className="text-muted-foreground">{interpolate(t.overviewOf, { budget: money(budget, locale, shown) })}</span> : null}
+                                                                </div>
+                                                                {budget ? <Percentage value={Math.min((spent / budget) * 100, 100)} appearance="bar" showText={false} variant={spent >= budget ? 'danger' : spent / budget >= 0.8 ? 'warning' : 'primary'} /> : null}
+                                                            </div>
+                                                        ) : '—'}
+                                                    </td>
+                                                    {onOpenProjects && <td className="px-2 py-3 text-muted-foreground"><Icon name="chevron-right" size={16} /></td>}
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </section>
+                    )}
                 </>
             )}
         </div>
     );
 }
+

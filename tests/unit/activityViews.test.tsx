@@ -84,7 +84,9 @@ describe('the views of the activity of the agents', () => {
     it('the Overview gives the totals and what is to do', async () => {
         const { backend } = await setup();
         render(<AgenticoOverview backend={backend} locale="en" />, { wrapper: wrap });
-        expect(await screen.findByText('2 runs')).toBeInTheDocument();
+        // CR-039: the tile of the activity, its number under its label.
+        const activity = (await screen.findByText('Activity, 30 days')).parentElement!;
+        expect(activity).toHaveTextContent('2');
         expect(screen.getByText('1 to review in crm')).toBeInTheDocument();
         expect(screen.getByText('$0.004')).toBeInTheDocument();
         expect(screen.getByText('no budget')).toBeInTheDocument();

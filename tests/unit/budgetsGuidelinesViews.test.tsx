@@ -176,7 +176,8 @@ describe('the views of the budgets and of the guidelines', () => {
         await backend.activity!.propose('leadClassifier', ['Be brief.'], 'Too long');
         let opened = '';
         render(<AgenticoOverview backend={backend} locale="en" onOpenGuidelines={(agent) => { opened = agent; }} />, { wrapper: wrap });
-        fireEvent.click(await screen.findByText('Guidelines proposed for leadClassifier'));
+        const row = (await screen.findByText('Guidelines proposed for leadClassifier')).closest('li')!;
+        fireEvent.click(within(row).getByRole('button', { name: 'Review' }));
         expect(opened).toBe('leadClassifier');
     });
 });

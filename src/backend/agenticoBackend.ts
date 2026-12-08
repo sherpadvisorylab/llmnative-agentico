@@ -142,7 +142,8 @@ export type AgenticoActivityFilter = { agent?: string; caller?: 'trigger' | 'cha
 
 /** CR-036: the totals of the overview, as the server gives them. */
 export type AgenticoActivityOverview = {
-    activity: { runs: number; byStatus: Record<string, number>; cost: number };
+    /** CR-039: `byProject`, the runs of each project ('-': without a project). */
+    activity: { runs: number; byStatus: Record<string, number>; byProject?: Record<string, number>; cost: number };
     review: { open: number; byProject: Record<string, number> };
     spend?: AgenticoBudgetsView;
     /** CR-037: the currency of the organization (absent: USD). */

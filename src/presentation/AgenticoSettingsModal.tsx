@@ -3,8 +3,10 @@
 // CR-037 (architettura §6.2): the tabs in groups, vertical — on top Overview, Activity and To review; then the
 // Workspace (Connections, Memory, Projects, Budgets and alerts, Chat) and the App (Subagents, Tools, Pages); the tabs
 // of the host last. Each group and tab only to who can use it.
+// CR-039 (the prototype, docs/agentico-ui.html): titled Agentico with the organization and the project under it, an icon
+// for each tab and the number to review as a badge, a narrow menu split from the content by a line.
 import React, { useEffect, useState } from 'react';
-import { AIConnections, Form, LoadingButton, ActionButton, Modal, Select, Switch, Tab, TabGroup, TabItem, interpolate, useAIProviderRegistry, useFormController, useI18n, type AIReasoningLevel } from '@llmnative/react';
+import { AIConnections, Badge, Form, Icon, LoadingButton, ActionButton, Modal, Select, Switch, Tab, TabGroup, TabItem, interpolate, useAIProviderRegistry, useFormController, useI18n, type AIReasoningLevel } from '@llmnative/react';
 import { AgenticoPagesSettings, AgenticoSubagentsSettings, AgenticoToolsSettings } from './AgenticoRoutingSettings';
 import { getSubagentRegistry } from '../domain/subagentRegistry';
 import { useAgenticoI18n } from '../i18n';
@@ -25,7 +27,22 @@ export function useHasAgenticoSettings(): boolean {
     return shown.length > 0 || Boolean(connections) || Boolean(backend) || getSubagentRegistry().length > 0;
 }
 
-type Entry = { id: AgenticoPanelTab; label: string; node: React.ReactNode };
+type Entry = { id: AgenticoPanelTab; label: string; node: React.ReactNode; count?: number };
+
+/** CR-039: the icon of each tab, as in the prototype. */
+const TAB_ICONS: Record<string, string> = {
+    overview: 'layout-dashboard',
+    activity: 'activity',
+    reviews: 'inbox',
+    connections: 'plug',
+    memory: 'database',
+    projects: 'folders',
+    budgets: 'wallet',
+    chats: 'message-square',
+    subagents: 'bot',
+    tools: 'wrench',
+    pages: 'map',
+};
 
 export function AgenticoSettingsModal() {
     const t = useAgenticoI18n();
@@ -143,12 +160,13 @@ export function AgenticoSettingsModal() {
         {
             id: 'overview',
             label: t.overviewTitle,
-            node: <AgenticoOverview backend={backend} locale={locale} {...(currency ? { currency } : {})} onOpenReviews={(project) => { setReviewProject(project === '-' ? undefined : project); goTo('reviews'); }} />,
+            node: <AgenticoOverview backend={backend} me={me} locale={locale} {...(currency ? { currency } : {})} onOpenReviews={(project) => { setReviewProject(project === '-' ? undefined : project); goTo('reviews'); }} {...(member ? {} : { onOpenProjects: () => goTo('projects') })} />,
         },
         { id: 'activity', label: member ? t.panelMyActivity : t.activityTitle, node: <AgenticoActivityView backend={backend} locale={locale} {...(me.projects ? { projects: me.projects } : {})} {...(currency ? { currency } : {})} /> },
         ...(member ? [] : [{
             id: 'reviews' as const,
-            label: toReview > 0 ? `${t.reviewsTitle} (${toReview})` : t.reviewsTitle,
+            label: t.reviewsTitle,
+            count: toReview,
             node: <AgenticoReviewQueue backend={backend} locale={locale} {...(reviewProject ? { project: reviewProject } : {})} onCount={(count) => { if (!reviewProject) setToReview(count); }} />,
         }]),
     ] : [];
@@ -184,12 +202,31 @@ export function AgenticoSettingsModal() {
     const all = [...top, ...workspace, ...app, ...host];
     const found = active ? all.findIndex((entry) => entry.id === active) : -1;
     const index = found >= 0 ? found : 0;
-    const item = (entry: Entry) => <TabItem key={entry.id} label={entry.label}>{entry.node}</TabItem>;
+    const item = (entry: Entry) => (
+        <TabItem
+            key={entry.id}
+            label={(
+                <span className="flex w-full min-w-0 items-center gap-2.5">
+                    <Icon name={TAB_ICONS[entry.id] ?? 'puzzle'} size={16} className="shrink-0" />
+                    <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+                    {entry.count ? <Badge variant="info" className="shrink-0">{entry.count}</Badge> : null}
+                </span>
+            )}
+        >
+            {entry.node}
+        </TabItem>
+    );
     const workspaceLabel = me?.organization ? interpolate(t.panelWorkspaceOf, { name: me.organization }) : t.panelWorkspace;
+    // CR-039: where the person works, under the title: the organization and the project (the name the app gives it).
+    const projectName = me?.project ? me.projects?.find((project) => project.id === me.project)?.name ?? me.project : undefined;
+    const context = me?.organization && projectName
+        ? interpolate(t.panelContext, { organization: me.organization, project: projectName })
+        : me?.organization ?? projectName;
 
     return (
         <Modal
-            title={t.settingsTitle}
+            title={t.panelTitle}
+            {...(context ? { header: context } : {})}
             position="right"
             size="2xl"
             stackedBehind={stacked}
@@ -201,7 +238,15 @@ export function AgenticoSettingsModal() {
                 </>
             )}
         >
-            <Tab key={`${turn}:${all.map((entry) => entry.id).join(',')}`} layout="left" defaultIndex={index} onChange={(next) => setActive(all[next]?.id)} contentClassName="min-w-0">
+            <Tab
+                key={`${turn}:${all.map((entry) => entry.id).join(',')}`}
+                layout="left"
+                defaultIndex={index}
+                onChange={(next) => setActive(all[next]?.id)}
+                // CR-039: a narrow menu with a line on its right, the content without a box around it.
+                menuClassName="md:w-56 md:gap-0.5 md:self-stretch md:border-r md:border-border/60 md:pr-3"
+                contentClassName="min-w-0 rounded-none border-0 bg-transparent p-0 shadow-none md:pl-1"
+            >
                 {top.map(item)}
                 {workspace.length > 0 && <TabGroup label={workspaceLabel}>{workspace.map(item)}</TabGroup>}
                 {app.length > 0 && <TabGroup label={t.panelApp}>{app.map(item)}</TabGroup>}

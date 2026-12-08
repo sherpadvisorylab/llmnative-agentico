@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-08
+
+### Changed
+- The settings panel as the prototype (CR-039, `docs/agentico-ui.html`): titled Agentico with the organization and the
+  project the person works in; an icon for each tab and the number to review as a badge, a narrow menu split from the
+  content by a line, the content without a box around it.
+- Overview: the three totals as tiles (activity of 30 days with how many projects, to review, spend of the month with
+  the bar on the budget), what is to do with an icon and its action on the right, and the table of the projects (the
+  one the person works in marked "here", where they run, activity, to review, spend on the budget of the month).
+  `GET overview` gives the runs of each project (`activity.byProject`).
+- Connections in sections: my subscriptions, the Cloud (a card for each provider with its keys), one per runner (online,
+  version, the projects on it, the subscriptions and defaults of the runner of the workspace), Add a runner; the
+  sections and their cards open the modals as before.
+
 ## [0.46.0] - 2026-12-08
 
 ### Added
