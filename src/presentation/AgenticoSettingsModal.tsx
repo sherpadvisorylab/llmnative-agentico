@@ -231,6 +231,8 @@ export function AgenticoSettingsModal() {
             size="2xl"
             stackedBehind={stacked}
             onClose={close}
+            // CR-039: on a wide screen the body does not scroll: the menu stays, the tab scrolls on its own.
+            bodyClassName="md:overflow-hidden"
             footer={(
                 <>
                     {all[index]?.id === 'chats' && <LoadingButton variant="primary" label={t.settingsSave} onClick={(event) => form.save(event)} />}
@@ -243,9 +245,12 @@ export function AgenticoSettingsModal() {
                 layout="left"
                 defaultIndex={index}
                 onChange={(next) => setActive(all[next]?.id)}
-                // CR-039: a narrow menu with a line on its right, the content without a box around it.
-                menuClassName="md:w-56 md:gap-0.5 md:self-stretch md:border-r md:border-border/60 md:pr-3"
-                contentClassName="min-w-0 rounded-none border-0 bg-transparent p-0 shadow-none md:pl-1"
+                // CR-039: a narrow menu with a line on its right, the content without a box around it; on a wide screen
+                // each scrolls on its own, as tall as the body (the menu stays where it is while the tab scrolls).
+                wrapperClassName="h-full"
+                className="h-full"
+                menuClassName="md:w-56 md:gap-0.5 md:self-stretch md:overflow-y-auto md:border-r md:border-border/60 md:pr-3"
+                contentClassName="min-w-0 rounded-none border-0 bg-transparent p-0 shadow-none md:self-stretch md:overflow-y-auto md:pl-1 md:pr-1"
             >
                 {top.map(item)}
                 {workspace.length > 0 && <TabGroup label={workspaceLabel}>{workspace.map(item)}</TabGroup>}

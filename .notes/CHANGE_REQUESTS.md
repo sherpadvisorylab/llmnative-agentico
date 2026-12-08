@@ -92,6 +92,9 @@ Fuori scope: MCP (fase 6); dove sta "Budget e avvisi" (resta nel Workspace finch
   `budgetsGuidelinesViews`, `connectionsSettings` aggiornati; suite 51 file, 275 test; typecheck, build, pack.
   AC1: titolo e contesto fatti; la scelta del workspace aspetta un'app che ne passi più d'uno.
 
+Nel CMS (8/12/2026, provato dall'utente): menu fermo e scheda che scorre da sola (0.47.1); Panoramica, Attività e
+Budget caricati dopo il server del CMS con `agents: {}` (prima rispondevano 404).
+
 Trovato nel CMS: le schede finivano sotto il menu. Era il `Tab` del framework (`flex-col md:flex-row` battuto dal
 `flex-col` del Tailwind del CMS): corretto nel framework (CR-161, 3.25.1) e nel CMS (`@source` del framework).
 

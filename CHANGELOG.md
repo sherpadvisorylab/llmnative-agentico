@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.1] - 2026-12-08
+
+### Fixed
+- Settings panel (CR-039): on a wide screen the menu of the tabs stays where it is and the tab scrolls on its own (the
+  body of the modal no longer scrolls as a whole); below `md` it stays one column, as before.
+
 ## [0.47.0] - 2026-12-08
 
 ### Changed
