@@ -587,12 +587,15 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
                     <div className="flex flex-col gap-4">
                         <TextInput name="runnerName" label={t.runnerNameLabel} onChange={({ value }: { value?: unknown }) => setName(String(value ?? ''))} />
                         <div className="flex flex-col gap-1">
-                            <div className="flex items-end gap-2">
-                                <div className="min-w-0 flex-1">
-                                    <TextInput name="runnerUrl" label={t.runnerUrlLabel} className="font-mono" onChange={({ value }: { value?: unknown }) => { setUrl(String(value ?? '')); setUrlCheck(null); }} />
-                                </div>
-                                {urlChanged && <LoadingButton variant="outline-primary" label={t.runnerUrlCheck} onClick={checkUrl} />}
-                            </div>
+                            {/* "Check" inside the field, on its right (aligned with it): only once the address changed. */}
+                            <TextInput
+                                name="runnerUrl"
+                                label={t.runnerUrlLabel}
+                                // Room on the right for "Check" (the inset of the framework leaves room for an icon only).
+                                className={urlChanged ? 'font-mono pr-24' : 'font-mono'}
+                                {...(urlChanged ? { afterInset: <LoadingButton variant="link" className="!px-2 !py-0.5 text-sm" label={t.runnerUrlCheck} onClick={checkUrl} /> } : {})}
+                                onChange={({ value }: { value?: unknown }) => { setUrl(String(value ?? '')); setUrlCheck(null); }}
+                            />
                             <p className="text-xs text-muted-foreground">{t.runnerUrlHelp}</p>
                             {urlCheck && <Alert variant={urlCheck.ok ? 'success' : 'danger'}>{urlCheck.text}</Alert>}
                         </div>

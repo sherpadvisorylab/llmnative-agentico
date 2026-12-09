@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.52.1] - 2026-12-09
+
+### Fixed
+- "Check" in the sheet of a runner sits inside the address field, on its right, aligned with it (no longer a
+  taller button beside it); the field leaves it room.
+
 ## [0.52.0] - 2026-12-09
 
 ### Changed
