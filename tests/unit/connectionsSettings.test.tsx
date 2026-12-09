@@ -133,7 +133,16 @@ describe('the settings on the server of Agentico', () => {
         // CR-042: Save only once something changed; Check next to a changed address, which saves nothing.
         expect(within(sheet).getByRole('button', { name: 'Save' })).toBeDisabled();
         expect(within(sheet).queryByRole('button', { name: 'Check' })).toBeNull();
-        fireEvent.change(sheet.querySelector('input[name="runnerUrl"]') as HTMLInputElement, { target: { value: 'https://elsewhere.test' } });
+        // The field stays the same while Check comes and goes: it keeps the focus (typing goes on).
+        const address = sheet.querySelector('input[name="runnerUrl"]') as HTMLInputElement;
+        address.focus();
+        fireEvent.change(address, { target: { value: 'https://elsewhere.test' } });
+        expect(sheet.querySelector('input[name="runnerUrl"]')).toBe(address);
+        expect(document.activeElement).toBe(address);
+        fireEvent.change(address, { target: { value: 'https://runner.test' } });
+        expect(within(sheet).queryByRole('button', { name: 'Check' })).toBeNull();
+        expect(document.activeElement).toBe(address);
+        fireEvent.change(address, { target: { value: 'https://elsewhere.test' } });
         expect(within(sheet).getByRole('button', { name: 'Save' })).toBeEnabled();
         fireEvent.click(within(sheet).getByRole('button', { name: 'Check' }));
         expect(await within(sheet).findByRole('alert')).toBeInTheDocument();

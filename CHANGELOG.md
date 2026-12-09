@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.54.1] - 2026-12-10
+
+### Fixed
+- Typing a new address of a runner no longer loses the focus when "Check" appears or goes away: the field keeps its
+  inset slot always, so it is never rebuilt.
+
 ## [0.54.0] - 2026-12-09
 
 ### Changed

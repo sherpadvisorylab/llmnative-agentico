@@ -597,7 +597,8 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
                                 label={t.runnerUrlLabel}
                                 // Room on the right for "Check" (the inset of the framework leaves room for an icon only).
                                 className={urlChanged ? 'font-mono pr-24' : 'font-mono'}
-                                {...(urlChanged ? { afterInset: <LoadingButton variant="link" className="!px-2 !py-0.5 text-sm" label={t.runnerUrlCheck} onClick={checkUrl} /> } : {})}
+                                // Always an inset (empty until the address changes): adding or taking it away rebuilds the field, which loses the focus.
+                                afterInset={<span className="inline-flex">{urlChanged && <LoadingButton variant="link" className="!px-2 !py-0.5 text-sm" label={t.runnerUrlCheck} onClick={checkUrl} />}</span>}
                                 onChange={({ value }: { value?: unknown }) => { setUrl(String(value ?? '')); setUrlCheck(null); }}
                             />
                             <p className="text-xs text-muted-foreground">{t.runnerUrlHelp}</p>
