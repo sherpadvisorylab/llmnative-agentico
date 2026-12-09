@@ -280,9 +280,13 @@ describe('the server of Agentico', () => {
         const projects = await call(boss, 'GET', '/projects');
         expect(projects.json.namespaces.map((n: { namespace: string }) => n.namespace)).toEqual(['cms', 'cms-acme', 'cms-beta']);
         expect(projects.json.namespaces.find((n: { namespace: string }) => n.namespace === 'cms-acme')).toMatchObject({ name: 'Acme', runner: { name: 'runner.test' } });
-        // A runner a namespace uses is not removed.
+        // CR-044: a runner a namespace uses is disconnected all the same: the namespace is left with no runner, told so.
         const id = (await call(boss, 'GET', '/runners')).json.runners[0].id;
-        expect((await call(boss, 'DELETE', `/runners/${id}`)).status).toBe(409);
+        expect((await call(boss, 'DELETE', `/runners/${id}`)).status).toBe(200);
+        expect(await stores.records.get<{ id: string; runnerId?: string }>('agentico_namespaces', 'cms-acme')).not.toHaveProperty('runnerId');
+        expect((await call(boss, 'GET', '/runners')).json.runners).toEqual([]);
+        expect((await call(ana, 'GET', '/me')).json.hasRunner).toBe(false);
+        expect((await call(ana, 'POST', '/runner/v1/chats/abcdef12/messages', { text: 'hi' })).json.error).toBe('no-runner');
         expect(lines.join('\n')).not.toMatch(/rk_|pr_secret/);
     });
 
@@ -378,8 +382,12 @@ describe('the server of Agentico', () => {
         const record = await stores.records.get<{ id: string; owners?: string[] }>('agentico_runners', id);
         await stores.records.put('agentico_runners', { ...record!, owners: ['cms-acme', 'cms-beta'] });
         expect((await call(beta, 'PUT', '/namespaces/cms-beta', { runnerId: id })).status).toBe(200);
-        expect((await call(beta, 'DELETE', `/runners/${id}`)).status).toBe(409);
-        expect((await call(admin, 'DELETE', `/runners/${id}`)).status).toBe(409);
+        // CR-044: Beta leaves it (taken off it), Acme keeps it; Acme disconnects it and is left with no runner.
+        expect((await call(beta, 'DELETE', `/runners/${id}`)).status).toBe(200);
+        expect((await stores.records.get<{ id: string; owners?: string[] }>('agentico_runners', id))?.owners).toEqual(['cms-acme']);
+        expect((await call(bea, 'GET', '/me')).json.hasRunner).toBe(false);
+        expect((await call(admin, 'DELETE', `/runners/${id}`)).status).toBe(200);
+        expect((await call(ana, 'GET', '/me')).json.hasRunner).toBe(false);
     });
 
     it('the defaults of the subscriptions of a namespace: its people read them, its admin sets them (CR-030)', async () => {

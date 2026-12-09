@@ -460,7 +460,7 @@ export const agenticoIt: AgenticoDict = {
     runnerUpdateBox: "Aggiorna il runner alla {version}.",
     runnerUpdateButton: "Aggiorna",
     runnerDisconnectTitle: "Scollega il runner",
-    runnerDisconnectBlocked: "Prima sposta su un altro runner o sul Cloud i progetti che ci girano ({projects}).",
+    runnerDisconnectUsed: "Ci lavora {projects}: resterà senza runner (chat e agenti sugli abbonamenti si fermano) finché non gliene assegni un altro in Progetti.",
     runnerDisconnectFree: "Il workspace non lo usa più; il runner resta acceso e si può ricollegare.",
     connRunnerOf: "Runner · {name}",
     connRunnerProjects: "progetti: {projects}",

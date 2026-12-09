@@ -447,7 +447,7 @@ export interface AgenticoDict {
     runnerUpdateBox: string;
     runnerUpdateButton: string;
     runnerDisconnectTitle: string;
-    runnerDisconnectBlocked: string;
+    runnerDisconnectUsed: string;
     runnerDisconnectFree: string;
     connRunnerOf: string;
     connRunnerProjects: string;

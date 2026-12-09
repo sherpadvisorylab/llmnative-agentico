@@ -50,6 +50,33 @@
 | [CR-041](#cr-041--progetti-la-riga-apre-il-progetto-budget-e-modelli-in-una-finestra) | Progetti: la riga apre il progetto, budget e modelli in una finestra | Media | CR-037, CR-038 | 🔄 |
 | [CR-042](#cr-042--connessioni-come-il-prototipo-schede-di-runner-e-cloud-default-modelloeffort--provider-a-icona) | Connessioni come il prototipo: schede di runner e Cloud, default modello+effort, + Provider a icona | Alta | CR-040, CR-041 | 🔄 |
 | [CR-043](#cr-043--runner-senza-predefinito-né-svuotamento-un-workspace-senza-runner-ha-un-errore-esplicito) | Runner senza predefinito né svuotamento: un workspace senza runner ha un errore esplicito | Media | CR-042 | 🔄 |
+| [CR-044](#cr-044--scollegare-un-runner-anche-con-workspace-sopra) | Scollegare un runner anche con workspace sopra | Media | CR-043 | 🔄 |
+
+---
+
+## CR-044 — Scollegare un runner anche con workspace sopra
+
+**Stato:** 🔄 in progress (0.53.0 pubblicata il 9/12/2026; resta la prova nel CMS)
+**Priorità:** Media
+**Dipende da:** CR-043
+
+### Motivazione
+
+Alla prova (9/12/2026) il runner non si poteva scollegare: un workspace ci lavorava e non c'era modo di spostarlo
+(un solo runner, il Cloud per progetto non ancora disponibile). Con CR-043 un workspace senza runner ha un errore
+esplicito: scollegare è sicuro, basta dirlo.
+
+### Scope
+
+1. `fleet.remove` non rifiuta più un runner con namespace: li libera (chiave sul runner revocata, segreto tolto,
+   `runnerId` tolto) e dimentica le chat avviate lì; un proprietario che lascia un runner condiviso libera il suo.
+2. La zona pericolosa non è più bloccata: descrizione e conferma nominano i progetti che resteranno senza runner.
+
+### Criteri di accettazione
+
+- [x] AC1 — Scollegato un runner usato, il workspace ha `hasRunner: false` e la chat risponde `no-runner`.
+- [x] AC2 — Test, typecheck e build verdi (52 file, 282 test).
+- [ ] AC3 — Provata nel CMS.
 
 ---
 

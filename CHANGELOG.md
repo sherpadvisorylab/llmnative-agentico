@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-09
+
+### Changed
+- A runner is disconnected also while workspaces work on it (CR-044): they are left with no runner (their key there
+  revoked, their chats there forgotten) and get `no-runner` until another is given to them in Projects. The danger
+  zone and its confirmation name them. One owner of a shared runner leaving it takes its own workspace off it.
+
 ## [0.52.1] - 2026-12-09
 
 ### Fixed

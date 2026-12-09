@@ -331,15 +331,27 @@ export function createFleet(deps: FleetDeps) {
         },
 
         /** Only a runner no namespace uses: its people would lose their chats and subscriptions there. */
+        /**
+         * CR-044: disconnects a runner even with namespaces on it: they are left with no runner (their key there revoked,
+         * their chats there forgotten) and get `no-runner` until another is given to them. One owner of a shared runner
+         * leaves it to the others, its own namespace taken off it.
+         */
         async remove(id: string, viewer?: RunnerViewer): Promise<void> {
             const record = await runnerOf(id, viewer);
-            // One owner of a shared runner leaves it to the others; its own namespace must not be on it.
+            const release = async (namespace: NamespaceRecord) => {
+                if (namespace.runnerKeyId) await connectTo(record).then((runner) => runner.platform.revokeKey(namespace.id, namespace.runnerKeyId!)).catch(() => false);
+                await secrets.delete(namespaceSecret(namespace.id, id));
+                const { runnerId: _runner, runnerKeyId: _key, ...rest } = namespace;
+                await records.put<NamespaceRecord>(NAMESPACES, rest);
+            };
             if (viewer && !viewer.platform && (record.owners?.length ?? 0) > 1) {
-                if ((await namespaceRecord(viewer.namespace)).runnerId === id) throw new FleetError('conflict', 'RUNNER_HAS_NAMESPACES');
+                const own = await namespaceRecord(viewer.namespace);
+                if (own.runnerId === id) await release(own);
                 await fleet.unshare(id, viewer.namespace);
                 return;
             }
-            if ((await records.list<NamespaceRecord>(NAMESPACES)).some((item) => item.runnerId === id)) throw new FleetError('conflict', 'RUNNER_HAS_NAMESPACES');
+            for (const namespace of await records.list<NamespaceRecord>(NAMESPACES)) if (namespace.runnerId === id) await release(namespace);
+            for (const chat of await records.list<ChatRecord>(RUNNER_CHATS)) if (chat.runnerId === id) await records.delete(RUNNER_CHATS, chat.id);
             if (record.keyId) await connectTo(record).then((runner) => runner.platform.revokePlatformKey(record.keyId!)).catch(() => false);
             await secrets.delete(platformSecret(id));
             await secrets.delete(coolifySecret(id));

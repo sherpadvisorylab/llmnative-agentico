@@ -631,11 +631,11 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
                 )}
                 <DangerZone actions={[{
                     title: t.runnerDisconnectTitle,
-                    description: projects.length ? interpolate(t.runnerDisconnectBlocked, { projects: projects.join(', ') }) : t.runnerDisconnectFree,
+                    // CR-044: never blocked; the projects on it are told they are left with no runner.
+                    description: projects.length ? interpolate(t.runnerDisconnectUsed, { projects: projects.join(', ') }) : t.runnerDisconnectFree,
                     label: t.runnerRemove,
                     icon: 'unplug',
-                    disabled: projects.length > 0,
-                    confirm: { message: interpolate(t.runnerRemoveConfirm, { name: runner.name || nameOfHost(runner.url) }) },
+                    confirm: { message: [interpolate(t.runnerRemoveConfirm, { name: runner.name || nameOfHost(runner.url) }), ...(projects.length ? [interpolate(t.runnerDisconnectUsed, { projects: projects.join(', ') })] : [])].join(' ') },
                     onConfirm: async () => {
                         try {
                             await backend.fleet.remove(runner.id);
