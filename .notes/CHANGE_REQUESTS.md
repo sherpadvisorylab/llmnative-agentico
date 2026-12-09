@@ -95,6 +95,9 @@ Fuori scope: MCP (fase 6); dove sta "Budget e avvisi" (resta nel Workspace finch
 Nel CMS (8/12/2026, provato dall'utente): menu fermo e scheda che scorre da sola (0.47.1); Panoramica, Attività e
 Budget caricati dopo il server del CMS con `agents: {}` (prima rispondevano 404).
 
+Annotazioni dell'utente (9/12/2026, 0.47.2): "+ Harness" solo sul runner del workspace, apre i suoi harness;
+niente testo introduttivo; il piede di I miei abbonamenti rimanda a Workspace → Chat; glossario runner/harness/provider.
+
 Trovato nel CMS: le schede finivano sotto il menu. Era il `Tab` del framework (`flex-col md:flex-row` battuto dal
 `flex-col` del Tailwind del CMS): corretto nel framework (CR-161, 3.25.1) e nel CMS (`@source` del framework).
 

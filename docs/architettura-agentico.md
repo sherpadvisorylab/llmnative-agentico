@@ -51,8 +51,13 @@ IDE e altri tool (MCP) ──────────┘
 ### 2.1 Connessioni ai modelli
 
 - **Cloud**: i provider del framework (`@llmnative/react`), con chiave API.
-- **Harness**: un runner con Claude Code e opencode, per usare gli abbonamenti (CR-024, `src/domain/harness.ts`).
-  L'host implementa `AgenticoHarness`; Agentico non sa dove gira.
+- **Runner**: la macchina (un server, di solito una VPS) su cui girano gli agenti di un'organizzazione; ospita uno o
+  più harness. "Aggiungi un runner" collega o installa una macchina.
+- **Harness**: il programma agente che gira su un runner, Claude Code od opencode, con l'abbonamento o la chiave che
+  usa (CR-024, `src/domain/harness.ts`). "+ Harness" sulla card di un runner ne aggiunge uno. L'host implementa
+  `AgenticoHarness`; Agentico non sa dove gira.
+- **Provider**: nel Cloud, il fornitore di API a consumo (OpenAI, DeepSeek…) di cui il workspace tiene le chiavi;
+  "+ Provider" sulla card del Cloud.
 - Per ogni provider più connessioni (chiavi o account), in un ordine: quando una finisce il credito si passa alla
   successiva.
 

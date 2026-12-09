@@ -118,7 +118,15 @@ function ConnectionSection({ icon, title, description, badges, action, onOpen, c
  * Connections: Cloud, the runners of the project, Add a runner. `cloud`: the connections of the host when it keeps its
  * AI keys itself (its own store, the providers it allows); without it, those of the server of Agentico.
  */
-export function AgenticoConnectionsTab({ backend, me, cloud, onStack }: { backend: AgenticoBackend; me: AgenticoMe; cloud?: Omit<AIConnectionsProps, 'className'>; /** A modal of the tab is open over the settings (they dim behind it). */ onStack?: (open: boolean) => void }) {
+export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChats }: {
+    backend: AgenticoBackend;
+    me: AgenticoMe;
+    cloud?: Omit<AIConnectionsProps, 'className'>;
+    /** A modal of the tab is open over the settings (they dim behind it). */
+    onStack?: (open: boolean) => void;
+    /** CR-039: the tab of the chats, where the person picks the default model of their chats (the footer of my subscriptions). */
+    onOpenChats?: () => void;
+}) {
     const t = useAgenticoI18n();
     const { locale } = useI18n();
     const platform = me.role === 'platform';
@@ -137,7 +145,7 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack }: { backen
     const [statuses, setStatuses] = useState<Record<string, RunnerStatus | null>>({});
     const [projectsOn, setProjectsOn] = useState<Record<string, string[]>>({});
     const [error, setError] = useState<string | null>(null);
-    const [open, setOpenState] = useState<'cloud' | 'add' | 'mine' | { runner: RunnerEntry } | null>(null);
+    const [open, setOpenState] = useState<'cloud' | 'add' | 'mine' | { runner: RunnerEntry } | { harness: RunnerEntry } | null>(null);
     // A modal of a subscription over "My subscriptions": that one dims behind it.
     const [mineStacked, setMineStacked] = useState(false);
     // Every modal of the tab opens on the right, over the settings, which dim behind it.
@@ -187,7 +195,6 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack }: { backen
 
     return (
         <div className="flex flex-col gap-4">
-            <p className="text-sm text-muted-foreground">{t.connectionsIntro}</p>
             {error && <Alert variant="danger">{interpolate(t.connectionsError, { error })}</Alert>}
             {me.hasRunner && (
                 <ConnectionSection
@@ -195,6 +202,15 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack }: { backen
                     title={t.connMineTitle}
                     description={t.connMineDescription}
                     action={<ActionButton variant="outline-primary" icon="plus" label={t.connProvider} onClick={() => setOpen('mine')} />}
+                    {...(onOpenChats ? {
+                        footer: (
+                            <span className="inline-flex flex-wrap items-center gap-1">
+                                <Icon name="info" size={14} />
+                                {t.connMineFooter}
+                                <button type="button" className="font-medium text-primary hover:underline" onClick={onOpenChats}>{t.connMineFooterLink}</button>
+                            </span>
+                        ),
+                    } : {})}
                 >
                     {mine.length === 0
                         ? <p className="text-sm text-muted-foreground sm:col-span-2">{t.connNone}</p>
@@ -236,7 +252,8 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack }: { backen
                                 {status?.version && <span className="text-xs text-muted-foreground">v{status.version}</span>}
                             </span>
                         )}
-                        action={<ActionButton variant="outline-primary" icon="plus" label={t.connHarness} onClick={() => setOpen({ runner })} />}
+                        // CR-039: the harnesses (Claude Code, opencode) of the workspace are on its runner only: there they are added.
+                        {...(own ? { action: <ActionButton variant="outline-primary" icon="plus" label={t.connHarness} onClick={() => setOpen({ harness: runner })} /> } : {})}
                         {...(defaults.length > 0 ? {
                             footer: (
                                 <>
@@ -253,7 +270,7 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack }: { backen
                     >
                         {own && ownAccounts.length > 0
                             ? ownAccounts.map(([provider, count]) => (
-                                <ProviderCard key={provider} icon={runnerProvider(provider).icon} title={runnerProvider(provider).label} subtitle={provider === 'claude-code' ? t.connSubscription : t.connByUse} count={count} onClick={() => setOpen({ runner })} />
+                                <ProviderCard key={provider} icon={runnerProvider(provider).icon} title={runnerProvider(provider).label} subtitle={provider === 'claude-code' ? t.connSubscription : t.connByUse} count={count} onClick={() => setOpen({ harness: runner })} />
                             ))
                             : null}
                     </ConnectionSection>
@@ -286,8 +303,37 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack }: { backen
             {open === 'add' && (
                 <AddRunner fleet={backend.fleet} t={textsFor(locale)} locale={locale} position="right" onClose={close} onAdded={close} />
             )}
-            {open && typeof open === 'object' && <RunnerModal backend={backend} runner={open.runner} platform={platform} onClose={close} />}
+            {open && typeof open === 'object' && 'runner' in open && <RunnerModal backend={backend} runner={open.runner} platform={platform} onClose={close} />}
+            {open && typeof open === 'object' && 'harness' in open && <HarnessModal backend={backend} runner={open.harness} onClose={close} />}
         </div>
+    );
+}
+
+/** CR-039: the harnesses of the workspace on its runner (Claude Code, opencode), their accounts and defaults; "+ Harness". */
+function HarnessModal({ backend, runner, onClose }: { backend: AgenticoBackend; runner: RunnerEntry; onClose: () => void }) {
+    const t = useAgenticoI18n();
+    const { locale } = useI18n();
+    const [stacked, setStacked] = useState(false);
+    const defaults = useRunnerDefaults(backend);
+    const runnerClient = useMemo(() => backend.runnerOfNamespace(), [backend]);
+    return (
+        <Modal
+            title={interpolate(t.connHarnessesOf, { name: nameOfHost(runner.url) })}
+            position="right"
+            size="lg"
+            stackedBehind={stacked}
+            onClose={onClose}
+            footer={<ActionButton variant="link" label={t.settingsClose} onClick={onClose} />}
+        >
+            <RunnerAccounts
+                client={runnerClient}
+                scope="tenant"
+                locale={locale}
+                onStack={setStacked}
+                onChange={() => void defaults.reload()}
+                renderProvider={(provider, accounts) => (accounts.length ? <RunnerDefaults provider={provider} defaults={defaults} /> : null)}
+            />
+        </Modal>
     );
 }
 

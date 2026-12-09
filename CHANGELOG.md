@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.2] - 2026-12-09
+
+### Fixed
+- Connections (CR-039, as the design): "+ Harness" is only on the runner of the workspace (where its harnesses are) and
+  opens its harnesses (Claude Code, opencode) with their accounts and defaults, no longer the whole card of the runner;
+  no intro text; my subscriptions end with a link to Workspace → Chats, where the default model of my chats is picked.
+- `docs/architettura-agentico.md`: runner (the machine), harness (the agent program on it) and provider (the Cloud)
+  defined apart.
+
 ## [0.47.1] - 2026-12-08
 
 ### Fixed

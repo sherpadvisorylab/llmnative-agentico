@@ -73,6 +73,19 @@ describe('the settings on the server of Agentico', () => {
         expect(within(dialog).queryByText('Memory')).not.toBeInTheDocument();
         expect(within(dialog).queryByText('Projects')).not.toBeInTheDocument();
     });
+    it('as the design (CR-039): no intro; my subscriptions point to the chats, where the default model of my chats is picked', async () => {
+        const backend = backendFor({ user: { id: 'ana' }, role: 'member', project: 'cms', tenant: 'acme' }, { runner: true });
+        render(<Open />, { wrapper: wrap({ backend, hidden: ['providers', 'chatTitles', 'threadEvents'] }) });
+        fireEvent.click(screen.getByText('open'));
+        const dialog = await screen.findByRole('dialog');
+        await waitFor(() => expect(within(dialog).getByText('Connections')).toBeInTheDocument());
+        fireEvent.click(within(dialog).getByText('Connections'));
+        expect(await within(dialog).findByText('My subscriptions')).toBeInTheDocument();
+        expect(within(dialog).queryByText(/Where the models of the agents run/)).not.toBeInTheDocument();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Workspace → Chats' }));
+        await waitFor(() => expect(within(dialog).getByRole('tab', { name: 'Chats' })).toHaveAttribute('aria-selected', 'true'));
+    });
+
     it('Cloud is on the connections of the host when it keeps its AI keys itself', async () => {
         const backend = backendFor({ user: { id: 'adele' }, role: 'admin', project: 'cms', tenant: 'acme' }, { tenantOwned: true });
         const store = { load: async () => ({ providers: [{ id: 'anthropic' }, { id: 'openai' }] }), connect: async () => ({ ok: true as const }), disconnect: async () => undefined };

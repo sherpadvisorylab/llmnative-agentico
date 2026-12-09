@@ -152,7 +152,6 @@ export interface AgenticoDict {
     connectionsTab: string;
     memoryTab: string;
     projectsTab: string;
-    connectionsIntro: string;
     cloudTitle: string;
     cloudDescription: string;
     cloudConnected: string;
@@ -458,6 +457,9 @@ export interface AgenticoDict {
     connOffline: string;
     connNone: string;
     connOpen: string;
+    connHarnessesOf: string;
+    connMineFooter: string;
+    connMineFooterLink: string;
     routingFieldTools: string;
     routingToolsEverywhereNote: string;
     routingFieldAllSubagents: string;

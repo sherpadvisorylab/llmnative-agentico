@@ -185,7 +185,6 @@ export const agenticoEn: AgenticoDict = {
     connectionsTab: 'Connections',
     memoryTab: 'Memory',
     projectsTab: 'Projects',
-    connectionsIntro: 'Where the models of the agents run: in the cloud with the API keys of the workspace, or on your runners.',
     cloudTitle: 'Cloud',
     cloudDescription: 'AI providers with an API key, paid by use.',
     cloudConnected: '{count} connected',
@@ -471,4 +470,7 @@ export const agenticoEn: AgenticoDict = {
     connOffline: "not answering",
     connNone: "None yet.",
     connOpen: "Open",
+    connHarnessesOf: "Harnesses · {name}",
+    connMineFooter: "Their models appear in the model menu of the chat. The default model of your chats is picked in",
+    connMineFooterLink: "Workspace → Chats",
 };

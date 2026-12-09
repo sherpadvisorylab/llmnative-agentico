@@ -185,7 +185,6 @@ export const agenticoIt: AgenticoDict = {
     connectionsTab: 'Connessioni',
     memoryTab: 'Memoria',
     projectsTab: 'Progetti',
-    connectionsIntro: 'Dove girano i modelli degli agenti: nel cloud con le API key del workspace, o sui tuoi runner.',
     cloudTitle: 'Cloud',
     cloudDescription: 'Provider AI con API key, a consumo.',
     cloudConnected: '{count} collegati',
@@ -471,4 +470,7 @@ export const agenticoIt: AgenticoDict = {
     connOffline: "non risponde",
     connNone: "Nessuno ancora.",
     connOpen: "Apri",
+    connHarnessesOf: "Harness · {name}",
+    connMineFooter: "I loro modelli compaiono nel menu del modello della chat. Il modello predefinito delle tue chat si sceglie in",
+    connMineFooterLink: "Workspace → Chat",
 };
