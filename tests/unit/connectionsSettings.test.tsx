@@ -102,26 +102,57 @@ describe('the settings on the server of Agentico', () => {
         expect(within(dialog).queryByText('Connectors')).not.toBeInTheDocument();
     });
 
-    it('names a runner from its address: the box and its modal, with no name to type', async () => {
+    it('a runner opens its sheet from its title (CR-042): name, address, Disconnect; no pencil, no "+" on another runner', async () => {
         const backend = backendFor({ user: { id: 'bea' }, role: 'platform', project: 'cms' }, { runner: true });
         render(<Open />, { wrapper: wrap({ backend, hidden: ['defaultModel', 'reasoning', 'providers', 'chatTitles', 'threadEvents'] }) });
         fireEvent.click(screen.getByText('open'));
         const dialog = await screen.findByRole('dialog');
         await waitFor(() => expect(within(dialog).getByText('Connections')).toBeInTheDocument());
         fireEvent.click(within(dialog).getByText('Connections'));
-        // https://runner.test: its main label.
-        // CR-040: the settings of a runner behind the pencil of its title.
-        fireEvent.click(await within(dialog).findByRole('button', { name: 'Edit' }));
-        expect(await screen.findByText('Edit · runner')).toBeInTheDocument();
-        // Its address can be changed (CR-040).
-        expect(screen.getByRole('button', { name: 'Save address' })).toBeDisabled();
-        expect(screen.queryByRole('button', { name: 'Rename' })).not.toBeInTheDocument();
+        fireEvent.click(await within(dialog).findByRole('button', { name: /Runner · Runner/ }));
+        const sheet = await screen.findByRole('dialog', { name: /Runner · Runner/ });
+        expect(within(dialog).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+        const section = within(dialog).getByRole('button', { name: /Runner · Runner/ }).closest('section') as HTMLElement;
+        expect(within(section).queryByRole('button', { name: 'Add a provider' })).toBeNull();
+        expect((sheet.querySelector('input[name="runnerName"]') as HTMLInputElement).value).toBe('Runner');
+        expect((sheet.querySelector('input[name="runnerUrl"]') as HTMLInputElement).value).toBe('https://runner.test');
+        expect(within(sheet).getByText('Disconnect the runner')).toBeInTheDocument();
+        // CR-042: Save only once something changed; Check next to a changed address, which saves nothing.
+        expect(within(sheet).getByRole('button', { name: 'Save' })).toBeDisabled();
+        expect(within(sheet).queryByRole('button', { name: 'Check' })).toBeNull();
+        fireEvent.change(sheet.querySelector('input[name="runnerUrl"]') as HTMLInputElement, { target: { value: 'https://elsewhere.test' } });
+        expect(within(sheet).getByRole('button', { name: 'Save' })).toBeEnabled();
+        fireEvent.click(within(sheet).getByRole('button', { name: 'Check' }));
+        expect(await within(sheet).findByRole('alert')).toBeInTheDocument();
+        expect((await backend.fleet.list())[0].url).toBe('https://runner.test');
+        // No update to make: nothing about updates.
+        expect(within(sheet).queryByRole('button', { name: 'Update' })).toBeNull();
+    });
+
+    it('the Cloud opens its sheet from its title and keeps its default model and effort (CR-042)', async () => {
+        const backend = backendFor({ user: { id: 'adele' }, role: 'admin', project: 'cms', tenant: 'acme' });
+        render(<Open />, { wrapper: wrap({ backend, hidden: ['defaultModel', 'reasoning', 'providers', 'chatTitles', 'threadEvents'] }) });
+        fireEvent.click(screen.getByText('open'));
+        const dialog = await screen.findByRole('dialog');
+        await waitFor(() => expect(within(dialog).getByText('Connections')).toBeInTheDocument());
+        fireEvent.click(within(dialog).getByText('Connections'));
+        expect(await within(dialog).findByText('No default')).toBeInTheDocument();
+        // "+ Provider" is an icon: its name is for screen readers.
+        expect(within(dialog).getByRole('button', { name: 'Add a provider' })).toBeInTheDocument();
+        await backend.cloudDefault.set({ model: 'openai:gpt-5-mini', reasoning: 'high' });
+        expect(await backend.cloudDefault.get()).toEqual({ model: 'openai:gpt-5-mini', reasoning: 'high' });
+        fireEvent.click(within(dialog).getByRole('button', { name: /^Cloud/ }));
+        const sheet = await screen.findByRole('dialog', { name: /Cloud/ });
+        expect(within(sheet).getByText('Default model and effort')).toBeInTheDocument();
+        expect(await backend.cloudDefault.set({})).toBeNull();
     });
 
     it('a runner that does not update itself (Coolify) is linked to its resource of Coolify from its card (CR-034)', async () => {
         const status = { version: '2.5.0', agentImage: 'x', updatable: false, load: { chats: 0, answering: 0, completions: 0, maxChats: 4 }, machine: { totalBytes: 1, availableBytes: 1, cpus: 2 }, tenants: [] };
         const coolify = (async (input: string | URL | Request, init: RequestInit = {}) => {
             const url = String(input);
+            // CR-042: the update (and Coolify, to make it) shows only when there is a release after the runner's.
+            if (url.startsWith('https://registry.npmjs.org/')) return Response.json({ version: '2.6.0' });
             if (new Headers(init.headers).get('authorization') !== 'Bearer tok') return new Response('{}', { status: 401 });
             if (url === 'https://coolify.test/api/v1/version') return new Response('4.0.0');
             if (url === 'https://coolify.test/api/v1/services/svc123') return Response.json({ uuid: 'svc123', name: 'runner-cms' });
@@ -139,8 +170,7 @@ describe('the settings on the server of Agentico', () => {
         const dialog = await screen.findByRole('dialog');
         await waitFor(() => expect(within(dialog).getByText('Connections')).toBeInTheDocument());
         fireEvent.click(within(dialog).getByText('Connections'));
-        // CR-040: the settings of a runner behind the pencil of its title.
-        fireEvent.click(await within(dialog).findByRole('button', { name: 'Edit' }));
+        fireEvent.click(await within(dialog).findByRole('button', { name: /Runner · Runner/ }));
         expect(await screen.findByText('On Coolify? Link its resource to update it from here.')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Link Coolify' }));
         fireEvent.change(document.querySelector('input[name="coolifyUrl"]')!, { target: { value: 'https://coolify.test' } });
@@ -151,7 +181,7 @@ describe('the settings on the server of Agentico', () => {
         expect(screen.getByRole('button', { name: 'Unlink' })).toBeInTheDocument();
     });
 
-    it('while a runner updates, its restart (the proxy answers 502) is not shown as an error; then how it went (CR-034)', async () => {
+    it('while a runner updates, its restart (the proxy answers 502) is not shown as an error; once done, nothing is left (CR-042)', async () => {
         const base = { agentImage: 'x', updatable: true, load: { chats: 0, answering: 0, completions: 0, maxChats: 4 }, machine: { totalBytes: 1, availableBytes: 1, cpus: 2 }, tenants: [] };
         const answers: Array<() => unknown> = [
             // CR-039: the section of the runner reads its state first (online, version).
@@ -170,15 +200,15 @@ describe('the settings on the server of Agentico', () => {
         const dialog = await screen.findByRole('dialog');
         await waitFor(() => expect(within(dialog).getByText('Connections')).toBeInTheDocument());
         fireEvent.click(within(dialog).getByText('Connections'));
-        // CR-040: the settings of a runner behind the pencil of its title.
-        fireEvent.click(await within(dialog).findByRole('button', { name: 'Edit' }));
+        fireEvent.click(await within(dialog).findByRole('button', { name: /Runner · Runner/ }));
         expect(await screen.findByText(/Updating from 2.5.0 to 2.6.0/)).toBeInTheDocument();
         // Watched all along: the error would show between the 502 and the next read, then go.
         let shown = false;
         const watch = new MutationObserver(() => { if (/does not answer/.test(document.body.textContent ?? '')) shown = true; });
         watch.observe(document.body, { subtree: true, childList: true, characterData: true });
-        expect(await screen.findByText('Updated from 2.5.0 to 2.6.0.', {}, { timeout: 12_000 })).toBeInTheDocument();
+        await waitFor(() => expect(screen.queryByText(/Updating from 2.5.0 to 2.6.0/)).toBeNull(), { timeout: 12_000 });
         watch.disconnect();
+        expect(screen.queryByText('Updated from 2.5.0 to 2.6.0.')).toBeNull();
         expect(read).toBeGreaterThanOrEqual(4);
         expect(shown).toBe(false);
     }, 20_000);

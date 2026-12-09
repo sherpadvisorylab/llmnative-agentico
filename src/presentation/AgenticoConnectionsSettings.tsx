@@ -11,7 +11,7 @@ import {
     Alert,
     Badge,
     Card,
-    DescriptionList,
+    DangerZone,
     Form,
     Icon,
     ListCard,
@@ -35,6 +35,7 @@ import { AddRunner, RunnerAccounts, textsFor, type RunnerEntry } from '@llmnativ
 import type { AgenticoBackend, AgenticoMe, AgenticoMemory, AgenticoMemoryCheck, AgenticoMemoryNamespace, AgenticoNamespaceRow, AgenticoRunnerCoolify, AgenticoRunnerDefault, AgenticoRunnerUpdate } from '../backend/agenticoBackend';
 import { useAgenticoI18n } from '../i18n';
 import { nameOfHost } from './hostName';
+import { ModelEffortPicker, ModelEffortPill, type AgenticoEffort, type ModelEffortGroup, type ModelEffortValue } from './ModelEffortPicker';
 
 const reason = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure));
 
@@ -125,9 +126,37 @@ function ConnectionSection({ icon, title, description, badges, action, onOpen, o
     );
 }
 
+/** CR-042: the default of a runner: the first subscription of the namespace with a model (where its chats start). */
+type RunnerPick = { provider: string; model: string; reasoning?: AgenticoEffort };
+function runnerDefaultOf(defaults: Record<string, AgenticoRunnerDefault>): RunnerPick | null {
+    const found = Object.entries(defaults).find(([, value]) => value.model);
+    return found ? { provider: found[0], model: found[1].model!, ...(found[1].reasoning ? { reasoning: found[1].reasoning } : {}) } : null;
+}
+/** CR-042: a model of the Cloud is `provider:model`; its name is what follows. */
+const cloudModelName = (id: string) => (id.includes(':') ? id.slice(id.indexOf(':') + 1) : id);
+
+/** CR-042: "+ Provider" as an icon, with no border and no text (its name for screen readers and as a tooltip). */
+function AddProviderButton({ label, onClick }: { label: string; onClick: () => void }) {
+    return <ActionButton variant="link" icon="plus" ariaLabel={label} title={label} onClick={onClick} />;
+}
+
+/** CR-042: the footer of a section: its default model and effort, only shown (it is changed in its sheet). */
+function DefaultFooter({ value, label }: { value: ModelEffortValue | null; label?: string }) {
+    const t = useAgenticoI18n();
+    return (
+        <>
+            <span>{t.connDefault}</span>
+            <span className="inline-flex items-center rounded-full border border-border bg-card px-2.5 py-0.5 text-xs">
+                <ModelEffortPill {...(value ?? {})} {...(label ? { label } : {})} placeholder={t.connDefaultNone} />
+            </span>
+        </>
+    );
+}
+
 /**
- * Connections: Cloud, the runners of the project, Add a runner. `cloud`: the connections of the host when it keeps its
- * AI keys itself (its own store, the providers it allows); without it, those of the server of Agentico.
+ * Connections: my subscriptions, the Cloud, the runners, Add a runner (CR-042: as the prototype). `cloud`: the
+ * connections of the host when it keeps its AI keys itself (its own store, the providers it allows); without it, those
+ * of the server of Agentico.
  */
 export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChats }: {
     backend: AgenticoBackend;
@@ -141,22 +170,24 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChat
     const t = useAgenticoI18n();
     const { locale } = useI18n();
     const platform = me.role === 'platform';
+    const admin = me.role !== 'member';
     // CR-028: the admin of a namespace connects and administers its own runners; the platform all of them.
     const administers = me.administers?.runners ?? platform;
     const store = useMemo(() => cloud?.store ?? backend.connections(), [backend, cloud?.store]);
     const [connected, setConnected] = useState<number | null>(null);
     const [runners, setRunners] = useState<RunnerEntry[] | null>(null);
     // CR-039: what the sections show — the providers of the Cloud with their accounts, my subscriptions, the accounts and
-    // defaults of the runner of the namespace, the state of each runner and the projects on it.
+    // default of the runner of the namespace, the state of each runner and the projects on it.
     const [cloudProviders, setCloudProviders] = useState<Array<{ id: string; accounts: number }>>([]);
+    const [cloudDefault, setCloudDefault] = useState<AgenticoRunnerDefault | null>(null);
     const [mine, setMine] = useState<Array<[string, number]>>([]);
     const [ownRunner, setOwnRunner] = useState<string | null>(null);
     const [ownAccounts, setOwnAccounts] = useState<Array<[string, number]>>([]);
-    const [ownDefaults, setOwnDefaults] = useState<Record<string, AgenticoRunnerDefault>>({});
+    const [ownDefault, setOwnDefault] = useState<RunnerPick | null>(null);
     const [statuses, setStatuses] = useState<Record<string, RunnerStatus | null>>({});
     const [projectsOn, setProjectsOn] = useState<Record<string, string[]>>({});
     const [error, setError] = useState<string | null>(null);
-    const [open, setOpenState] = useState<'cloud' | 'add' | 'mine' | { edit: RunnerEntry } | { providers: RunnerEntry } | null>(null);
+    const [open, setOpenState] = useState<'cloud' | 'cloudSheet' | 'add' | 'mine' | { edit: RunnerEntry } | { providers: RunnerEntry } | null>(null);
     // A modal of a subscription over "My subscriptions": that one dims behind it.
     const [mineStacked, setMineStacked] = useState(false);
     // Every modal of the tab opens on the right, over the settings, which dim behind it.
@@ -166,12 +197,12 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChat
     };
 
     const cloudLabel = (id: string) => AI_PROVIDER_DESCRIPTORS.find((descriptor) => descriptor.id === id)?.label ?? id;
-    const reasoningLabel = (level: string) => ({ low: t.settingsReasoningLow, medium: t.settingsReasoningMedium, high: t.settingsReasoningHigh, max: t.settingsReasoningMax } as Record<string, string>)[level] ?? level;
     const load = useCallback(async () => {
         try {
             const snapshot = await store.load();
             setConnected(snapshot.providers.length);
             setCloudProviders(snapshot.providers.map((provider) => ({ id: provider.id, accounts: provider.accounts?.length ?? 1 })));
+            backend.cloudDefault.get().then(setCloudDefault, () => setCloudDefault(null));
             if (me.hasRunner) {
                 backend.runner().accounts.list().then((read) => setMine(countByProvider(read.accounts.filter((account) => account.scope === 'user'))), () => setMine([]));
             }
@@ -189,7 +220,7 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChat
                     setOwnRunner(own);
                     if (own) {
                         backend.runnerOfNamespace().accounts.list().then((accounts) => setOwnAccounts(countByProvider(accounts.accounts)), () => setOwnAccounts([]));
-                        backend.runnerDefaults.get().then(setOwnDefaults, () => setOwnDefaults({}));
+                        backend.runnerDefaults.get().then((defaults) => setOwnDefault(runnerDefaultOf(defaults)), () => setOwnDefault(null));
                     }
                 }, () => undefined);
             }
@@ -203,6 +234,7 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChat
         setOpen(null);
         void load();
     };
+    const cloudEditable = !(cloud?.readOnly ?? me.role === 'member');
 
     return (
         <div className="flex flex-col gap-4">
@@ -212,8 +244,7 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChat
                     icon="user"
                     title={t.connMineTitle}
                     description={t.connMineDescription}
-                    onOpen={() => setOpen('mine')}
-                    action={<ActionButton variant="outline-primary" icon="plus" label={t.connProvider} onClick={() => setOpen('mine')} />}
+                    action={<AddProviderButton label={t.connAddProvider} onClick={() => setOpen('mine')} />}
                     {...(onOpenChats ? {
                         footer: (
                             <span className="inline-flex flex-wrap items-center gap-1">
@@ -235,8 +266,10 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChat
                 icon="cloud"
                 title={t.cloudTitle}
                 description={t.connCloudDescription}
-                onOpen={() => setOpen('cloud')}
-                {...((cloud?.readOnly ?? me.role === 'member') ? {} : { action: <ActionButton variant="outline-primary" icon="plus" label={t.connProvider} onClick={() => setOpen('cloud')} /> })}
+                // CR-042: the title opens the sheet of the Cloud (its default), for its admins.
+                {...(admin && cloudEditable ? { onOpen: () => setOpen('cloudSheet') } : {})}
+                {...(cloudEditable ? { action: <AddProviderButton label={t.connAddProvider} onClick={() => setOpen('cloud')} /> } : {})}
+                footer={<DefaultFooter value={cloudDefault} {...(cloudDefault?.model ? { label: cloudModelName(cloudDefault.model) } : {})} />}
             >
                 {!connected || cloudProviders.length === 0
                     ? <p className="text-sm text-muted-foreground sm:col-span-2">{t.cloudNone}</p>
@@ -248,16 +281,14 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChat
                 const status = statuses[runner.id];
                 const own = runner.id === ownRunner;
                 const projects = projectsOn[runner.id] ?? [];
-                const defaults = own ? Object.entries(ownDefaults).filter(([, value]) => value.model) : [];
                 return (
                     <ConnectionSection
                         key={runner.id}
                         icon="server"
-                        title={interpolate(t.connRunnerOf, { name: nameOfHost(runner.url) })}
+                        title={interpolate(t.connRunnerOf, { name: runner.name || nameOfHost(runner.url) })}
                         description={<><span className="font-mono">{runner.url}</span>{projects.length > 0 && <> · {interpolate(t.connRunnerProjects, { projects: projects.join(', ') })}</>}</>}
-                        {...(own ? { onOpen: () => setOpen({ providers: runner }) } : {})}
-                        onEdit={() => setOpen({ edit: runner })}
-                        editLabel={t.connEdit}
+                        // CR-042: the title opens the sheet of the runner (as the prototype: no pencil).
+                        onOpen={() => setOpen({ edit: runner })}
                         badges={(
                             <span className="flex items-center gap-2">
                                 {runner.draining && <Badge variant="warning">{t.runnerDraining}</Badge>}
@@ -267,20 +298,8 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChat
                             </span>
                         )}
                         // CR-040: the accounts of the workspace are on its runner only: there they are added, as on the Cloud.
-                        {...(own ? { action: <ActionButton variant="outline-primary" icon="plus" label={t.connProvider} onClick={() => setOpen({ providers: runner })} /> } : {})}
-                        {...(defaults.length > 0 ? {
-                            footer: (
-                                <>
-                                    <span>{t.connDefault}</span>
-                                    {defaults.map(([provider, value]) => (
-                                        <span key={provider} className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-0.5 text-xs">
-                                            <span className="font-medium text-foreground">{value.model}</span>
-                                            {value.reasoning && <span className="text-muted-foreground">{reasoningLabel(value.reasoning)}</span>}
-                                        </span>
-                                    ))}
-                                </>
-                            ),
-                        } : {})}
+                        {...(own ? { action: <AddProviderButton label={t.connAddProvider} onClick={() => setOpen({ providers: runner })} /> } : {})}
+                        {...(own ? { footer: <DefaultFooter value={ownDefault} /> } : {})}
                     >
                         {own && ownAccounts.length > 0
                             ? ownAccounts.map(([provider, count]) => (
@@ -299,7 +318,7 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChat
                         intro={false}
                         {...(cloud ?? {})}
                         store={store}
-                        readOnly={cloud?.readOnly ?? me.role === 'member'}
+                        readOnly={!cloudEditable}
                         renderProvider={(provider) => (
                             <>
                                 {cloud?.renderProvider?.(provider)}
@@ -310,6 +329,7 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChat
                     />
                 </Modal>
             )}
+            {open === 'cloudSheet' && <CloudModal backend={backend} store={store} providers={cloudProviders.map((provider) => provider.id)} labelOf={cloudLabel} value={cloudDefault} onClose={close} />}
             {open === 'mine' && (
                 <Modal title={t.connMineTitle} position="right" size="xl" stackedBehind={mineStacked} onClose={close} footer={<ActionButton variant="link" label={t.settingsClose} onClick={close} />}>
                     <RunnerAccounts client={backend.runner()} scope="user" locale={locale} onStack={setMineStacked} framed={false} providers={RUNNER_OFFERED} />
@@ -318,82 +338,78 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChat
             {open === 'add' && (
                 <AddRunner fleet={backend.fleet} t={textsFor(locale)} locale={locale} position="right" onClose={close} onAdded={close} />
             )}
-            {open && typeof open === 'object' && 'edit' in open && <RunnerModal backend={backend} runner={open.edit} platform={platform} onClose={close} />}
+            {open && typeof open === 'object' && 'edit' in open && (
+                <RunnerModal
+                    backend={backend}
+                    runner={open.edit}
+                    platform={platform}
+                    projects={projectsOn[open.edit.id] ?? []}
+                    {...(open.edit.id === ownRunner ? { runnerDefault: { value: ownDefault } } : {})}
+                    onClose={close}
+                />
+            )}
             {open && typeof open === 'object' && 'providers' in open && <RunnerProvidersModal backend={backend} runner={open.providers} onClose={close} />}
         </div>
     );
 }
 
-/** CR-040: the address of a runner, changed when the same runner answers at the new one (its platform key). */
-function RunnerUrlField({ backend, runner, onSaved }: { backend: AgenticoBackend; runner: RunnerEntry; onSaved: (url: string) => void }) {
+/** CR-042: the sheet of the Cloud (prototype `defaultsModal`): its default model and effort, saved with Save. */
+function CloudModal({ backend, store, providers, labelOf, value, onClose }: {
+    backend: AgenticoBackend;
+    store: AIConnectionsProps['store'];
+    providers: string[];
+    labelOf: (id: string) => string;
+    value: AgenticoRunnerDefault | null;
+    onClose: () => void;
+}) {
     const t = useAgenticoI18n();
-    const [value, setValue] = useState(runner.url);
+    const [draft, setDraft] = useState<ModelEffortValue>({ ...(value?.model ? { model: value.model } : {}), ...(value?.reasoning ? { reasoning: value.reasoning } : {}) });
+    const [groups, setGroups] = useState<ModelEffortGroup[]>([]);
     const [error, setError] = useState<string | null>(null);
-    const [saved, setSaved] = useState(false);
-    const words: Record<string, string> = { RUNNER_UNREACHABLE: t.runnerUrlUnreachable, INVALID_URL: t.runnerUrlInvalid, RUNNER_ALREADY_CONNECTED: t.runnerUrlTaken };
-    const changed = value.trim().replace(/\/+$/, '') !== runner.url;
+    useEffect(() => {
+        let live = true;
+        Promise.all(providers.map(async (id) => ({ id, label: labelOf(id), icon: 'cloud', models: (await store!.models!(id).catch(() => [])).map((model) => ({ value: model.id, label: model.label })) })))
+            .then((read) => { if (live) setGroups(read.filter((group) => group.models.length)); });
+        return () => { live = false; };
+    }, [store, providers, labelOf]);
+    const save = async () => {
+        try {
+            await backend.cloudDefault.set({ ...(draft.model ? { model: draft.model } : {}), ...(draft.reasoning ? { reasoning: draft.reasoning } : {}) });
+            onClose();
+            return true;
+        } catch (failure) {
+            setError(interpolate(t.connectionsError, { error: reason(failure) }));
+            return false;
+        }
+    };
     return (
-        <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-end gap-2">
-                <label className="flex min-w-[16rem] flex-1 flex-col gap-1 text-sm">
-                    <span className="font-medium text-foreground">{t.runnerUrlLabel}</span>
-                    <input
-                        type="url"
-                        value={value}
-                        onChange={(event) => { setValue(event.target.value); setSaved(false); setError(null); }}
-                        className="rounded-md border border-input bg-background px-3 py-2 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-                    />
-                </label>
-                <LoadingButton
-                    variant="primary"
-                    label={t.runnerUrlSave}
-                    disabled={!changed}
-                    onClick={async () => {
-                        try {
-                            await backend.setRunnerUrl(runner.id, value);
-                            setSaved(true);
-                            setError(null);
-                            onSaved(value.trim().replace(/\/+$/, ''));
-                        } catch (failure) {
-                            const code = reason(failure);
-                            setError(words[code] ?? code);
-                        }
-                    }}
-                />
+        <Modal title={t.cloudTitle} header={<span className="text-sm text-muted-foreground">{t.connCloudDescription}</span>} position="right" size="lg" onClose={onClose} onSave={save}>
+            <div className="flex flex-col gap-2">
+                {error && <Alert variant="danger">{error}</Alert>}
+                <span className="text-sm font-medium text-foreground">{t.connDefaultTitle}</span>
+                <ModelEffortPicker groups={groups} value={draft} onChange={setDraft} placeholder={t.connDefaultNone} ariaLabel={t.connDefaultTitle} />
+                <p className="text-xs text-muted-foreground">{t.connDefaultHelp}</p>
             </div>
-            <p className="text-xs text-muted-foreground">{t.runnerUrlHelp}</p>
-            {saved && <Alert variant="success">{t.runnerUrlSaved}</Alert>}
-            {error && <Alert variant="danger">{error}</Alert>}
-        </div>
+        </Modal>
     );
 }
 
-/** CR-040: the providers of the workspace on its runner (subscriptions and keys by use), as the Cloud: its accounts and defaults. */
+/** CR-040: the providers of the workspace on its runner (subscriptions and keys by use), as the Cloud: its accounts. */
 function RunnerProvidersModal({ backend, runner, onClose }: { backend: AgenticoBackend; runner: RunnerEntry; onClose: () => void }) {
     const t = useAgenticoI18n();
     const { locale } = useI18n();
     const [stacked, setStacked] = useState(false);
-    const defaults = useRunnerDefaults(backend);
     const runnerClient = useMemo(() => backend.runnerOfNamespace(), [backend]);
     return (
         <Modal
-            title={interpolate(t.connRunnerOf, { name: nameOfHost(runner.url) })}
+            title={interpolate(t.connRunnerOf, { name: runner.name || nameOfHost(runner.url) })}
             position="right"
             size="xl"
             stackedBehind={stacked}
             onClose={onClose}
             footer={<ActionButton variant="link" label={t.settingsClose} onClick={onClose} />}
         >
-            <RunnerAccounts
-                client={runnerClient}
-                scope="tenant"
-                locale={locale}
-                framed={false}
-                providers={RUNNER_OFFERED}
-                onStack={setStacked}
-                onChange={() => void defaults.reload()}
-                renderProvider={(provider, accounts) => (accounts.length ? <RunnerDefaults provider={provider} defaults={defaults} /> : null)}
-            />
+            <RunnerAccounts client={runnerClient} scope="tenant" locale={locale} framed={false} providers={RUNNER_OFFERED} onStack={setStacked} />
         </Modal>
     );
 }
@@ -406,15 +422,29 @@ function newerVersion(a: string, b: string): boolean {
     return false;
 }
 
-/** One runner of the project: its state, its accounts for the namespace, default and draining, remove. */
-function RunnerModal({ backend, runner, platform, onClose }: { backend: AgenticoBackend; runner: RunnerEntry; platform: boolean; onClose: () => void }) {
+/**
+ * CR-042: the sheet of a runner, as the prototype (`runnerModal`): state and version, name, address, the default model
+ * and effort (on the runner of the workspace), the update only when there is one (or one going on), the switches of the
+ * platform, Disconnect in the danger zone; Save saves the name, the address and the default together.
+ */
+function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClose }: {
+    backend: AgenticoBackend;
+    runner: RunnerEntry;
+    platform: boolean;
+    /** The projects that run on it: it is not disconnected while there are. */
+    projects: string[];
+    /** The default of the runner of the workspace (absent: another runner, no default here). */
+    runnerDefault?: { value: RunnerPick | null };
+    onClose: () => void;
+}) {
     const t = useAgenticoI18n();
-    const { locale } = useI18n();
     const [status, setStatus] = useState<RunnerStatus | null>(null);
     const [error, setError] = useState<string | null>(null);
-    // CR-040: its address, changed from its settings.
+    const [name, setName] = useState(runner.name || nameOfHost(runner.url));
     const [url, setUrl] = useState(runner.url);
-    const [removing, setRemoving] = useState(false);
+    const initial = runnerDefault?.value ?? null;
+    const [pick, setPick] = useState<ModelEffortValue>(initial ? { model: `${initial.provider}::${initial.model}`, ...(initial.reasoning ? { reasoning: initial.reasoning } : {}) } : {});
+    const [groups, setGroups] = useState<ModelEffortGroup[]>([]);
     // CR-034: the latest release of the runner, and its update by itself (runner 2.5).
     const [latest, setLatest] = useState<string | null>(null);
     const [asking, setAsking] = useState(false);
@@ -430,10 +460,19 @@ function RunnerModal({ backend, runner, platform, onClose }: { backend: Agentico
             setError(null);
         }, (failure) => {
             // While it updates it restarts, and its proxy answers 502 for a while: expected, not an error to show.
-            if (live && !updating.current) setError(reason(failure));
+            if (live && !updating.current) setError(interpolate(t.runnerUnreachable, { error: reason(failure) }));
         });
         return () => { live = false; };
-    }, [backend, runner.id, reloadKey]);
+    }, [backend, runner.id, reloadKey, t]);
+    // The models of the runner, grouped by provider, for its default (the runner answers its models to a person).
+    useEffect(() => {
+        if (!runnerDefault) return undefined;
+        let live = true;
+        backend.runner().models().then((read) => {
+            if (live) setGroups(read.providers.map((provider) => ({ id: provider.id, label: runnerProvider(provider.id).label, icon: runnerProvider(provider.id).icon, models: provider.models.map((model) => ({ value: `${provider.id}::${model}`, label: model })) })));
+        }, () => undefined);
+        return () => { live = false; };
+    }, [backend, runnerDefault]);
     // CR-034 (runner 2.6): the resource of Coolify that runs it, when linked here.
     const [coolify, setCoolify] = useState<AgenticoRunnerCoolify | undefined>((runner as RunnerEntry & { coolify?: AgenticoRunnerCoolify }).coolify);
     useEffect(() => {
@@ -464,55 +503,122 @@ function RunnerModal({ backend, runner, platform, onClose }: { backend: Agentico
         setAsking(false);
     };
     const set = (patch: { isDefault?: boolean; draining?: boolean }) => backend.fleet.update(runner.id, patch).catch((failure) => setError(reason(failure)));
+    const urlWords: Record<string, string> = { RUNNER_UNREACHABLE: t.runnerUrlUnreachable, INVALID_URL: t.runnerUrlInvalid, RUNNER_ALREADY_CONNECTED: t.runnerUrlTaken };
+    // CR-042: what changed (Save is on only then), and the check of a new address before saving it.
+    const nameBefore = runner.name || nameOfHost(runner.url);
+    const urlChanged = url.trim().replace(/\/+$/, '') !== runner.url;
+    const pickedBefore = initial ? `${initial.provider}::${initial.model}` : undefined;
+    const defaultChanged = Boolean(runnerDefault) && ((pick.model ?? undefined) !== pickedBefore || (pick.reasoning ?? undefined) !== (initial?.reasoning ?? undefined));
+    const dirty = (name.trim() !== '' && name.trim() !== nameBefore) || urlChanged || defaultChanged;
+    const [urlCheck, setUrlCheck] = useState<{ ok: boolean; text: string } | null>(null);
+    const checkUrl = async () => {
+        try {
+            await backend.checkRunnerUrl(runner.id, url);
+            setUrlCheck({ ok: true, text: t.runnerUrlChecked });
+        } catch (failure) {
+            const code = reason(failure);
+            setUrlCheck({ ok: false, text: urlWords[code] ?? code });
+        }
+    };
+
+    const save = async () => {
+        setError(null);
+        try {
+            const trimmedName = name.trim();
+            if (trimmedName && trimmedName !== (runner.name || nameOfHost(runner.url))) await backend.fleet.update(runner.id, { name: trimmedName });
+            const nextUrl = url.trim().replace(/\/+$/, '');
+            if (nextUrl && nextUrl !== runner.url) {
+                try {
+                    await backend.setRunnerUrl(runner.id, nextUrl);
+                } catch (failure) {
+                    const code = reason(failure);
+                    setError(urlWords[code] ?? code);
+                    return false;
+                }
+            }
+            if (runnerDefault) {
+                const [provider, model] = pick.model ? pick.model.split('::') : [undefined, undefined];
+                const before = initial;
+                const changed = provider !== before?.provider || model !== before?.model || (pick.reasoning ?? undefined) !== (before?.reasoning ?? undefined);
+                if (changed) {
+                    // One default per runner: the chats start on the subscription that has a model, so the others have none.
+                    const saved = await backend.runnerDefaults.get();
+                    for (const [other, value] of Object.entries(saved)) if (other !== provider && value.model) await backend.runnerDefaults.set(other, {});
+                    if (provider && model) await backend.runnerDefaults.set(provider, { model, ...(pick.reasoning ? { reasoning: pick.reasoning } : {}) });
+                }
+            }
+            onClose();
+            return true;
+        } catch (failure) {
+            setError(reason(failure));
+            return false;
+        }
+    };
 
     return (
         <Modal
-            // Its name, from its address (no name to type).
-            title={`${t.connEdit} · ${nameOfHost(url)}`}
+            title={interpolate(t.connRunnerOf, { name: runner.name || nameOfHost(runner.url) })}
+            header={<span className="font-mono text-sm text-muted-foreground">{runner.url}</span>}
             position="right"
             size="lg"
             onClose={onClose}
             footer={(
                 <>
-                    <ActionButton variant="outline-danger" icon="trash" label={t.runnerRemove} onClick={() => setRemoving(true)} />
-                    <ActionButton variant="link" label={t.settingsClose} onClick={onClose} />
+                    <LoadingButton variant="primary" label={t.settingsSave} disabled={!dirty} onClick={async () => { await save(); }} />
+                    <ActionButton variant="link" label={t.cancelEdit} onClick={onClose} />
                 </>
             )}
         >
             <div className="flex flex-col gap-4">
-                {error && <Alert variant="danger">{interpolate(t.runnerUnreachable, { error })}</Alert>}
-                {update && (
-                    // CR-034: how the last update went (the runner keeps it after it restarts).
-                    <Alert variant={update.status === 'failed' ? 'danger' : update.status === 'done' ? 'success' : 'info'}>
-                        {update.status === 'running'
-                            ? interpolate(t.runnerUpdating, { from: update.from, to: update.to })
-                            : update.status === 'done'
-                                ? interpolate(t.runnerUpdated, { from: update.from, to: update.to })
-                                : update.error === 'timeout'
-                                    // Coolify puts nothing back by itself: what is there is to be seen in its panel.
-                                    ? interpolate(t.runnerUpdateTimeout, { to: update.to })
-                                    : interpolate(t.runnerUpdateFailed, { to: update.to, from: update.from, why: update.error === 'pull' ? t.runnerUpdateError_pull : update.error === 'unhealthy' ? t.runnerUpdateError_unhealthy : t.runnerUpdateError_start })}
+                {error && <Alert variant="danger">{error}</Alert>}
+                <div className="flex flex-wrap items-center gap-2">
+                    {status !== null && <Badge variant="success">{t.connOnline}</Badge>}
+                    {status?.version && <Badge variant="light">v{status.version}</Badge>}
+                    {newer && !running && <Badge variant="warning">{interpolate(t.runnerAvailable, { version: newer })}</Badge>}
+                </div>
+                <Form appearance="empty" showNotice={false} defaultValues={{ runnerName: name, runnerUrl: url }} onSubmit={() => false}>
+                    <div className="flex flex-col gap-4">
+                        <TextInput name="runnerName" label={t.runnerNameLabel} onChange={({ value }: { value?: unknown }) => setName(String(value ?? ''))} />
+                        <div className="flex flex-col gap-1">
+                            <div className="flex items-end gap-2">
+                                <div className="min-w-0 flex-1">
+                                    <TextInput name="runnerUrl" label={t.runnerUrlLabel} className="font-mono" onChange={({ value }: { value?: unknown }) => { setUrl(String(value ?? '')); setUrlCheck(null); }} />
+                                </div>
+                                {urlChanged && <LoadingButton variant="outline-primary" label={t.runnerUrlCheck} onClick={checkUrl} />}
+                            </div>
+                            <p className="text-xs text-muted-foreground">{t.runnerUrlHelp}</p>
+                            {urlCheck && <Alert variant={urlCheck.ok ? 'success' : 'danger'}>{urlCheck.text}</Alert>}
+                        </div>
+                    </div>
+                </Form>
+                {runnerDefault && (
+                    <div className="flex flex-col gap-2">
+                        <span className="text-sm font-medium text-foreground">{t.connDefaultTitle}</span>
+                        <ModelEffortPicker groups={groups} value={pick} onChange={setPick} placeholder={t.connDefaultNone} ariaLabel={t.connDefaultTitle} />
+                        <p className="text-xs text-muted-foreground">{t.connDefaultHelp}</p>
+                    </div>
+                )}
+                {(running || asking) && update && <Alert variant="info">{interpolate(t.runnerUpdating, { from: update.from, to: update.to })}</Alert>}
+                {update?.status === 'failed' && !running && (
+                    <Alert variant="danger">
+                        {update.error === 'timeout'
+                            // Coolify puts nothing back by itself: what is there is to be seen in its panel.
+                            ? interpolate(t.runnerUpdateTimeout, { to: update.to })
+                            : interpolate(t.runnerUpdateFailed, { to: update.to, from: update.from, why: update.error === 'pull' ? t.runnerUpdateError_pull : update.error === 'unhealthy' ? t.runnerUpdateError_unhealthy : t.runnerUpdateError_start })}
                     </Alert>
                 )}
-                <DescriptionList items={[
-                    {
-                        label: t.runnerVersion,
-                        value: (
-                            <span className="inline-flex flex-wrap items-center gap-2">
-                                <span>{status?.version ?? '…'}</span>
-                                {newer && updatable && !running && (
-                                    <ActionButton variant="primary" icon="download" disabled={asking} label={interpolate(t.runnerUpdateTo, { version: newer })} onClick={() => void startUpdate(newer)} />
-                                )}
-                                {newer && !updatable && status && <span className="text-xs text-muted-foreground">{interpolate(t.runnerUpdateManual, { version: newer })}</span>}
-                            </span>
-                        ),
-                    },
-                    { label: t.runnerLoad, value: status ? interpolate(t.runnerLoadValue, { chats: status.load.chats, max: status.load.maxChats }) : '…' },
-                ]} />
-                {status && (coolify || !updatable) && (
-                    <RunnerCoolifyLink backend={backend} runnerId={runner.id} coolify={coolify} onChange={(next) => { setCoolify(next); setReloadKey((value) => value + 1); }} />
+                {newer && !running && !asking && (
+                    // CR-042: the update only when there is one; how it went shows only while it goes on (or if it failed).
+                    <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/30 p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <span className="text-sm">{updatable ? interpolate(t.runnerUpdateBox, { version: newer }) : interpolate(t.runnerUpdateManual, { version: newer })}</span>
+                            {updatable && <ActionButton variant="outline-primary" icon="download" label={t.runnerUpdateButton} onClick={() => void startUpdate(newer)} />}
+                        </div>
+                        {(coolify || !updatable) && (
+                            <RunnerCoolifyLink backend={backend} runnerId={runner.id} coolify={coolify} onChange={(next) => { setCoolify(next); setReloadKey((value) => value + 1); }} />
+                        )}
+                    </div>
                 )}
-                <RunnerUrlField backend={backend} runner={runner} onSaved={(url) => { setUrl(url); setReloadKey((value) => value + 1); }} />
                 <Form appearance="empty" showNotice={false} onSubmit={() => false}>
                     <div className="flex flex-col gap-3">
                         {platform && !(runner as RunnerEntry & { owners?: string[] }).owners?.length && (
@@ -527,26 +633,25 @@ function RunnerModal({ backend, runner, platform, onClose }: { backend: Agentico
                         </div>
                     </div>
                 </Form>
-            </div>
-            {removing && (
-                <ModalYesNo
-                    title={t.runnerRemove}
-                    danger
-                    onClose={() => setRemoving(false)}
-                    onYes={async () => {
+                <DangerZone actions={[{
+                    title: t.runnerDisconnectTitle,
+                    description: projects.length ? interpolate(t.runnerDisconnectBlocked, { projects: projects.join(', ') }) : t.runnerDisconnectFree,
+                    label: t.runnerRemove,
+                    icon: 'unplug',
+                    disabled: projects.length > 0,
+                    confirm: { message: interpolate(t.runnerRemoveConfirm, { name: runner.name || nameOfHost(runner.url) }) },
+                    onConfirm: async () => {
                         try {
                             await backend.fleet.remove(runner.id);
                             onClose();
+                            return true;
                         } catch (failure) {
                             setError(reason(failure));
+                            return false;
                         }
-                        setRemoving(false);
-                        return true;
-                    }}
-                >
-                    {interpolate(t.runnerRemoveConfirm, { name: runner.name })}
-                </ModalYesNo>
-            )}
+                    },
+                }]} />
+            </div>
         </Modal>
     );
 }
@@ -625,83 +730,6 @@ function RunnerCoolifyLink({ backend, runnerId, coolify, onChange }: {
                 </>
             )}
         </section>
-    );
-}
-
-/** CR-030: the defaults of the subscriptions of the namespace, and the models each runs, read together. */
-function useRunnerDefaults(backend: AgenticoBackend) {
-    const [values, setValues] = useState<Record<string, AgenticoRunnerDefault>>({});
-    const [models, setModels] = useState<Record<string, string[]>>({});
-    const [error, setError] = useState<string | null>(null);
-    const reload = useCallback(async () => {
-        try {
-            // The models of the runner as its people see them: the runner answers its models to a person, not to the
-            // namespace alone (404).
-            const [given, read] = await Promise.all([backend.runnerDefaults.get(), backend.runner().models()]);
-            setValues(given);
-            setModels(Object.fromEntries(read.providers.map((provider) => [provider.id, provider.models])));
-            setError(null);
-        } catch (failure) {
-            setError(reason(failure));
-        }
-    }, [backend]);
-    useEffect(() => { void reload(); }, [reload]);
-    // CR-034: the provider saved last, said for a moment next to its fields (they save as they change: no button).
-    const [savedNow, setSavedNow] = useState<string | null>(null);
-    useEffect(() => {
-        if (!savedNow) return;
-        const timer = setTimeout(() => setSavedNow(null), 2500);
-        return () => clearTimeout(timer);
-    }, [savedNow]);
-    const save = async (provider: string, value: AgenticoRunnerDefault) => {
-        try {
-            setValues(await backend.runnerDefaults.set(provider, value));
-            setError(null);
-            setSavedNow(provider);
-        } catch (failure) {
-            setError(reason(failure));
-        }
-    };
-    return { values, models, error, reload, save, savedNow };
-}
-
-/** CR-030: under a subscription of the runner, the model the chats of Agentico start with on it and how much it reasons. */
-function RunnerDefaults({ provider, defaults }: { provider: RunnerProvider; defaults: ReturnType<typeof useRunnerDefaults> }) {
-    const t = useAgenticoI18n();
-    const saved = defaults.values[provider] ?? {};
-    const offered = defaults.models[provider] ?? [];
-    const levels: Record<NonNullable<AgenticoRunnerDefault['reasoning']>, string> = { low: t.settingsReasoningLow, medium: t.settingsReasoningMedium, high: t.settingsReasoningHigh, max: t.settingsReasoningMax };
-    const save = (patch: AgenticoRunnerDefault) => {
-        const next = { ...saved, ...patch };
-        void defaults.save(provider, { ...(next.model ? { model: next.model } : {}), ...(next.reasoning ? { reasoning: next.reasoning } : {}) });
-    };
-    return (
-        <div className="flex flex-col gap-2 border-t border-border pt-3">
-            <h6 className="flex items-center gap-2 text-sm font-semibold">
-                {t.runnerDefaultsTitle}
-                {defaults.savedNow === provider && <span className="inline-flex items-center gap-1 text-xs font-normal text-success" role="status"><Icon name="check" size={12} />{t.runnerDefaultSaved}</span>}
-            </h6>
-            <p className="text-xs text-muted-foreground">{t.runnerDefaultsIntro}</p>
-            {defaults.error && <Alert variant="danger">{interpolate(t.connectionsError, { error: defaults.error })}</Alert>}
-            <Form appearance="empty" showNotice={false} defaultValues={{ model: saved.model ?? '', reasoning: saved.reasoning ?? '' }} onSubmit={() => false}>
-                <div className="grid gap-3 sm:grid-cols-2">
-                    <Select
-                        name="model"
-                        label={t.runnerDefaultModel}
-                        placeholderOption={{ label: t.runnerDefaultModelNone, value: '' }}
-                        options={[...new Set([...offered, ...(saved.model ? [saved.model] : [])])].map((model) => ({ label: model, value: model }))}
-                        onChange={({ value }: { value?: unknown }) => save({ model: String(value ?? '') || undefined })}
-                    />
-                    <Select
-                        name="reasoning"
-                        label={t.runnerDefaultReasoning}
-                        placeholderOption={{ label: t.runnerDefaultReasoningNone, value: '' }}
-                        options={(Object.keys(levels) as Array<keyof typeof levels>).map((level) => ({ label: levels[level], value: level }))}
-                        onChange={({ value }: { value?: unknown }) => save({ reasoning: (String(value ?? '') || undefined) as AgenticoRunnerDefault['reasoning'] })}
-                    />
-                </div>
-            </Form>
-        </div>
     );
 }
 

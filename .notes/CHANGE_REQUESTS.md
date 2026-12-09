@@ -48,6 +48,47 @@
 | [CR-039](#cr-039--pannello-come-il-prototipo-intestazione-menu-con-icone-panoramica-e-connessioni) | Pannello come il prototipo: intestazione, menu con icone, Panoramica e Connessioni | Alta | CR-037, CR-038 | 🔄 |
 | [CR-040](#cr-040--connessioni-con-una-sola-esperienza-i-miei-abbonamenti-cloud-e-runner) | Connessioni con una sola esperienza: I miei abbonamenti, Cloud e runner | Alta | CR-039 | 🔄 |
 | [CR-041](#cr-041--progetti-la-riga-apre-il-progetto-budget-e-modelli-in-una-finestra) | Progetti: la riga apre il progetto, budget e modelli in una finestra | Media | CR-037, CR-038 | 🔄 |
+| [CR-042](#cr-042--connessioni-come-il-prototipo-schede-di-runner-e-cloud-default-modelloeffort--provider-a-icona) | Connessioni come il prototipo: schede di runner e Cloud, default modello+effort, + Provider a icona | Alta | CR-040, CR-041 | 🔄 |
+
+---
+
+## CR-042 — Connessioni come il prototipo: schede di runner e Cloud, default modello+effort, + Provider a icona
+
+**Stato:** 🔄 in progress (0.50.0 pubblicata il 9/12/2026; resta la prova a occhio)
+**Issue:** [#42](https://github.com/sherpadvisorylab/llmnative-agentico/issues/42)
+**Priorità:** Alta
+**Dipende da:** CR-040, CR-041
+**Piano:** `docs/architettura-agentico.md` §6.4; prototipo `docs/agentico-ui.html` (`connections`, `runnerModal`, `defaultsModal`, `defaultEditor`, `modelPicker`)
+
+### Motivazione
+
+Alla prova nel CMS (9/12/2026) l'utente ha chiesto di implementare le Connessioni come il prototipo, pagina per pagina.
+Oggi la scheda del runner si apre con una matita e mescola stato, switch e default per abbonamento; il Cloud non ha una
+scheda né un default; "+ Provider" è un bottone con bordo e testo.
+
+### Scope
+
+1. **"+ Provider" solo icona**, senza bordo e senza testo, in ogni sezione (I miei abbonamenti, Cloud, runner); niente
+   "+ Harness". I miei abbonamenti restano senza scheda e offrono tutti i provider (come oggi).
+2. **Tendina combinata modello+effort** (come `modelPicker` del prototipo): i modelli raggruppati per provider, sotto
+   l'effort (Del modello, Basso, Medio, Alto, Massimo); composta con `Dropdown`/`DropdownSection` del framework.
+3. **Cloud**: il titolo apre la scheda "Cloud" con il modello e l'effort di default (salvati con Salva); le schede dei
+   provider aprono le chiavi; il piede mostra il default. Il default del Cloud è nuovo sul server (per organizzazione).
+4. **Runner come il prototipo**: il titolo apre la scheda (niente matita) con stato e versione, nome, indirizzo
+   modificabile, modello ed effort di default, l'aggiornamento solo se c'è una versione nuova (o uno in corso: niente
+   box di riuscita), la zona pericolosa "Scollega il runner" (bloccata se ci gira un progetto), Annulla e Salva. Il
+   piede della sezione mostra il default. Il default è uno per runner (sul runner: il provider del modello scelto).
+5. L'uso dei default nei lanci degli agenti (il modello dell'agente che su quel runner non c'è) arriva con la CR dei
+   Progetti, dove il progetto sceglie runner o Cloud.
+
+### Criteri di accettazione
+
+- [x] AC1 — "+ Provider" è un'icona senza bordo in ogni sezione; niente "Harness".
+- [x] AC2 — La scheda del Cloud salva modello ed effort di default; il piede li mostra.
+- [x] AC3 — La scheda del runner ha nome, indirizzo, default, aggiornamento solo se serve, Scollega; Salva salva tutto.
+- [x] AC4 — La tendina combinata sceglie modello ed effort insieme.
+- [x] AC5 — Test, typecheck e build verdi (52 file, 280 test).
+- [ ] AC6 — Prova a occhio nel CMS.
 
 ---
 

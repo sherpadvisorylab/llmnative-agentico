@@ -129,7 +129,7 @@ const fromRunnerDefault = (value: { model?: string; effort?: string }): RunnerDe
     return { ...(value.model ? { model: value.model } : {}), ...(effort && ['low', 'medium', 'high', 'max'].includes(effort) ? { reasoning: effort as RunnerDefault['reasoning'] } : {}) };
 };
 
-/** CR-034: the latest release of the runner, as npm has it, read at most once an hour. */
+/** CR-034: the latest release of the runner, as npm has it, read at most once an hour (CR-042: a failed read is not kept). */
 let latestRelease: { version: string | null; at: number } | null = null;
 async function latestRunnerRelease(fetchImpl: typeof fetch): Promise<string | null> {
     if (latestRelease && Date.now() - latestRelease.at < 60 * 60_000) return latestRelease.version;
@@ -137,7 +137,7 @@ async function latestRunnerRelease(fetchImpl: typeof fetch): Promise<string | nu
         .then((answer) => (answer.ok ? answer.json() as Promise<{ version?: unknown }> : null))
         .catch(() => null);
     const version = typeof read?.version === 'string' && /^\d+\.\d+\.\d+$/.test(read.version) ? read.version : null;
-    latestRelease = { version, at: Date.now() };
+    if (version) latestRelease = { version, at: Date.now() };
     return version;
 }
 
@@ -696,6 +696,23 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             }
         }
 
+        // ── CR-042: the default model and effort of the Cloud of the organization: read by its people, set by its admin ──
+        if (area === 'cloud-default' && !id) {
+            if (method === 'GET') return json(200, { default: (await namespaceRecord(own)).cloudDefault ?? null });
+            if (method === 'PUT') {
+                need(identity, 'admin');
+                const given = await body(request);
+                const model = typeof given.model === 'string' ? given.model.trim().slice(0, 160) : '';
+                const reasoning = typeof given.reasoning === 'string' && ['low', 'medium', 'high', 'max'].includes(given.reasoning) ? given.reasoning as RunnerDefault['reasoning'] : undefined;
+                const record = await namespaceRecord(own);
+                const { cloudDefault: _before, ...rest } = record;
+                const value: RunnerDefault = { ...(model ? { model } : {}), ...(reasoning ? { reasoning } : {}) };
+                await records.put(NAMESPACES, { ...rest, ...(value.model ? { cloudDefault: value } : {}) });
+                log('cloud default set', { namespace: own, by: identity.user.id });
+                return json(200, { default: value.model ? value : null });
+            }
+        }
+
         // ── Runners: the platform administers them all, the admin of a namespace its own (CR-028) ────────────
         if (area === 'runners') {
             need(identity, administrator('runners'));
@@ -729,6 +746,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 const state = await fleet.installState(sub, identity.user.id, Number(url.searchParams.get('from')) || 0);
                 return state ? json(200, state) : json(404, { error: 'not found' });
             }
+            if (id && sub === 'check-url' && method === 'POST') return json(200, await fleet.checkUrl(id, String((await body(request)).url ?? ''), viewer));
             if (id && !sub && method === 'PATCH') {
                 const given = await body(request);
                 await fleet.update(id, {

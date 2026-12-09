@@ -161,16 +161,13 @@ export interface AgenticoDict {
     runnerAdd: string;
     runnerAddDescription: string;
     /** CR-034: the update of a runner by itself (runner 2.5). */
-    runnerUpdateTo: string;
     runnerUpdateManual: string;
     runnerUpdating: string;
-    runnerUpdated: string;
     runnerUpdateFailed: string;
     runnerUpdateError_pull: string;
     runnerUpdateError_unhealthy: string;
     runnerUpdateError_start: string;
     /** CR-034: said next to a default of a subscription once it is saved (they save as they change). */
-    runnerDefaultSaved: string;
     /** CR-034 (runner 2.6): a runner on Coolify, updated through Coolify. */
     runnerUpdateTimeout: string;
     runnerCoolifyHint: string;
@@ -185,9 +182,6 @@ export interface AgenticoDict {
     runnerCoolifyTokenHint: string;
     runnerCoolifySave: string;
     runnerCoolifyError: string;
-    runnerVersion: string;
-    runnerLoad: string;
-    runnerLoadValue: string;
     runnerSetDefault: string;
     runnerSetDraining: string;
     runnerRemove: string;
@@ -228,12 +222,6 @@ export interface AgenticoDict {
     projectsReadOnly: string;
     connectionsError: string;
     harnessGroup: string;
-    runnerDefaultsTitle: string;
-    runnerDefaultsIntro: string;
-    runnerDefaultModel: string;
-    runnerDefaultModelNone: string;
-    runnerDefaultReasoning: string;
-    runnerDefaultReasoningNone: string;
     harnessNoCredit: string;
     harnessNoProvider: string;
     harnessFailed: string;
@@ -445,11 +433,25 @@ export interface AgenticoDict {
     connMineTitle: string;
     connMineDescription: string;
     connCloudDescription: string;
-    connProvider: string;
     connSubscription: string;
     connApiKey: string;
     connByUse: string;
     connDefault: string;
+    modelEffortTitle: string;
+    modelEffortOfModel: string;
+    modelEffortSaved: string;
+    modelEffortNone: string;
+    connDefaultTitle: string;
+    connDefaultHelp: string;
+    connDefaultNone: string;
+    connAddProvider: string;
+    runnerNameLabel: string;
+    runnerAvailable: string;
+    runnerUpdateBox: string;
+    runnerUpdateButton: string;
+    runnerDisconnectTitle: string;
+    runnerDisconnectBlocked: string;
+    runnerDisconnectFree: string;
     connRunnerOf: string;
     connRunnerProjects: string;
     connOnline: string;
@@ -458,11 +460,10 @@ export interface AgenticoDict {
     connOpen: string;
     connMineFooter: string;
     connMineFooterLink: string;
-    connEdit: string;
     runnerUrlLabel: string;
-    runnerUrlSave: string;
     runnerUrlHelp: string;
-    runnerUrlSaved: string;
+    runnerUrlCheck: string;
+    runnerUrlChecked: string;
     runnerUrlUnreachable: string;
     runnerUrlInvalid: string;
     runnerUrlTaken: string;

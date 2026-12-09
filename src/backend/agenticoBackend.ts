@@ -107,6 +107,8 @@ export interface AgenticoBackend {
     fleet: RunnerFleet;
     /** CR-040: a new address of a runner (refused when no runner answers there with its key: RUNNER_UNREACHABLE). */
     setRunnerUrl(id: string, url: string): Promise<void>;
+    /** CR-042: whether this same runner answers at a new address, without saving it (RUNNER_UNREACHABLE, INVALID_URL…). */
+    checkRunnerUrl(id: string, url: string): Promise<{ url: string; version?: string }>;
     /** The runner of the namespace, as the person (their chats, models, subscriptions). */
     runner(): RunnerClient;
     /** The runner of the namespace, as the namespace itself: its own accounts (admins). */
@@ -115,6 +117,11 @@ export interface AgenticoBackend {
     runnerDefaults: {
         get(): Promise<Record<string, AgenticoRunnerDefault>>;
         set(provider: string, value: AgenticoRunnerDefault): Promise<Record<string, AgenticoRunnerDefault>>;
+    };
+    /** CR-042: the default model and effort of the Cloud of the organization (none: null); set by its admin. */
+    cloudDefault: {
+        get(): Promise<AgenticoRunnerDefault | null>;
+        set(value: AgenticoRunnerDefault): Promise<AgenticoRunnerDefault | null>;
     };
     memories: {
         list(): Promise<AgenticoMemory[]>;
@@ -318,11 +325,16 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
         connections,
         fleet,
         setRunnerUrl: async (id, url) => { await call('PATCH', `/runners/${encodeURIComponent(id)}`, { url }); },
+        checkRunnerUrl: (id, url) => call('POST', `/runners/${encodeURIComponent(id)}/check-url`, { url }),
         runner: () => runnerClient('runner'),
         runnerOfNamespace: () => runnerClient('runner-namespace'),
         runnerDefaults: {
             get: async () => (await call<{ defaults: Record<string, AgenticoRunnerDefault> }>('GET', '/runner-defaults')).defaults,
             set: async (provider, value) => (await call<{ defaults: Record<string, AgenticoRunnerDefault> }>('PUT', '/runner-defaults', { provider, ...value })).defaults,
+        },
+        cloudDefault: {
+            get: async () => (await call<{ default: AgenticoRunnerDefault | null }>('GET', '/cloud-default')).default,
+            set: async (value) => (await call<{ default: AgenticoRunnerDefault | null }>('PUT', '/cloud-default', value)).default,
         },
         memories: {
             list: async () => (await call<{ memories: AgenticoMemory[] }>('GET', '/memories')).memories,

@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-09
+
+### Changed
+- Connections as the prototype (CR-042): "+ Provider" is an icon with no border in every section (no "+ Harness"); the
+  title of the Cloud opens its sheet with its default model and effort; the title of a runner opens its sheet (no
+  pencil): state and version, name, address, default model and effort, the update only when there is one (or one going
+  on, or one that failed), the switches of the platform, "Disconnect the runner" in the danger zone (blocked while
+  projects run on it); Save, on only once something changed, saves name, address and default together; a changed
+  address has "Check", which asks the runner there without saving. The footer of the Cloud and of the runner of the
+  workspace shows its default. One default per runner (on the runner: the subscription of the chosen model).
+- `ModelEffortPicker`: one menu that picks a model and its effort together (models by provider, effort at its foot).
+- The latest release of the runner read from npm is kept for an hour only when the read succeeds.
+
+### Added
+- Server: `POST /runners/:id/check-url` (`backend.checkRunnerUrl`), whether the same runner answers at a new address.
+- Server: `GET`/`PUT /cloud-default`, the default model and effort of the Cloud of an organization (`backend.cloudDefault`).
+
 ## [0.49.0] - 2026-12-09
 
 ### Changed

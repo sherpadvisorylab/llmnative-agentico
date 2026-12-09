@@ -62,6 +62,8 @@ export interface NamespaceRecord {
     memoryId?: string;
     /** CR-030: per subscription of the runner (claude-code, opencode-go…), the model its chats start with and how much it reasons. */
     defaults?: Record<string, RunnerDefault>;
+    /** CR-042: the model and effort of the Cloud of the organization, for the chat and the agents whose model is not there. */
+    cloudDefault?: RunnerDefault;
 }
 
 /** How the chats of a namespace use a subscription of its runner (CR-030). */
@@ -301,6 +303,19 @@ export function createFleet(deps: FleetDeps) {
             await end();
             if (polled.status !== 'approved') return { status: polled.status };
             return { status: 'approved', runner: await keep({ name: pending.name, url: pending.url, key: polled.key, keyId: polled.record.id, ...(pending.owner ? { owner: pending.owner } : {}) }) };
+        },
+
+        /** CR-042: whether this same runner answers at a new address (its platform key), without saving it. */
+        async checkUrl(id: string, given: string, viewer?: RunnerViewer): Promise<{ url: string; version?: string }> {
+            const record = await runnerOf(id, viewer);
+            if (normalizeRunnerUrl(given) === record.url) return { url: record.url };
+            const url = await newUrl(given);
+            try {
+                const status = await connect(url, await keyOf(platformSecret(record.id))).platform.status();
+                return { url, ...(typeof (status as { version?: unknown })?.version === 'string' ? { version: (status as { version: string }).version } : {}) };
+            } catch {
+                throw new FleetError('conflict', 'RUNNER_UNREACHABLE');
+            }
         },
 
         async update(id: string, patch: { name?: string; url?: string; isDefault?: boolean; draining?: boolean }, viewer?: RunnerViewer): Promise<void> {
