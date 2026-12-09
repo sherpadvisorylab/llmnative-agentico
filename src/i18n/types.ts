@@ -443,6 +443,7 @@ export interface AgenticoDict {
     connDefaultNone: string;
     connAddProvider: string;
     runnerNameLabel: string;
+    runnerNameHelp: string;
     runnerAvailable: string;
     runnerUpdateBox: string;
     runnerUpdateButton: string;

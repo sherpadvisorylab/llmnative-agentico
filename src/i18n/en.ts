@@ -456,6 +456,7 @@ export const agenticoEn: AgenticoDict = {
     connDefaultNone: "No default",
     connAddProvider: "Add a provider",
     runnerNameLabel: "Name",
+    runnerNameHelp: "Empty: it follows the address.",
     runnerAvailable: "{version} available",
     runnerUpdateBox: "Update the runner to {version}.",
     runnerUpdateButton: "Update",

@@ -51,6 +51,27 @@
 | [CR-042](#cr-042--connessioni-come-il-prototipo-schede-di-runner-e-cloud-default-modelloeffort--provider-a-icona) | Connessioni come il prototipo: schede di runner e Cloud, default modello+effort, + Provider a icona | Alta | CR-040, CR-041 | 🔄 |
 | [CR-043](#cr-043--runner-senza-predefinito-né-svuotamento-un-workspace-senza-runner-ha-un-errore-esplicito) | Runner senza predefinito né svuotamento: un workspace senza runner ha un errore esplicito | Media | CR-042 | 🔄 |
 | [CR-044](#cr-044--scollegare-un-runner-anche-con-workspace-sopra) | Scollegare un runner anche con workspace sopra | Media | CR-043 | 🔄 |
+| [CR-045](#cr-045--il-nome-del-runner-segue-lindirizzo-finché-non-lo-scegli) | Il nome del runner segue l'indirizzo finché non lo scegli | Bassa | CR-042 | 🔄 |
+
+---
+
+## CR-045 — Il nome del runner segue l'indirizzo finché non lo scegli
+
+**Stato:** 🔄 in progress (0.54.0 pubblicata il 9/12/2026; resta la prova nel CMS)
+**Priorità:** Bassa
+**Dipende da:** CR-042
+
+### Motivazione
+
+Alla prova (9/12/2026) l'utente voleva il nome compilato dall'indirizzo. Scelta la via di mezzo: il nome segue
+l'indirizzo finché non se ne sceglie uno, così due runner restano riconoscibili e un cambio d'indirizzo non lo perde.
+
+### Criteri di accettazione
+
+- [x] AC1 — Un nome mai scelto (vuoto o l'host dell'indirizzo) segue il nuovo indirizzo; uno scelto resta; vuoto torna all'indirizzo.
+- [x] AC2 — Nella scheda il campo è vuoto con l'indirizzo come suggerimento; Salva solo se cambia.
+- [x] AC3 — Test, typecheck e build verdi (52 file, 282 test).
+- [ ] AC4 — Provata nel CMS.
 
 ---
 

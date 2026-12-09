@@ -325,8 +325,13 @@ export function createFleet(deps: FleetDeps) {
                 }
             }
             const next: RunnerRecord = { ...record, updatedAt: now() };
-            if (url) next.url = url;
-            if (typeof patch.name === 'string' && patch.name.trim()) next.name = patch.name.trim().slice(0, 100);
+            // CR-045: a name never chosen (none, or the host of its address) follows the address; an empty one goes back to it.
+            const follows = !record.name || record.name === new URL(record.url).hostname;
+            if (url) {
+                next.url = url;
+                if (follows) next.name = new URL(url).hostname;
+            }
+            if (typeof patch.name === 'string') next.name = patch.name.trim().slice(0, 100) || new URL(next.url).hostname;
             await records.put(RUNNERS, next);
         },
 

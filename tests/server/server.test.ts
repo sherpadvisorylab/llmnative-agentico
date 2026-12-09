@@ -239,6 +239,15 @@ describe('the server of Agentico', () => {
         expect((await call(boss, 'PATCH', `/runners/${runnerId}`, { url: 'https://nobody.test' })).json).toEqual({ error: 'RUNNER_UNREACHABLE' });
         expect((await call(boss, 'PATCH', `/runners/${runnerId}`, { url: 'https://moved.test/' })).status).toBe(200);
         expect((await call(boss, 'GET', '/runners')).json.runners.find((runner: { id: string }) => runner.id === runnerId).url).toBe('https://moved.test');
+        // CR-045: a name never chosen follows the address; one chosen stays; an empty one goes back to the address.
+        const named = async () => (await call(boss, 'GET', '/runners')).json.runners.find((runner: { id: string }) => runner.id === runnerId).name;
+        expect(await named()).toBe('moved.test');
+        await call(boss, 'PATCH', `/runners/${runnerId}`, { name: 'Milano' });
+        await call(boss, 'PATCH', `/runners/${runnerId}`, { url: 'https://runner.test' });
+        expect(await named()).toBe('Milano');
+        await call(boss, 'PATCH', `/runners/${runnerId}`, { name: '' });
+        expect(await named()).toBe('runner.test');
+        await call(boss, 'PATCH', `/runners/${runnerId}`, { url: 'https://moved.test' });
         expect((await call(boss, 'PATCH', `/runners/${runnerId}`, { url: 'https://runner.test' })).status).toBe(200);
         // CR-034 (runner 2.6): a runner on Coolify — linked to its resource (checked there), updated through Coolify.
         const link = { url: 'https://coolify.test/', serviceUuid: 'svc123', token: 'coolify-token' };

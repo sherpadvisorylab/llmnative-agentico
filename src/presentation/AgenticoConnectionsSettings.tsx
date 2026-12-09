@@ -445,7 +445,11 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
     const t = useAgenticoI18n();
     const [status, setStatus] = useState<RunnerStatus | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const [name, setName] = useState(runner.name || nameOfHost(runner.url));
+    // CR-045: a name never chosen (none, or taken from the address) follows the address: the field is empty and shows it.
+    const hostOf = (address: string) => { try { return new URL(address.trim()).hostname; } catch { return ''; } };
+    const nameFollows = !runner.name || runner.name === hostOf(runner.url) || runner.name === nameOfHost(runner.url);
+    const nameBefore = nameFollows ? '' : runner.name;
+    const [name, setName] = useState(nameBefore);
     const [url, setUrl] = useState(runner.url);
     const initial = runnerDefault?.value ?? null;
     const [pick, setPick] = useState<ModelEffortValue>(initial ? { model: `${initial.provider}::${initial.model}`, ...(initial.reasoning ? { reasoning: initial.reasoning } : {}) } : {});
@@ -511,11 +515,10 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
     };
     const urlWords: Record<string, string> = { RUNNER_UNREACHABLE: t.runnerUrlUnreachable, INVALID_URL: t.runnerUrlInvalid, RUNNER_ALREADY_CONNECTED: t.runnerUrlTaken };
     // CR-042: what changed (Save is on only then), and the check of a new address before saving it.
-    const nameBefore = runner.name || nameOfHost(runner.url);
     const urlChanged = url.trim().replace(/\/+$/, '') !== runner.url;
     const pickedBefore = initial ? `${initial.provider}::${initial.model}` : undefined;
     const defaultChanged = Boolean(runnerDefault) && ((pick.model ?? undefined) !== pickedBefore || (pick.reasoning ?? undefined) !== (initial?.reasoning ?? undefined));
-    const dirty = (name.trim() !== '' && name.trim() !== nameBefore) || urlChanged || defaultChanged;
+    const dirty = name.trim() !== nameBefore || urlChanged || defaultChanged;
     const [urlCheck, setUrlCheck] = useState<{ ok: boolean; text: string } | null>(null);
     const checkUrl = async () => {
         try {
@@ -530,8 +533,6 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
     const save = async () => {
         setError(null);
         try {
-            const trimmedName = name.trim();
-            if (trimmedName && trimmedName !== (runner.name || nameOfHost(runner.url))) await backend.fleet.update(runner.id, { name: trimmedName });
             const nextUrl = url.trim().replace(/\/+$/, '');
             if (nextUrl && nextUrl !== runner.url) {
                 try {
@@ -542,6 +543,9 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
                     return false;
                 }
             }
+            // After the address: a name that follows it is taken from the new one by the server; empty goes back to it.
+            const trimmedName = name.trim();
+            if (trimmedName !== nameBefore) await backend.fleet.update(runner.id, { name: trimmedName });
             if (runnerDefault) {
                 const [provider, model] = pick.model ? pick.model.split('::') : [undefined, undefined];
                 const before = initial;
@@ -585,7 +589,7 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
                 </div>
                 <Form appearance="empty" showNotice={false} defaultValues={{ runnerName: name, runnerUrl: url }} onSubmit={() => false}>
                     <div className="flex flex-col gap-4">
-                        <TextInput name="runnerName" label={t.runnerNameLabel} onChange={({ value }: { value?: unknown }) => setName(String(value ?? ''))} />
+                        <TextInput name="runnerName" label={t.runnerNameLabel} placeholder={nameOfHost(url) || nameOfHost(runner.url)} feedback={t.runnerNameHelp} onChange={({ value }: { value?: unknown }) => setName(String(value ?? ''))} />
                         <div className="flex flex-col gap-1">
                             {/* "Check" inside the field, on its right (aligned with it): only once the address changed. */}
                             <TextInput

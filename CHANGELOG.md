@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-12-09
+
+### Changed
+- The name of a runner follows its address until one is chosen (CR-045): a name never chosen (none, or the host of its
+  address) is taken from the new address when it changes; an empty name goes back to it. In the sheet the field is
+  empty with the address as its hint ("Empty: it follows the address"); a name typed stays.
+
 ## [0.53.0] - 2026-12-09
 
 ### Changed
