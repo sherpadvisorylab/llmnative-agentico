@@ -193,11 +193,12 @@ export interface AgenticoDict {
     memoryMcpUrl: string;
     memoryMcpUrlHint: string;
     memoryKeySaved: string;
-    memoryNamespaces: string;
+    memoryColNamespace: string;
+    memoryColMemory: string;
+    memoryColDocuments: string;
+    memoryColMemories: string;
     memoryNamespacesLoading: string;
     memoryNamespacesNone: string;
-    memoryDocuments: string;
-    memoryMemories: string;
     memoryKey: string;
     memoryKeyKeep: string;
     memoryCheck: string;

@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-10
+
+### Changed
+- Memory (CR-046): the namespaces of all the memories in one flat table on the page, under the boxes (namespace,
+  memory, documents, memories), no longer inside the sheet of a memory; a row opens its memory, one that does not answer
+  is said apart.
+
 ## [0.54.1] - 2026-12-10
 
 ### Fixed

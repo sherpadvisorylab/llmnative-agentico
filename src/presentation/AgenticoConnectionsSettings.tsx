@@ -21,6 +21,7 @@ import {
     Password,
     Select,
     String as TextInput,
+    Table,
     interpolate,
     useI18n,
 } from '@llmnative/react';
@@ -772,30 +773,82 @@ export function AgenticoMemoryTab({ backend, onStack }: { backend: AgenticoBacke
                 ))}
                 <ListCard icon="plus" dashed title={t.memoryAdd} description={t.memoryAddDescription} onClick={() => setOpen('add')} />
             </div>
+            {/* CR-046 (prototype `memory`): the namespaces of every memory in one table, each with its memory (flat, as the projects pick them). */}
+            {memories && memories.length > 0 && <MemoryNamespaces backend={backend} memories={memories} onOpen={setOpen} />}
             {open && <MemoryModal backend={backend} memory={open === 'add' ? null : open} onClose={close} />}
         </div>
     );
 }
 
 /**
+ * CR-046: the namespaces of all the memories in one flat table (the prototype's `memory`), each with the memory it is in,
+ * how many documents and memories it holds; a row opens its memory. A memory that does not answer is said apart.
+ */
+function MemoryNamespaces({ backend, memories, onOpen }: { backend: AgenticoBackend; memories: AgenticoMemory[]; onOpen: (memory: AgenticoMemory) => void }) {
+    const t = useAgenticoI18n();
+    const { locale } = useI18n();
+    const [rows, setRows] = useState<Array<AgenticoMemoryNamespace & { memory: AgenticoMemory }> | null>(null);
+    const [failures, setFailures] = useState<Array<{ memory: AgenticoMemory; error: string }>>([]);
+    useEffect(() => {
+        let live = true;
+        setRows(null);
+        Promise.all(memories.map((memory) => backend.memories.namespaces(memory.id).then(
+            (list) => ({ memory, list, error: null as string | null }),
+            (error) => ({ memory, list: [] as AgenticoMemoryNamespace[], error: reason(error) }),
+        ))).then((read) => {
+            if (!live) return;
+            setRows(read.flatMap(({ memory, list }) => list.map((item) => ({ ...item, memory }))).sort((a, b) => a.namespace.localeCompare(b.namespace) || nameOfHost(a.memory.apiUrl).localeCompare(nameOfHost(b.memory.apiUrl))));
+            setFailures(read.filter((item) => item.error).map((item) => ({ memory: item.memory, error: item.error! })));
+        });
+        return () => { live = false; };
+    }, [backend, memories]);
+    const count = (value: number) => value.toLocaleString(locale);
+    const keyOf = (row: { memory: AgenticoMemory; namespace: string }) => `${row.memory.id} ${row.namespace}`;
+    return (
+        <section className="mt-3 flex flex-col gap-2" aria-label={t.memoryColNamespace}>
+            <h5 className="text-sm font-semibold">{t.memoryColNamespace}</h5>
+            {failures.map(({ memory, error }) => (
+                <Alert key={memory.id} variant="warning">{`${nameOfHost(memory.apiUrl)}: ${interpolate(t.connectionsError, { error })}`}</Alert>
+            ))}
+            {!rows && <p className="text-xs text-muted-foreground">{t.memoryNamespacesLoading}</p>}
+            {rows && !rows.length && !failures.length && <p className="text-xs text-muted-foreground">{t.memoryNamespacesNone}</p>}
+            {rows && rows.length > 0 && (
+                <Table
+                    columns={[
+                        { key: 'namespace', label: t.memoryColNamespace },
+                        { key: 'memory', label: t.memoryColMemory },
+                        { key: 'documents', label: t.memoryColDocuments, className: 'text-right' },
+                        { key: 'memories', label: t.memoryColMemories, className: 'text-right' },
+                    ]}
+                    records={rows.map((row) => ({ _key: keyOf(row) }))}
+                    onRowClick={(record) => { const row = rows.find((item) => keyOf(item) === record._key); if (row) onOpen(row.memory); }}
+                    renderCell={(record, key) => {
+                        const row = rows.find((item) => keyOf(item) === record._key)!;
+                        switch (key) {
+                            case 'namespace': return <span className="font-mono">{row.namespace}</span>;
+                            case 'memory': return <span className="inline-flex items-center gap-1.5"><Icon name="database" size={14} className="text-muted-foreground" />{nameOfHost(row.memory.apiUrl)}</span>;
+                            case 'documents': return <span className="block text-right tabular-nums">{count(row.documents)}</span>;
+                            case 'memories': return <span className="block text-right tabular-nums">{count(row.memories)}</span>;
+                            default: return null;
+                        }
+                    }}
+                />
+            )}
+        </section>
+    );
+}
+
+/**
  * A memory: its MCP server, the address of its API (where it is written) and its key, in that order; its name comes
- * from its address. Once connected, the namespaces it keeps, with how much each holds.
+ * from its address. Its namespaces are on the page (CR-046).
  */
 function MemoryModal({ backend, memory, onClose }: { backend: AgenticoBackend; memory: AgenticoMemory | null; onClose: () => void }) {
     const t = useAgenticoI18n();
     const [values, setValues] = useState({ apiUrl: memory?.apiUrl ?? '', mcpUrl: memory?.mcpUrl ?? '', key: '' });
     const [notice, setNotice] = useState<{ variant: 'success' | 'danger'; text: string } | null>(null);
     const [removing, setRemoving] = useState(false);
-    const [namespaces, setNamespaces] = useState<AgenticoMemoryNamespace[] | null>(null);
-    const [namespacesError, setNamespacesError] = useState<string | null>(null);
     const field = (name: keyof typeof values) => ({ value }: { value?: unknown }) => setValues((all) => ({ ...all, [name]: String(value ?? '') }));
     const fail = (failure: unknown) => setNotice({ variant: 'danger', text: interpolate(t.connectionsError, { error: reason(failure) }) });
-    useEffect(() => {
-        if (!memory) return undefined;
-        let live = true;
-        backend.memories.namespaces(memory.id).then((list) => { if (live) setNamespaces(list); }, (failure) => { if (live) setNamespacesError(reason(failure)); });
-        return () => { live = false; };
-    }, [backend, memory]);
     const name = values.apiUrl.trim() ? nameOfHost(values.apiUrl) : t.memoryAdd;
     // Checked with the key typed, or (a memory already connected) with the one kept.
     const canCheck = !!values.apiUrl.trim() && (!!values.key.trim() || !!memory);
@@ -860,27 +913,6 @@ function MemoryModal({ backend, memory, onClose }: { backend: AgenticoBackend; m
                         />
                     </div>
                 </Form>
-                {memory && (
-                    <section className="flex flex-col gap-2">
-                        <h5 className="text-sm font-semibold">{interpolate(t.memoryNamespaces, { count: namespaces?.length ?? 0 })}</h5>
-                        {namespacesError && <Alert variant="warning">{interpolate(t.connectionsError, { error: namespacesError })}</Alert>}
-                        {!namespaces && !namespacesError && <p className="text-xs text-muted-foreground">{t.memoryNamespacesLoading}</p>}
-                        {namespaces && !namespaces.length && <p className="text-xs text-muted-foreground">{t.memoryNamespacesNone}</p>}
-                        {namespaces && namespaces.length > 0 && (
-                            <ul className="divide-y divide-border rounded-md border border-border text-sm">
-                                {namespaces.map((item) => (
-                                    <li key={item.namespace} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                                        <span className="font-mono text-xs">{item.namespace}</span>
-                                        <span className="flex flex-wrap items-center gap-1">
-                                            <Badge variant="light">{interpolate(t.memoryDocuments, { count: item.documents })}</Badge>
-                                            <Badge variant="light">{interpolate(t.memoryMemories, { count: item.memories })}</Badge>
-                                        </span>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                    </section>
-                )}
             </div>
             {removing && memory && (
                 <ModalYesNo
