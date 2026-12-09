@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-09
+
+### Removed
+- The default runner of the project and draining (CR-043): no switches nor badges in the sheet of a runner, no
+  `isDefault`/`draining` on the server (`PATCH /runners/:id` ignores them; records that still have them are read as
+  before). A workspace put on no runner works on the first one it owns, or gets `409 no-runner`: it is never put on a
+  runner of the platform by itself any more. Connections warns when there is none, Projects says "No runner", and the
+  chat tells the person to have one given to the workspace.
+
 ## [0.50.0] - 2026-12-09
 
 ### Changed

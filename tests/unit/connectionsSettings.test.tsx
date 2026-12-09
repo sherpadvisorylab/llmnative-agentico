@@ -11,7 +11,9 @@ import { createAgenticoServer, memoryStores, type AgenticoIdentity } from '../..
 
 function backendFor(identity: AgenticoIdentity, options: { runner?: boolean; tenantOwned?: boolean; server?: Partial<Parameters<typeof createAgenticoServer>[0]> } = {}) {
     const stores = memoryStores();
-    if (options.runner) void stores.records.put('agentico_runners', { id: 'r1', name: 'Runner', url: 'https://runner.test', isDefault: true, draining: false, createdAt: 1, updatedAt: 1 });
+    if (options.runner) void stores.records.put('agentico_runners', { id: 'r1', name: 'Runner', url: 'https://runner.test', createdAt: 1, updatedAt: 1 });
+    // CR-043: no default runner: the namespace of the tests is put on it.
+    if (options.runner) void stores.records.put('agentico_namespaces', { id: 'cms-acme', runnerId: 'r1' });
     // A runner reached through a fake connection has its platform key.
     if (options.runner && options.server?.connectRunner) void stores.secrets.set('runner/r1/platform', 'rk_test_platform');
     const server = createAgenticoServer({
@@ -72,6 +74,17 @@ describe('the settings on the server of Agentico', () => {
         expect(within(dialog).queryByText('Add a runner')).not.toBeInTheDocument();
         expect(within(dialog).queryByText('Memory')).not.toBeInTheDocument();
         expect(within(dialog).queryByText('Projects')).not.toBeInTheDocument();
+        expect(within(dialog).queryByText(/This workspace has no runner/)).not.toBeInTheDocument();
+    });
+    it('a workspace put on no runner is told so; a project runner is not used by default (CR-043)', async () => {
+        const backend = backendFor({ user: { id: 'ana' }, role: 'member', project: 'cms', tenant: 'beta' }, { runner: true });
+        render(<Open />, { wrapper: wrap({ backend, hidden: ['defaultModel', 'reasoning', 'providers', 'chatTitles', 'threadEvents'] }) });
+        fireEvent.click(screen.getByText('open'));
+        const dialog = await screen.findByRole('dialog');
+        await waitFor(() => expect(within(dialog).getByText('Connections')).toBeInTheDocument());
+        fireEvent.click(within(dialog).getByText('Connections'));
+        expect(await within(dialog).findByText(/This workspace has no runner/)).toBeInTheDocument();
+        expect(within(dialog).queryByText('My subscriptions')).not.toBeInTheDocument();
     });
     it('as the design (CR-039): no intro; my subscriptions point to the chats, where the default model of my chats is picked', async () => {
         const backend = backendFor({ user: { id: 'ana' }, role: 'member', project: 'cms', tenant: 'acme' }, { runner: true });

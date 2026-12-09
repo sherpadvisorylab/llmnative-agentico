@@ -17,8 +17,6 @@ export interface RunnerRecord {
     id: string;
     name: string;
     url: string;
-    isDefault: boolean;
-    draining: boolean;
     /** The id of the platform key on the runner, to revoke it when the runner is removed. */
     keyId?: string;
     hostFingerprint?: string;
@@ -42,7 +40,7 @@ export interface RunnerCoolify {
 }
 
 /** What the pages see of a runner: never its key, nor the token of its Coolify. */
-export type RunnerEntry = { id: string; name: string; url: string; isDefault: boolean; draining: boolean; owners?: string[]; coolify?: { url: string; serviceUuid: string; name?: string } };
+export type RunnerEntry = { id: string; name: string; url: string; owners?: string[]; coolify?: { url: string; serviceUuid: string; name?: string } };
 
 /** Who looks at the runners: the platform (all of them), or the admin of a namespace (its own). */
 export type RunnerViewer = { platform: true } | { platform: false; namespace: string };
@@ -149,8 +147,6 @@ const entryOf = (record: RunnerRecord): RunnerEntry => ({
     id: record.id,
     name: record.name,
     url: record.url,
-    isDefault: record.isDefault,
-    draining: record.draining,
     ...(record.owners?.length ? { owners: [...record.owners] } : {}),
     ...(record.coolify ? { coolify: { url: record.coolify.url, serviceUuid: record.coolify.serviceUuid, ...(record.coolify.name ? { name: record.coolify.name } : {}) } } : {}),
 });
@@ -222,9 +218,6 @@ export function createFleet(deps: FleetDeps) {
             id,
             name: input.name,
             url: input.url,
-            // The first runner of the project is its default; a tenant's own runner is never the project's.
-            isDefault: !input.owner && !(await records.list<RunnerRecord>(RUNNERS)).some((record) => !record.owners?.length),
-            draining: false,
             ...(input.owner ? { owners: [input.owner] } : {}),
             ...(input.keyId ? { keyId: input.keyId } : {}),
             ...(input.hostFingerprint ? { hostFingerprint: input.hostFingerprint } : {}),
@@ -242,11 +235,11 @@ export function createFleet(deps: FleetDeps) {
             return (await records.list<RunnerRecord>(RUNNERS)).filter((record) => !viewer || administersRunner(viewer, record)).map(entryOf).sort((a, b) => a.name.localeCompare(b.name));
         },
 
-        /** Whether a namespace has a runner to work on (its own, or one of the project). */
+        /** Whether a namespace has a runner to work on: the one it is put on, or one it owns (CR-043: no default of the project). */
         async hasRunnerFor(namespace: string): Promise<boolean> {
             const current = await namespaceRecord(namespace);
             const runners = await records.list<RunnerRecord>(RUNNERS);
-            return runners.some((record) => record.id === current.runnerId) || runners.some((record) => !record.draining && usableBy(namespace, record));
+            return runners.some((record) => record.id === current.runnerId && usableBy(namespace, record)) || runners.some((record) => !!record.owners?.includes(namespace));
         },
 
         /** A namespace becomes an owner of a runner (shared), or stops being one. */
@@ -318,7 +311,7 @@ export function createFleet(deps: FleetDeps) {
             }
         },
 
-        async update(id: string, patch: { name?: string; url?: string; isDefault?: boolean; draining?: boolean }, viewer?: RunnerViewer): Promise<void> {
+        async update(id: string, patch: { name?: string; url?: string }, viewer?: RunnerViewer): Promise<void> {
             const record = await runnerOf(id, viewer);
             // CR-040: a new address of the same runner (a new domain, a proxy): kept only when a runner answers there to
             // the platform key of this one (it is the same runner, not another one).
@@ -331,20 +324,9 @@ export function createFleet(deps: FleetDeps) {
                     throw new FleetError('conflict', 'RUNNER_UNREACHABLE');
                 }
             }
-            // The default of the project is the platform's to choose, among the runners of the project.
-            if (typeof patch.isDefault === 'boolean' && ((viewer && !viewer.platform) || record.owners?.length)) throw new FleetError('invalid', 'NOT_A_PROJECT_RUNNER');
             const next: RunnerRecord = { ...record, updatedAt: now() };
             if (url) next.url = url;
             if (typeof patch.name === 'string' && patch.name.trim()) next.name = patch.name.trim().slice(0, 100);
-            if (typeof patch.draining === 'boolean') next.draining = patch.draining;
-            if (typeof patch.isDefault === 'boolean') {
-                next.isDefault = patch.isDefault;
-                if (patch.isDefault) {
-                    for (const other of await records.list<RunnerRecord>(RUNNERS)) {
-                        if (other.id !== id && other.isDefault) await records.put(RUNNERS, { ...other, isDefault: false, updatedAt: now() });
-                    }
-                }
-            }
             await records.put(RUNNERS, next);
         },
 
@@ -453,7 +435,6 @@ export function createFleet(deps: FleetDeps) {
             const record = await runnerOf(runnerId);
             if (!usableBy(namespace, record)) throw new FleetError('not-found', 'RUNNER_NOT_FOUND');
             if (current.runnerId === runnerId && await secrets.get(namespaceSecret(namespace, runnerId))) return;
-            if (record.draining) throw new FleetError('conflict', 'RUNNER_DRAINING');
             const runner = await connectTo(record);
             const present = (await runner.platform.tenants()).some((item) => item.id === namespace);
             let key: string;
@@ -482,8 +463,9 @@ export function createFleet(deps: FleetDeps) {
         },
 
         /**
-         * Where a request of a person of a namespace goes. A chat going stays on the runner it started on; a new chat
-         * leaves a draining runner for the default one; a namespace without a runner is put on the default one.
+         * Where a request of a person of a namespace goes. A chat going stays on the runner it started on; the others go
+         * to the runner the namespace is put on. CR-043: no default runner of the project any more: a namespace put on
+         * none works on its own runner (the first it owns), or nowhere (null: the caller answers `no-runner`).
          */
         async route(namespace: string, request: { newChat?: boolean; chat?: string; user?: string } = {}): Promise<RunnerTarget | null> {
             if (request.chat && request.user) {
@@ -496,15 +478,10 @@ export function createFleet(deps: FleetDeps) {
             const runners = (await records.list<RunnerRecord>(RUNNERS)).filter((record) => usableBy(namespace, record));
             let current = await namespaceRecord(namespace);
             const using = current.runnerId ? runners.find((record) => record.id === current.runnerId) : undefined;
-            const fallback = runners.find((record) => record.isDefault && !record.draining && record.id !== using?.id)
-                ?? runners.find((record) => !!record.owners?.length && !record.draining && record.id !== using?.id)
-                ?? (using ? undefined : runners.find((record) => !record.draining));
             if (!using) {
-                if (!fallback) return null;
-                await fleet.assign(namespace, fallback.id);
-                current = await namespaceRecord(namespace);
-            } else if (request.newChat && using.draining && fallback) {
-                await fleet.assign(namespace, fallback.id, { keepBefore: true });
+                const own = runners.find((record) => !!record.owners?.includes(namespace));
+                if (!own) return null;
+                await fleet.assign(namespace, own.id);
                 current = await namespaceRecord(namespace);
             }
             const record = current.runnerId ? await records.get<RunnerRecord>(RUNNERS, current.runnerId) : null;

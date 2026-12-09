@@ -184,11 +184,17 @@ describe('the server of Agentico', () => {
         expect((await call(boss, 'GET', `/runners/pairings/${started.json.id}`)).json).toEqual({ status: 'pending' });
         runner.approve();
         const approved = await call(boss, 'GET', `/runners/pairings/${started.json.id}`);
-        expect(approved.json).toMatchObject({ status: 'approved', runner: { url: 'https://runner.test', name: 'runner.test', isDefault: true } });
+        expect(approved.json).toMatchObject({ status: 'approved', runner: { url: 'https://runner.test', name: 'runner.test' } });
         expect(approved.text).not.toContain('rk_platform');
         expect((await call(boss, 'GET', '/runners')).json.runners).toHaveLength(1);
 
-        // A person's first request puts the namespace on the default runner: tenant cms-acme, a key of its own.
+        // CR-043: no default runner: a namespace put on none is told so; the platform puts it on one (tenant cms-acme, a key of its own).
+        expect((await call(ana, 'GET', '/me')).json.hasRunner).toBe(false);
+        const refused = await call(ana, 'POST', '/runner/v1/chats', { id: 'abcdef12', tools: [] });
+        expect([refused.status, refused.json.error]).toEqual([409, 'no-runner']);
+        const firstId = (await call(boss, 'GET', '/runners')).json.runners[0].id as string;
+        expect((await call(boss, 'PUT', '/namespaces/cms-acme', { runnerId: firstId })).status).toBe(200);
+        expect((await call(ana, 'GET', '/me')).json.hasRunner).toBe(true);
         const reply = await call(ana, 'POST', '/runner/v1/chats', { id: 'abcdef12', tools: [] });
         expect(reply.status).toBe(200);
         expect(runner.calls.find((c) => c.what === 'createTenant')!.args[0]).toBe('cms-acme');
@@ -352,14 +358,14 @@ describe('the server of Agentico', () => {
         const started = await call(admin, 'POST', '/runners/pairings', { url: 'https://runner.test' });
         runner.approve();
         const approved = await call(admin, 'GET', `/runners/pairings/${started.json.id}`);
-        expect(approved.json.runner).toMatchObject({ owners: ['cms-acme'], isDefault: false });
+        expect(approved.json.runner).toMatchObject({ owners: ['cms-acme'] });
+        expect(approved.json.runner).not.toHaveProperty('isDefault');
         const id = approved.json.runner.id;
         expect((await call(admin, 'GET', '/runners')).json.runners.map((r: { id: string }) => r.id)).toEqual([id]);
         expect((await call(beta, 'GET', '/runners')).json.runners).toEqual([]);
         expect((await call(boss, 'GET', '/runners')).json.runners).toHaveLength(1);
         expect((await call(beta, 'GET', `/runners/${id}/status`)).status).toBe(404);
-        expect((await call(beta, 'PATCH', `/runners/${id}`, { draining: true })).status).toBe(404);
-        expect((await call(admin, 'PATCH', `/runners/${id}`, { isDefault: true })).status).toBe(400);
+        expect((await call(beta, 'PATCH', `/runners/${id}`, { name: 'Mine now' })).status).toBe(404);
         // Beta has no runner to work on: not the runner of Acme.
         expect((await call(bea, 'GET', '/me')).json.hasRunner).toBe(false);
         expect((await call(bea, 'GET', '/runner/v1/models')).status).toBe(409);
@@ -419,6 +425,8 @@ describe('CR-031: app, organization, project', () => {
         expect(runner.calls.find((c) => c.what === 'requestPairing')!.args).toEqual(['https://runner.test', 'Test CMS', { app: 'cms' }]);
         runner.approve();
         await call(boss2, 'GET', `/runners/pairings/${started.json.id}`);
+        const paired = (await call(boss2, 'GET', '/runners')).json.runners[0].id;
+        expect((await call(boss2, 'PUT', '/namespaces/acme', { runnerId: paired })).status).toBe(200);
         expect((await call(ana2, 'POST', '/runner/v1/chats', { id: 'abcdef12' })).status).toBe(200);
         expect(runner.calls.find((c) => c.what === 'createTenant')!.args[0]).toBe('acme');
         const headers = new Headers(fetched.at(-1)!.init.headers);
@@ -446,9 +454,9 @@ describe('CR-031: app, organization, project', () => {
         const started = await call(boss2, 'POST', '/runners/pairings', { url: 'https://runner.test' });
         runner.approve();
         await call(boss2, 'GET', `/runners/pairings/${started.json.id}`);
+        // CR-043: put on no runner, the organization is told so; put on this one, it is told to ask for the grant.
         const reply = await call(ana2, 'POST', '/runner/v1/chats', { id: 'abcdef12' });
-        expect(reply.status).toBe(409);
-        expect(reply.json.error).toBe('needs-grant');
+        expect([reply.status, reply.json.error]).toEqual([409, 'no-runner']);
         const runnerId = (await call(boss2, 'GET', '/runners')).json.runners[0].id;
         const assigned = await call(boss2, 'PUT', '/namespaces/acme', { runnerId });
         expect([assigned.status, assigned.json.error]).toEqual([409, 'needs-grant']);

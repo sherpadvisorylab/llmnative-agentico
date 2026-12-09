@@ -156,8 +156,6 @@ export interface AgenticoDict {
     cloudDescription: string;
     cloudConnected: string;
     cloudNone: string;
-    runnerDefault: string;
-    runnerDraining: string;
     runnerAdd: string;
     runnerAddDescription: string;
     /** CR-034: the update of a runner by itself (runner 2.5). */
@@ -182,8 +180,6 @@ export interface AgenticoDict {
     runnerCoolifyTokenHint: string;
     runnerCoolifySave: string;
     runnerCoolifyError: string;
-    runnerSetDefault: string;
-    runnerSetDraining: string;
     runnerRemove: string;
     runnerRemoveConfirm: string;
     runnerUnreachable: string;
@@ -217,7 +213,7 @@ export interface AgenticoDict {
     projectsNamespace: string;
     projectsRunner: string;
     projectsMemory: string;
-    projectsDefaultRunner: string;
+    projectsNoRunner: string;
     projectsNoMemory: string;
     projectsReadOnly: string;
     connectionsError: string;
@@ -225,6 +221,7 @@ export interface AgenticoDict {
     harnessNoCredit: string;
     harnessNoProvider: string;
     harnessFailed: string;
+    harnessNoRunner: string;
     // CR-036: activity, review queue, overview
     activityTitle: string;
     activityEmpty: string;
@@ -460,6 +457,7 @@ export interface AgenticoDict {
     connOpen: string;
     connMineFooter: string;
     connMineFooterLink: string;
+    connNoRunner: string;
     runnerUrlLabel: string;
     runnerUrlHelp: string;
     runnerUrlCheck: string;
@@ -467,8 +465,6 @@ export interface AgenticoDict {
     runnerUrlUnreachable: string;
     runnerUrlInvalid: string;
     runnerUrlTaken: string;
-    runnerSetDefaultHelp: string;
-    runnerSetDrainingHelp: string;
     routingFieldTools: string;
     routingToolsEverywhereNote: string;
     routingFieldAllSubagents: string;

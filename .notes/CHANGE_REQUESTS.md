@@ -49,6 +49,41 @@
 | [CR-040](#cr-040--connessioni-con-una-sola-esperienza-i-miei-abbonamenti-cloud-e-runner) | Connessioni con una sola esperienza: I miei abbonamenti, Cloud e runner | Alta | CR-039 | 🔄 |
 | [CR-041](#cr-041--progetti-la-riga-apre-il-progetto-budget-e-modelli-in-una-finestra) | Progetti: la riga apre il progetto, budget e modelli in una finestra | Media | CR-037, CR-038 | 🔄 |
 | [CR-042](#cr-042--connessioni-come-il-prototipo-schede-di-runner-e-cloud-default-modelloeffort--provider-a-icona) | Connessioni come il prototipo: schede di runner e Cloud, default modello+effort, + Provider a icona | Alta | CR-040, CR-041 | 🔄 |
+| [CR-043](#cr-043--runner-senza-predefinito-né-svuotamento-un-workspace-senza-runner-ha-un-errore-esplicito) | Runner senza predefinito né svuotamento: un workspace senza runner ha un errore esplicito | Media | CR-042 | 🔄 |
+
+---
+
+## CR-043 — Runner senza predefinito né svuotamento: un workspace senza runner ha un errore esplicito
+
+**Stato:** 🔄 in progress (0.51.0 pubblicata il 9/12/2026; resta la prova nel CMS)
+**Priorità:** Media
+**Dipende da:** CR-042
+
+### Motivazione
+
+Alla prova della scheda del runner (9/12/2026) l'utente ha chiesto di togliere i due switch "Predefinito per i namespace
+senza runner" e "In svuotamento": non sono nel prototipo e nascondono la configurazione. Un workspace senza runner non
+deve finire in silenzio su quello predefinito: deve fallire con un errore esplicito, così lo si imposta.
+
+### Scope
+
+1. Il server non ha più `isDefault` né `draining` sui runner (record, voce delle pagine, `PATCH /runners/:id`); i
+   documenti che li hanno ancora li ignora.
+2. `fleet.route`: una chat in corso resta sul suo runner; le altre richieste vanno sul runner a cui il namespace è
+   assegnato; senza, sul primo runner che il namespace possiede (assegnato allora); altrimenti `409 no-runner`. Un
+   runner della piattaforma si usa solo assegnato (Progetti). `hasRunnerFor` segue la stessa regola.
+3. La scheda del runner perde i due switch e i badge "Predefinito"/"In svuotamento"; Connessioni mostra un avviso quando
+   il workspace non ha un runner; in Progetti la voce vuota è "Nessun runner"; la chat traduce `no-runner` in un
+   messaggio che dice di assegnarne uno.
+
+### Criteri di accettazione
+
+- [x] AC1 — Niente switch né badge di predefinito e svuotamento; `PATCH` non li accetta più.
+- [x] AC2 — Un namespace non assegnato riceve `409 no-runner` anche se esiste un runner della piattaforma; assegnato
+  in Progetti, lavora.
+- [x] AC3 — Connessioni avvisa quando non c'è un runner; la chat lo dice con parole sue.
+- [x] AC4 — Test, typecheck e build verdi (52 file, 281 test).
+- [ ] AC5 — Pubblicata e provata nel CMS.
 
 ---
 

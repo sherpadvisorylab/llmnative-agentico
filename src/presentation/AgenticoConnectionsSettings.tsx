@@ -21,7 +21,6 @@ import {
     Password,
     Select,
     String as TextInput,
-    Switch,
     interpolate,
     useI18n,
 } from '@llmnative/react';
@@ -239,6 +238,8 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChat
     return (
         <div className="flex flex-col gap-4">
             {error && <Alert variant="danger">{interpolate(t.connectionsError, { error })}</Alert>}
+            {/* CR-043: no default runner of the project: without one, chat and agents on subscriptions do not start. */}
+            {!me.hasRunner && <Alert variant="warning">{t.connNoRunner}</Alert>}
             {me.hasRunner && (
                 <ConnectionSection
                     icon="user"
@@ -291,8 +292,6 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChat
                         onOpen={() => setOpen({ edit: runner })}
                         badges={(
                             <span className="flex items-center gap-2">
-                                {runner.draining && <Badge variant="warning">{t.runnerDraining}</Badge>}
-                                {runner.isDefault && <Badge variant="info">{t.runnerDefault}</Badge>}
                                 {status !== undefined && <Badge variant={status ? 'success' : 'danger'}>{status ? t.connOnline : t.connOffline}</Badge>}
                                 {status?.version && <span className="text-xs text-muted-foreground">v{status.version}</span>}
                             </span>
@@ -502,7 +501,6 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
         }
         setAsking(false);
     };
-    const set = (patch: { isDefault?: boolean; draining?: boolean }) => backend.fleet.update(runner.id, patch).catch((failure) => setError(reason(failure)));
     const urlWords: Record<string, string> = { RUNNER_UNREACHABLE: t.runnerUrlUnreachable, INVALID_URL: t.runnerUrlInvalid, RUNNER_ALREADY_CONNECTED: t.runnerUrlTaken };
     // CR-042: what changed (Save is on only then), and the check of a new address before saving it.
     const nameBefore = runner.name || nameOfHost(runner.url);
@@ -619,20 +617,6 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
                         )}
                     </div>
                 )}
-                <Form appearance="empty" showNotice={false} onSubmit={() => false}>
-                    <div className="flex flex-col gap-3">
-                        {platform && !(runner as RunnerEntry & { owners?: string[] }).owners?.length && (
-                            <div>
-                                <Switch name="isDefault" label={t.runnerSetDefault} defaultValue={runner.isDefault ? 'on' : ''} onChange={({ value }: { value?: unknown }) => void set({ isDefault: Boolean(value) })} />
-                                <p className="ml-12 text-xs text-muted-foreground">{t.runnerSetDefaultHelp}</p>
-                            </div>
-                        )}
-                        <div>
-                            <Switch name="draining" label={t.runnerSetDraining} defaultValue={runner.draining ? 'on' : ''} onChange={({ value }: { value?: unknown }) => void set({ draining: Boolean(value) })} />
-                            <p className="ml-12 text-xs text-muted-foreground">{t.runnerSetDrainingHelp}</p>
-                        </div>
-                    </div>
-                </Form>
                 <DangerZone actions={[{
                     title: t.runnerDisconnectTitle,
                     description: projects.length ? interpolate(t.runnerDisconnectBlocked, { projects: projects.join(', ') }) : t.runnerDisconnectFree,
@@ -938,7 +922,7 @@ export function AgenticoProjectsTab({ backend, me }: { backend: AgenticoBackend;
     };
     const runnerName = (row: AgenticoNamespaceRow) => {
         const runner = runners.find((item) => item.id === row.runner?.id);
-        return runner ? nameOfHost(runner.url) : row.runner?.name ?? t.projectsDefaultRunner;
+        return runner ? nameOfHost(runner.url) : row.runner?.name ?? t.projectsNoRunner;
     };
     const memoryName = (row: AgenticoNamespaceRow) => {
         const memory = memories.find((item) => item.id === row.memory?.id);
@@ -976,7 +960,7 @@ export function AgenticoProjectsTab({ backend, me }: { backend: AgenticoBackend;
                                         name={`runner-${row.namespace}`}
                                         label={t.projectsRunner}
                                         defaultValue={row.runner?.id ?? ''}
-                                        placeholderOption={{ label: t.projectsDefaultRunner, value: '' }}
+                                        placeholderOption={{ label: t.projectsNoRunner, value: '' }}
                                         options={runners.map((runner) => ({ label: nameOfHost(runner.url), value: runner.id }))}
                                         onChange={({ value }: { value?: unknown }) => { if (value) void set(row.namespace, { runnerId: String(value) }); }}
                                     />

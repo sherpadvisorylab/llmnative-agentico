@@ -542,7 +542,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         }
 
         if (area === 'me' && method === 'GET') {
-            // Whether the namespace has a runner (its own, or a runner of the app it would be put on).
+            // Whether the namespace has a runner (the one it is put on, or its own): without, chat and agents answer `no-runner`.
             const hasRunner = await fleetOf(project).hasRunnerFor(own);
             const may = (kind: 'runners' | 'memories') => RANK[identity.role] >= RANK[administrator(kind)];
             const projects = options.projects ? await options.projects(identity).catch(() => [] as AgenticoKnownProject[]) : undefined;
@@ -752,8 +752,6 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 await fleet.update(id, {
                     ...(typeof given.name === 'string' ? { name: given.name } : {}),
                     ...(typeof given.url === 'string' ? { url: given.url } : {}),
-                    ...(typeof given.isDefault === 'boolean' ? { isDefault: given.isDefault } : {}),
-                    ...(typeof given.draining === 'boolean' ? { draining: given.draining } : {}),
                 }, viewer);
                 return json(200, { ok: true });
             }

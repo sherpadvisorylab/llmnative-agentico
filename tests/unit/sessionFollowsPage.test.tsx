@@ -212,7 +212,7 @@ describe('the tools of a message on the runner', () => {
             },
             models: async () => ({ providers: [] }),
         };
-        const harness = createRunnerHarness(client as never, { group: () => '', noCredit: () => '', noProvider: '', failed: () => '' });
+        const harness = createRunnerHarness(client as never, { group: () => '', noCredit: () => '', noProvider: '', noRunner: '', failed: () => '' });
         const turn = (first: boolean, tool: string) => harness.turn({
             chatId: 'abcdef01', first, prompt: 'hi', model: 'runner:claude-code/sonnet',
             tools: [{ name: tool, description: '', inputSchema: {} }], callTool: async () => ({ result: null }),

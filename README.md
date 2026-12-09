@@ -122,10 +122,12 @@ const backend = useMemo(() => createAgenticoBackend({ baseUrl: '/api/agentico', 
 - **Runner**: with the names of the organization the platform key is paired for the app (runner 2.0) and the tenant is
   the organization, shared with the other apps; one another app made answers `needs-grant` (409) until the admin of
   the runner grants it in its console. The app and the project label the work in the log of the runner.
+- **Runner of a namespace**: the one it is put on (Projects), or the first it owns; none: `409 no-runner`, never a
+  default of the project (CR-043).
 - **Roles**: `platform` (runners, memories, which runner and memory each namespace uses), `admin` (the cloud keys of
   their namespace), `member` (uses them; their own subscriptions on the runner).
 - **Connections**: boxes that open a modal — *Cloud* (`AIConnections`: the providers of `@llmnative/react` with their
-  keys, checked before kept), one per runner (state, default, draining, the accounts of the namespace: subscriptions and
+  keys, checked before kept), one per runner (state, version and update, name, address, default model and effort, the accounts of the namespace: subscriptions and
   API keys run on the runner), *Add a runner* (installed over SSH or by hand, or connected by approving the request on
   the runner: the platform key sees only the organizations it made or was granted, runner 2.0; before CR-031 the
   namespaces of the project, runner 1.2).

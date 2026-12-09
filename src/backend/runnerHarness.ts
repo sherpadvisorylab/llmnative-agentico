@@ -14,6 +14,8 @@ export type RunnerHarnessTexts = {
     noCredit: (at: string) => string;
     /** No subscription connected that runs this model. */
     noProvider: string;
+    /** CR-043: the workspace has no runner (none is put on it, none of its own). */
+    noRunner: string;
     /** The runner is busy or did not answer. */
     failed: (code: string) => string;
 };
@@ -46,6 +48,7 @@ function failureOf(error: unknown, texts: RunnerHarnessTexts): Error {
     if (error instanceof RunnerError) {
         if (error.code === 'no-credit') return new Error(texts.noCredit(error.until ? timeOf(error.until) : '?'));
         if (error.code === 'no-provider') return new Error(texts.noProvider);
+        if (error.code === 'no-runner') return new Error(texts.noRunner);
         return new Error(texts.failed(error.code));
     }
     return error instanceof Error ? error : new Error(String(error));

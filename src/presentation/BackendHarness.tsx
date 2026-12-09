@@ -45,6 +45,7 @@ export function BackendHarness({ backend, onChange }: { backend: AgenticoBackend
         group: (provider) => interpolate(texts.current.harnessGroup, { provider }),
         noCredit: (at) => interpolate(texts.current.harnessNoCredit, { at }),
         get noProvider() { return texts.current.harnessNoProvider; },
+        get noRunner() { return texts.current.harnessNoRunner; },
         failed: (code) => interpolate(texts.current.harnessFailed, { code }),
     }, cachedHarnessModels(backend.id), () => backend.runnerDefaults.get(), () => backend.runnerAccountNames()), [backend]);
     const offer = useCallback((models: AgentExecutorModel[]) => {

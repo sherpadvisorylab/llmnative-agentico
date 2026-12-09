@@ -8,7 +8,7 @@ import { AgentActivityLog } from '../../src/presentation/AgentActivityLog';
 import { createRunnerHarness } from '../../src/backend/runnerHarness';
 import { AgenticoHarnessContext } from '../../src/presentation/harnessContext';
 
-const texts = { group: () => '', noCredit: (at: string) => `no credit until ${at}`, noProvider: 'none', failed: (code: string) => `failed ${code}` };
+const texts = { group: () => '', noCredit: (at: string) => `no credit until ${at}`, noProvider: 'none', noRunner: 'no runner', failed: (code: string) => `failed ${code}` };
 const outcome = {
     status: 'ok' as const,
     usage: { inputTokens: 12_400, outputTokens: 310, cacheReadTokens: 11_000 },
