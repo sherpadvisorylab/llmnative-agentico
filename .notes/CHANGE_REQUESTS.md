@@ -335,7 +335,7 @@ userà quando le chat passeranno dal server (oggi parte dalle impostazioni della
 
 ## CR-036 — Registro delle attività, costi e budget, revisione, correzioni e Revisore
 
-**Stato:** 🔄 in progress (0.49.0 pubblicata il 9/12/2026; resta la prova a occhio)
+**Stato:** 🔄 in progress
 **Issue:** [#36](https://github.com/sherpadvisorylab/llmnative-agentico/issues/36)
 **Priorità:** Alta
 **Dipende da:** CR-035 (il contratto unico: ogni riga del registro è un `AgentRun`)
@@ -542,7 +542,7 @@ Lacune e cose da decidere (per la sessione con l'utente):
 
 ## CR-035 — Scheda del sotto agente, registro sul server e contratto unico
 
-**Stato:** 🔄 in progress (0.49.0 pubblicata il 9/12/2026; resta la prova a occhio)
+**Stato:** 🔄 in progress
 **Issue:** [#35](https://github.com/sherpadvisorylab/llmnative-agentico/issues/35); CRM [consuletica/crm#364](https://github.com/consuletica/crm/issues/364)
 **Priorità:** Alta
 **Dipende da:** CR-031, CR-034
@@ -2052,7 +2052,7 @@ Dipende dalla CR-107 del framework (`ChatbotAction.onClick`, `DropdownItem.actio
 
 ## CR-002 — UI solo con componenti del framework
 
-**Stato:** 🔄 in progress (0.49.0 pubblicata il 9/12/2026; resta la prova a occhio)
+**Stato:** 🔄 in progress
 **Issue:** [#2](https://github.com/sherpadvisorylab/llmnative-agentico/issues/2)
 **Priorità:** Media
 **Dipende da:** CR-001
