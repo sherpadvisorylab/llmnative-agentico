@@ -105,6 +105,8 @@ export interface AgenticoBackend {
     chats?(): EntityChatBackend;
     /** The runners of the project: the store of the screens of @llmnative/runner/ui. */
     fleet: RunnerFleet;
+    /** CR-040: a new address of a runner (refused when no runner answers there with its key: RUNNER_UNREACHABLE). */
+    setRunnerUrl(id: string, url: string): Promise<void>;
     /** The runner of the namespace, as the person (their chats, models, subscriptions). */
     runner(): RunnerClient;
     /** The runner of the namespace, as the namespace itself: its own accounts (admins). */
@@ -315,6 +317,7 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
         runnerAccountNames: async () => (await call<{ accounts: Array<{ provider: string; id: string; label?: string }> }>('GET', '/runner-account-names')).accounts,
         connections,
         fleet,
+        setRunnerUrl: async (id, url) => { await call('PATCH', `/runners/${encodeURIComponent(id)}`, { url }); },
         runner: () => runnerClient('runner'),
         runnerOfNamespace: () => runnerClient('runner-namespace'),
         runnerDefaults: {

@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.48.0] - 2026-12-09
+
+### Changed
+- Connections with one experience (CR-040): my subscriptions, the Cloud and the runner of the workspace each have
+  "+ Provider", and their title and cards open the same modal, titled as the section, with the providers of the Cloud
+  (Subscriptions, Pay as you go) and no extra frame or intro (`RunnerAccounts` with `framed={false}`, runner 2.6.2).
+- My subscriptions offer the keys by use too (Anthropic, OpenAI, Gemini, Mistral, DeepSeek, OpenRouter, OpenCode Zen):
+  the runner uses a person's before the workspace's; the person pays them, outside the budgets of the organization.
+- A runner: a pencil next to its title opens its settings (address, version and update, Coolify, default and draining
+  each explained in a line, Disconnect); its accounts are in its providers.
+
+### Added
+- The address of a runner can be changed (`PATCH runners/<id>` with `url`, `backend.setRunnerUrl`): kept only when the
+  same runner answers there with its platform key (`RUNNER_UNREACHABLE`, `INVALID_URL`, `RUNNER_ALREADY_CONNECTED`).
+
+### Dependencies
+- `@llmnative/runner` ^2.6.2.
+
 ## [0.47.2] - 2026-12-09
 
 ### Fixed

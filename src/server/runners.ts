@@ -303,11 +303,23 @@ export function createFleet(deps: FleetDeps) {
             return { status: 'approved', runner: await keep({ name: pending.name, url: pending.url, key: polled.key, keyId: polled.record.id, ...(pending.owner ? { owner: pending.owner } : {}) }) };
         },
 
-        async update(id: string, patch: { name?: string; isDefault?: boolean; draining?: boolean }, viewer?: RunnerViewer): Promise<void> {
+        async update(id: string, patch: { name?: string; url?: string; isDefault?: boolean; draining?: boolean }, viewer?: RunnerViewer): Promise<void> {
             const record = await runnerOf(id, viewer);
+            // CR-040: a new address of the same runner (a new domain, a proxy): kept only when a runner answers there to
+            // the platform key of this one (it is the same runner, not another one).
+            let url: string | undefined;
+            if (typeof patch.url === 'string' && normalizeRunnerUrl(patch.url) !== record.url) {
+                url = await newUrl(patch.url);
+                try {
+                    await connect(url, await keyOf(platformSecret(record.id))).platform.status();
+                } catch {
+                    throw new FleetError('conflict', 'RUNNER_UNREACHABLE');
+                }
+            }
             // The default of the project is the platform's to choose, among the runners of the project.
             if (typeof patch.isDefault === 'boolean' && ((viewer && !viewer.platform) || record.owners?.length)) throw new FleetError('invalid', 'NOT_A_PROJECT_RUNNER');
             const next: RunnerRecord = { ...record, updatedAt: now() };
+            if (url) next.url = url;
             if (typeof patch.name === 'string' && patch.name.trim()) next.name = patch.name.trim().slice(0, 100);
             if (typeof patch.draining === 'boolean') next.draining = patch.draining;
             if (typeof patch.isDefault === 'boolean') {

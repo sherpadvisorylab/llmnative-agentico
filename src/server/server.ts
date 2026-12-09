@@ -733,6 +733,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 const given = await body(request);
                 await fleet.update(id, {
                     ...(typeof given.name === 'string' ? { name: given.name } : {}),
+                    ...(typeof given.url === 'string' ? { url: given.url } : {}),
                     ...(typeof given.isDefault === 'boolean' ? { isDefault: given.isDefault } : {}),
                     ...(typeof given.draining === 'boolean' ? { draining: given.draining } : {}),
                 }, viewer);

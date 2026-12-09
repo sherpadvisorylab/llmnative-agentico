@@ -446,7 +446,6 @@ export interface AgenticoDict {
     connMineDescription: string;
     connCloudDescription: string;
     connProvider: string;
-    connHarness: string;
     connSubscription: string;
     connApiKey: string;
     connByUse: string;
@@ -457,9 +456,18 @@ export interface AgenticoDict {
     connOffline: string;
     connNone: string;
     connOpen: string;
-    connHarnessesOf: string;
     connMineFooter: string;
     connMineFooterLink: string;
+    connEdit: string;
+    runnerUrlLabel: string;
+    runnerUrlSave: string;
+    runnerUrlHelp: string;
+    runnerUrlSaved: string;
+    runnerUrlUnreachable: string;
+    runnerUrlInvalid: string;
+    runnerUrlTaken: string;
+    runnerSetDefaultHelp: string;
+    runnerSetDrainingHelp: string;
     routingFieldTools: string;
     routingToolsEverywhereNote: string;
     routingFieldAllSubagents: string;

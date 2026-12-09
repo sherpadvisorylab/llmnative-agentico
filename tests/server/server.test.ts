@@ -31,6 +31,8 @@ function fakeRunner(options: { grantNeeded?: string[] } = {}) {
         platform: {
             async status() {
                 calls.push({ what: 'status', args: [key] });
+                // CR-040: an address where no runner answers.
+                if (url.includes('nobody')) throw new Error('unreachable');
                 return { version: '1.2.0', agentImage: 'x', load: { chats: 0, answering: 0, completions: 0, maxChats: 4 }, machine: { totalBytes: 1, availableBytes: 1, cpus: 2 }, tenants };
             },
             async tenants() { return tenants; },
@@ -226,6 +228,12 @@ describe('the server of Agentico', () => {
         expect(runner.calls.filter((c) => c.what === 'update').map((c) => c.args[0])).toEqual(['2.5.0']);
         expect((await call(boss, 'POST', `/runners/${runnerId}/update`, { version: '1.0.0' })).json).toEqual({ error: 'same' });
         expect((await call(boss, 'GET', `/runners/${runnerId}/update`)).json.update).toMatchObject({ status: 'done', to: '2.5.0' });
+        // CR-040: a new address of the runner, kept only when it answers there with its key.
+        expect((await call(boss, 'PATCH', `/runners/${runnerId}`, { url: 'http://moved.test' })).json).toEqual({ error: 'INVALID_URL' });
+        expect((await call(boss, 'PATCH', `/runners/${runnerId}`, { url: 'https://nobody.test' })).json).toEqual({ error: 'RUNNER_UNREACHABLE' });
+        expect((await call(boss, 'PATCH', `/runners/${runnerId}`, { url: 'https://moved.test/' })).status).toBe(200);
+        expect((await call(boss, 'GET', '/runners')).json.runners.find((runner: { id: string }) => runner.id === runnerId).url).toBe('https://moved.test');
+        expect((await call(boss, 'PATCH', `/runners/${runnerId}`, { url: 'https://runner.test' })).status).toBe(200);
         // CR-034 (runner 2.6): a runner on Coolify — linked to its resource (checked there), updated through Coolify.
         const link = { url: 'https://coolify.test/', serviceUuid: 'svc123', token: 'coolify-token' };
         expect((await call(ana, 'PUT', `/runners/${runnerId}/coolify`, link)).status).toBe(403);

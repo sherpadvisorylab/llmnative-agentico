@@ -110,8 +110,11 @@ describe('the settings on the server of Agentico', () => {
         await waitFor(() => expect(within(dialog).getByText('Connections')).toBeInTheDocument());
         fireEvent.click(within(dialog).getByText('Connections'));
         // https://runner.test: its main label.
-        fireEvent.click(await within(dialog).findByText('Runner · runner'));
-        expect(await screen.findAllByText('runner')).not.toHaveLength(0);
+        // CR-040: the settings of a runner behind the pencil of its title.
+        fireEvent.click(await within(dialog).findByRole('button', { name: 'Edit' }));
+        expect(await screen.findByText('Edit · runner')).toBeInTheDocument();
+        // Its address can be changed (CR-040).
+        expect(screen.getByRole('button', { name: 'Save address' })).toBeDisabled();
         expect(screen.queryByRole('button', { name: 'Rename' })).not.toBeInTheDocument();
     });
 
@@ -136,7 +139,8 @@ describe('the settings on the server of Agentico', () => {
         const dialog = await screen.findByRole('dialog');
         await waitFor(() => expect(within(dialog).getByText('Connections')).toBeInTheDocument());
         fireEvent.click(within(dialog).getByText('Connections'));
-        fireEvent.click(await within(dialog).findByText('Runner · runner'));
+        // CR-040: the settings of a runner behind the pencil of its title.
+        fireEvent.click(await within(dialog).findByRole('button', { name: 'Edit' }));
         expect(await screen.findByText('On Coolify? Link its resource to update it from here.')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Link Coolify' }));
         fireEvent.change(document.querySelector('input[name="coolifyUrl"]')!, { target: { value: 'https://coolify.test' } });
@@ -166,7 +170,8 @@ describe('the settings on the server of Agentico', () => {
         const dialog = await screen.findByRole('dialog');
         await waitFor(() => expect(within(dialog).getByText('Connections')).toBeInTheDocument());
         fireEvent.click(within(dialog).getByText('Connections'));
-        fireEvent.click(await within(dialog).findByText('Runner · runner'));
+        // CR-040: the settings of a runner behind the pencil of its title.
+        fireEvent.click(await within(dialog).findByRole('button', { name: 'Edit' }));
         expect(await screen.findByText(/Updating from 2.5.0 to 2.6.0/)).toBeInTheDocument();
         // Watched all along: the error would show between the 502 and the next read, then go.
         let shown = false;

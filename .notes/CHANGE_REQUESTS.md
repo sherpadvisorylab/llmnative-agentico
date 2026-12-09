@@ -46,6 +46,51 @@
 | [CR-037](#cr-037--pannello-nuovo-gruppi-panoramica-attività-da-rivedere-e-budget-nelle-impostazioni) | Pannello nuovo: gruppi, Panoramica, Attività, Da rivedere e budget nelle impostazioni | Alta | CR-036, framework 3.24.0 | 🔄 |
 | [CR-038](#cr-038--sorgente-unica-sul-server-di-agentico-chiavi-del-cloud-modelli-del-progetto-chat-e-pagine) | Sorgente unica sul server di Agentico: chiavi del Cloud, modelli del progetto, chat e pagine | Alta | CR-037 | 🔄 |
 | [CR-039](#cr-039--pannello-come-il-prototipo-intestazione-menu-con-icone-panoramica-e-connessioni) | Pannello come il prototipo: intestazione, menu con icone, Panoramica e Connessioni | Alta | CR-037, CR-038 | 🔄 |
+| [CR-040](#cr-040--connessioni-con-una-sola-esperienza-i-miei-abbonamenti-cloud-e-runner) | Connessioni con una sola esperienza: I miei abbonamenti, Cloud e runner | Alta | CR-039 | 🔄 |
+
+---
+
+## CR-040 — Connessioni con una sola esperienza: I miei abbonamenti, Cloud e runner
+
+**Stato:** 🔄 in progress (0.48.0 pubblicata il 9/12/2026 con runner 2.6.2; resta la prova a occhio)
+**Issue:** [#40](https://github.com/sherpadvisorylab/llmnative-agentico/issues/40)
+**Priorità:** Alta
+**Dipende da:** CR-039; runner 2.6.2 (`RunnerAccounts` senza cornice)
+**Piano:** `docs/architettura-agentico.md` §6.4
+
+### Motivazione
+
+Alla prova nel CMS (9/12/2026) l'utente ha trovato fuorviante Connessioni: la stessa cosa (aggiungere un account di un
+fornitore) si presenta in tre modi. "+ Harness" sul runner e "+ Provider" sul Cloud; la modale dei miei abbonamenti si
+chiama "Runner" e ha un riquadro con titolo, testo e nota che il Cloud non ha; i miei abbonamenti offrono solo gli
+abbonamenti, non le chiavi a consumo; la scheda del runner mescola stato, switch poco chiari e account, e l'URL non si
+cambia.
+
+### Scope
+
+1. **Una sola esperienza**: ogni sezione (I miei abbonamenti, Cloud, un runner) ha il titolo, un solo "+ Provider", le
+   schede dei provider collegati e il predefinito; il titolo e le schede aprono la stessa modale, con il titolo della
+   sezione e la griglia del Cloud (Abbonamenti, A consumo), senza riquadri in più (`RunnerAccounts` senza cornice,
+   runner 2.6.2).
+2. **Chiavi a consumo personali** (decisione dell'utente, 9/12/2026): i miei abbonamenti offrono anche le chiavi a
+   consumo (il runner le usa prima di quelle del workspace; le paga la persona, fuori dai budget dell'organizzazione).
+3. **Runner con "Modifica"**: una matita sul titolo apre le impostazioni del runner (URL, aggiornamento, Coolify,
+   predefinito e svuotamento spiegati, Scollega); il corpo della sezione mostra i provider come il Cloud. Gli account
+   del workspace stanno solo sul suo runner: sugli altri niente "+ Provider".
+4. **URL di un runner**: si cambia; il server verifica con la chiave della piattaforma che al nuovo indirizzo risponda
+   un runner, poi lo salva.
+
+### Criteri di accettazione
+
+- [x] AC1: I miei abbonamenti, Cloud e il runner del workspace hanno "+ Provider" e una modale con lo stesso aspetto e
+  il titolo della sezione.
+- [x] AC2: i miei abbonamenti offrono anche le chiavi a consumo.
+- [x] AC3: la matita del runner apre le sue impostazioni; l'URL si cambia (rifiutato se lì non risponde un runner).
+- [ ] AC4: prova a occhio nel CMS; testi en/it/de.
+
+  AC1–AC3: `tests/unit/connectionsSettings.test.tsx` (la matita del runner, l'indirizzo), `tests/server/server.test.ts`
+  (indirizzo nuovo: rifiutato se non è https o se lì non risponde il runner, poi salvato); runner 2.6.2 (`framed`);
+  suite 51 file, 276 test.
 
 ---
 
