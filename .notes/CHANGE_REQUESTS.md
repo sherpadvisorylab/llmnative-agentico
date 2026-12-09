@@ -47,6 +47,37 @@
 | [CR-038](#cr-038--sorgente-unica-sul-server-di-agentico-chiavi-del-cloud-modelli-del-progetto-chat-e-pagine) | Sorgente unica sul server di Agentico: chiavi del Cloud, modelli del progetto, chat e pagine | Alta | CR-037 | 🔄 |
 | [CR-039](#cr-039--pannello-come-il-prototipo-intestazione-menu-con-icone-panoramica-e-connessioni) | Pannello come il prototipo: intestazione, menu con icone, Panoramica e Connessioni | Alta | CR-037, CR-038 | 🔄 |
 | [CR-040](#cr-040--connessioni-con-una-sola-esperienza-i-miei-abbonamenti-cloud-e-runner) | Connessioni con una sola esperienza: I miei abbonamenti, Cloud e runner | Alta | CR-039 | 🔄 |
+| [CR-041](#cr-041--progetti-la-riga-apre-il-progetto-budget-e-modelli-in-una-finestra) | Progetti: la riga apre il progetto, budget e modelli in una finestra | Media | CR-037, CR-038 | 🔄 |
+
+---
+
+## CR-041 — Progetti: la riga apre il progetto, budget e modelli in una finestra
+
+**Stato:** 🔄 in progress (0.49.0 pubblicata il 9/12/2026; resta la prova a occhio)
+**Issue:** [#41](https://github.com/sherpadvisorylab/llmnative-agentico/issues/41)
+**Priorità:** Media
+**Dipende da:** CR-037 (budget dei progetti), CR-038 (modelli di un progetto)
+**Piano:** `docs/architettura-agentico.md` §6.8
+
+### Motivazione
+
+Alla prova nel CMS (9/12/2026) l'utente ha chiesto che in Progetti la riga di un progetto si apra con un clic e che le
+due finestre di un progetto (il budget del mese e i modelli degli agenti) diventino una sola.
+
+### Scope
+
+1. **Riga cliccabile**: in Progetti il clic sulla riga apre il progetto; le due icone (modelli, budget) non ci sono
+   più.
+2. **Una finestra per il progetto** ("Progetto · nome"): in alto il budget del mese (speso, barra, campo nella valuta
+   dell'organizzazione), sotto i modelli della chat e di ogni agente, con un solo Salva che scrive ciò che è cambiato.
+   Senza le route dei modelli resta solo il budget.
+
+### Criteri di accettazione
+
+- [x] AC1 — Il clic sulla riga di un progetto apre "Progetto · nome" con budget e modelli.
+- [x] AC2 — Salva scrive il budget (in USD) e i modelli; un budget non valido non salva nulla.
+- [x] AC3 — Test aggiornati, typecheck e build verdi (51 file, 277 test).
+- [ ] AC4 — Prova a occhio nel CMS.
 
 ---
 
@@ -304,7 +335,7 @@ userà quando le chat passeranno dal server (oggi parte dalle impostazioni della
 
 ## CR-036 — Registro delle attività, costi e budget, revisione, correzioni e Revisore
 
-**Stato:** 🔄 in progress
+**Stato:** 🔄 in progress (0.49.0 pubblicata il 9/12/2026; resta la prova a occhio)
 **Issue:** [#36](https://github.com/sherpadvisorylab/llmnative-agentico/issues/36)
 **Priorità:** Alta
 **Dipende da:** CR-035 (il contratto unico: ogni riga del registro è un `AgentRun`)
@@ -511,7 +542,7 @@ Lacune e cose da decidere (per la sessione con l'utente):
 
 ## CR-035 — Scheda del sotto agente, registro sul server e contratto unico
 
-**Stato:** 🔄 in progress
+**Stato:** 🔄 in progress (0.49.0 pubblicata il 9/12/2026; resta la prova a occhio)
 **Issue:** [#35](https://github.com/sherpadvisorylab/llmnative-agentico/issues/35); CRM [consuletica/crm#364](https://github.com/consuletica/crm/issues/364)
 **Priorità:** Alta
 **Dipende da:** CR-031, CR-034
@@ -2021,7 +2052,7 @@ Dipende dalla CR-107 del framework (`ChatbotAction.onClick`, `DropdownItem.actio
 
 ## CR-002 — UI solo con componenti del framework
 
-**Stato:** 🔄 in progress
+**Stato:** 🔄 in progress (0.49.0 pubblicata il 9/12/2026; resta la prova a occhio)
 **Issue:** [#2](https://github.com/sherpadvisorylab/llmnative-agentico/issues/2)
 **Priorità:** Media
 **Dipende da:** CR-001

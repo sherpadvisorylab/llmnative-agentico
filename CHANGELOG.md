@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.49.0] - 2026-12-09
+
+### Changed
+- Projects (CR-041): a click on the row of a project opens "Project · name", with its budget of the
+  month (spent, bar, limit in the currency of the organization) and the models of the chat and of each agent; one Save
+  writes what changed, and a budget that is not a number saves nothing. The two windows (budget, models) are gone.
+
 ## [0.48.0] - 2026-12-09
 
 ### Changed

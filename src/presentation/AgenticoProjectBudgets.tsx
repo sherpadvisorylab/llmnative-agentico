@@ -1,52 +1,14 @@
 // CR-037 (architettura §6.8): in Projects, the spend of the month of each project of the organization on its budget,
 // and its budget, changed by an admin (the server refuses the others). Amounts in the currency of the organization,
-// kept in USD.
+// kept in USD. CR-041: a click on the row opens the project, its budget and its models in one window.
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActionButton, Alert, Badge, Form, Input, Modal, Percentage, Table, interpolate } from '@llmnative/react';
+import { Alert, Badge, Percentage, Table, interpolate } from '@llmnative/react';
 import type { AgenticoBackend, AgenticoBudgetsView, AgenticoMe, AgenticoProject } from '../backend/agenticoBackend';
 import { useAgenticoI18n } from '../i18n';
-import { currencyCode, fromUsd, money, reasonOf, toUsd } from './activityFormat';
-import { AgenticoProjectModels, type AgenticoModelOption } from './AgenticoProjectModels';
+import { money, reasonOf } from './activityFormat';
+import { AgenticoProjectEditor, type AgenticoModelOption } from './AgenticoProjectModels';
 
 type Row = { key: string; name: string; spent: number; limit?: number };
-
-function BudgetEditor({ row, view, onSave, onClose }: { row: Row; view: AgenticoBudgetsView; onSave: (limit: number | undefined) => Promise<void>; onClose: () => void }) {
-    const t = useAgenticoI18n();
-    const currency = view.budgets.currency;
-    const shown = row.limit === undefined ? '' : String(Math.round(fromUsd(row.limit, currency) * 10_000) / 10_000);
-    const [text, setText] = useState(shown);
-    const [error, setError] = useState<string | null>(null);
-    const save = async () => {
-        const trimmed = text.trim();
-        let limit: number | undefined;
-        if (trimmed === shown) limit = row.limit;
-        else if (trimmed) {
-            const value = Number(trimmed.replace(',', '.'));
-            if (!Number.isFinite(value) || value < 0) {
-                setError(interpolate(t.budgetsInvalid, { field: t.projectsBudget }));
-                return false;
-            }
-            limit = toUsd(value, currency);
-        }
-        try {
-            await onSave(limit);
-            onClose();
-            return true;
-        } catch (failure) {
-            setError(interpolate(t.activityActionError, { error: reasonOf(failure) }));
-            return false;
-        }
-    };
-    return (
-        <Modal title={`${t.projectsBudgetEdit} · ${row.name}`} size="md" position="right" onClose={onClose} onSave={save}>
-            {error && <Alert variant="danger">{error}</Alert>}
-            <Form appearance="empty" showNotice={false} defaultValues={{ limit: shown }}>
-                <Input name="limit" label={`${t.projectsBudget} (${currencyCode(currency)})`} type="number" min={0} step={0.01} onChange={({ value }) => setText(String(value ?? ''))} />
-                <p className="mt-1 text-xs text-muted-foreground">{interpolate(t.projectsBudgetHelp, { code: currencyCode(currency) })}</p>
-            </Form>
-        </Modal>
-    );
-}
 
 /** The budget of the month of each project of the organization, with what it spent; an admin changes it. */
 export function AgenticoProjectBudgets({ backend, me, locale, onStack, models = [] }: {
@@ -63,7 +25,6 @@ export function AgenticoProjectBudgets({ backend, me, locale, onStack, models = 
     const [projects, setProjects] = useState<AgenticoProject[]>([]);
     const [organization, setOrganization] = useState<string | undefined>(me.organization);
     const [editing, setEditing] = useState<Row | null>(null);
-    const [modelsOf, setModelsOf] = useState<Row | null>(null);
     const [error, setError] = useState<string | null>(null);
 
     const load = useCallback(async () => {
@@ -79,7 +40,7 @@ export function AgenticoProjectBudgets({ backend, me, locale, onStack, models = 
         }
     }, [client, backend, me.organization]);
     useEffect(() => { void load(); }, [load]);
-    useEffect(() => { onStack?.(editing !== null || modelsOf !== null); }, [editing, modelsOf, onStack]);
+    useEffect(() => { onStack?.(editing !== null); }, [editing, onStack]);
 
     if (!client || me.role === 'member') return null;
     const keyOf = (project: string) => (organization ? `${organization}/${project}` : project);
@@ -102,8 +63,9 @@ export function AgenticoProjectBudgets({ backend, me, locale, onStack, models = 
             {view && rows.length === 0 && <p className="text-sm text-muted-foreground">{t.budgetsNone}</p>}
             {view && rows.length > 0 && (
                 <Table
-                    columns={[{ key: 'name', label: t.budgetsProject }, { key: 'spend', label: t.projectsBudget }, { key: 'used', label: t.budgetsUsed }, { key: 'edit', label: '' }]}
+                    columns={[{ key: 'name', label: t.budgetsProject }, { key: 'spend', label: t.projectsBudget }, { key: 'used', label: t.budgetsUsed }]}
                     records={rows.map((row) => ({ _key: row.key }))}
+                    onRowClick={(record) => setEditing(rows.find((row) => row.key === record._key) ?? null)}
                     renderCell={(record, key) => {
                         const row = rows.find((item) => item.key === record._key)!;
                         const pct = row.limit === undefined ? undefined : row.limit > 0 ? Math.round((row.spent / row.limit) * 100) : row.spent > 0 ? 100 : 0;
@@ -118,29 +80,30 @@ export function AgenticoProjectBudgets({ backend, me, locale, onStack, models = 
                                     {pct >= 100 ? <Badge variant="danger">{t.projectsBudgetAtLimit}</Badge> : <span className="text-xs text-muted-foreground">{`${pct}%`}</span>}
                                 </span>
                             );
-                            case 'edit': return (
-                                <span className="flex items-center justify-end gap-1">
-                                    {client.models && <ActionButton variant="link" icon="bot" ariaLabel={`${t.modelsTitle} · ${row.name}`} title={t.modelsTitle} onClick={() => setModelsOf(row)} />}
-                                    <ActionButton variant="link" icon="pencil" ariaLabel={`${t.projectsBudgetEdit} · ${row.name}`} title={t.projectsBudgetEdit} onClick={() => setEditing(row)} />
-                                </span>
-                            );
                             default: return null;
                         }
                     }}
                 />
             )}
-            {modelsOf && client.models && <AgenticoProjectModels client={client} project={modelsOf.key} name={modelsOf.name} models={models} onClose={() => setModelsOf(null)} />}
             {editing && view && (
-                <BudgetEditor
-                    row={editing}
-                    view={view}
-                    onClose={() => setEditing(null)}
-                    onSave={async (limit) => {
-                        const { projects: before = {}, ...rest } = view.budgets;
-                        const { [editing.key]: _old, ...others } = before;
-                        const next = limit === undefined ? others : { ...others, [editing.key]: limit };
-                        setView(await client.budgets.set({ ...rest, ...(Object.keys(next).length ? { projects: next } : {}) }));
+                <AgenticoProjectEditor
+                    client={client}
+                    project={editing.key}
+                    name={editing.name}
+                    models={models}
+                    budget={{
+                        spent: editing.spent,
+                        ...(editing.limit !== undefined ? { limit: editing.limit } : {}),
+                        ...(currency ? { currency } : {}),
+                        ...(locale ? { locale } : {}),
+                        save: async (limit) => {
+                            const { projects: before = {}, ...rest } = view.budgets;
+                            const { [editing.key]: _old, ...others } = before;
+                            const next = limit === undefined ? others : { ...others, [editing.key]: limit };
+                            setView(await client.budgets.set({ ...rest, ...(Object.keys(next).length ? { projects: next } : {}) }));
+                        },
                     }}
+                    onClose={() => setEditing(null)}
                 />
             )}
         </section>

@@ -397,7 +397,7 @@ export interface AgenticoDict {
     projectsBudgetSpent: string;
     projectsBudgetSpentOnly: string;
     projectsBudgetAtLimit: string;
-    projectsBudgetEdit: string;
+    projectTitle: string;
     projectsBudgetHelp: string;
     /** CR-038: the models of a project. */
     modelsTitle: string;
