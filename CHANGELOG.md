@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.52.0] - 2026-12-09
+
+### Changed
+- The sheets of a runner and of the Cloud are narrow as the prototype (32rem), also stacked on the settings; the
+  picker names a model it has not read (`opus`, never `claude-code::opus`).
+- The picker of model and effort as the prototype: two sticky headers (where the models run — `Runner · name`, `Cloud` —
+  then the provider, in plain case), no header of a provider without models, and on a runner only the providers the
+  workspace can run there; the effort on one line, "Default" for the model's own.
+
 ## [0.51.0] - 2026-12-09
 
 ### Removed

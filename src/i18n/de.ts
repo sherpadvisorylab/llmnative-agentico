@@ -448,7 +448,7 @@ export const agenticoDe: AgenticoDict = {
     connByUse: "Nach Verbrauch",
     connDefault: "Standard",
     modelEffortTitle: "Aufwand",
-    modelEffortOfModel: "Vom Modell",
+    modelEffortOfModel: "Standard",
     modelEffortSaved: "Zuvor gewählt",
     modelEffortNone: "Hier keine Modelle.",
     connDefaultTitle: "Standardmodell und Aufwand",

@@ -367,10 +367,10 @@ function CloudModal({ backend, store, providers, labelOf, value, onClose }: {
     const [error, setError] = useState<string | null>(null);
     useEffect(() => {
         let live = true;
-        Promise.all(providers.map(async (id) => ({ id, label: labelOf(id), icon: 'cloud', models: (await store!.models!(id).catch(() => [])).map((model) => ({ value: model.id, label: model.label })) })))
+        Promise.all(providers.map(async (id) => ({ id, label: labelOf(id), icon: 'cloud', where: { id: 'cloud', label: t.cloudTitle, icon: 'cloud' }, models: (await store!.models!(id).catch(() => [])).map((model) => ({ value: model.id, label: model.label })) })))
             .then((read) => { if (live) setGroups(read.filter((group) => group.models.length)); });
         return () => { live = false; };
-    }, [store, providers, labelOf]);
+    }, [store, providers, labelOf, t.cloudTitle]);
     const save = async () => {
         try {
             await backend.cloudDefault.set({ ...(draft.model ? { model: draft.model } : {}), ...(draft.reasoning ? { reasoning: draft.reasoning } : {}) });
@@ -382,7 +382,7 @@ function CloudModal({ backend, store, providers, labelOf, value, onClose }: {
         }
     };
     return (
-        <Modal title={t.cloudTitle} header={<span className="text-sm text-muted-foreground">{t.connCloudDescription}</span>} position="right" size="lg" onClose={onClose} onSave={save}>
+        <Modal title={t.cloudTitle} header={<span className="text-sm text-muted-foreground">{t.connCloudDescription}</span>} position="right" size="lg" wrapperClassName={NARROW_SHEET} onClose={onClose} onSave={save}>
             <div className="flex flex-col gap-2">
                 {error && <Alert variant="danger">{error}</Alert>}
                 <span className="text-sm font-medium text-foreground">{t.connDefaultTitle}</span>
@@ -392,6 +392,12 @@ function CloudModal({ backend, store, providers, labelOf, value, onClose }: {
         </Modal>
     );
 }
+
+/**
+ * As the prototype (`modalShell` with `max-w-lg`): the sheets of a runner and of the Cloud are narrow. Stacked on the
+ * settings, a side panel of the framework takes their width; `!` keeps this one (no change to the framework).
+ */
+const NARROW_SHEET = '!w-[32rem]';
 
 /** CR-040: the providers of the workspace on its runner (subscriptions and keys by use), as the Cloud: its accounts. */
 function RunnerProvidersModal({ backend, runner, onClose }: { backend: AgenticoBackend; runner: RunnerEntry; onClose: () => void }) {
@@ -468,10 +474,12 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
         if (!runnerDefault) return undefined;
         let live = true;
         backend.runner().models().then((read) => {
-            if (live) setGroups(read.providers.map((provider) => ({ id: provider.id, label: runnerProvider(provider.id).label, icon: runnerProvider(provider.id).icon, models: provider.models.map((model) => ({ value: `${provider.id}::${model}`, label: model })) })));
+            // Only the providers the workspace can run there (an account available), as the composer of the chat.
+            const where = { id: runner.id, label: interpolate(t.connRunnerOf, { name: runner.name || nameOfHost(runner.url) }), icon: 'server' };
+            if (live) setGroups(read.providers.filter((provider) => provider.available > 0 && (provider.yours > 0 || provider.tenant > 0)).map((provider) => ({ id: provider.id, label: runnerProvider(provider.id).label, icon: runnerProvider(provider.id).icon, where, models: provider.models.map((model) => ({ value: `${provider.id}::${model}`, label: model })) })));
         }, () => undefined);
         return () => { live = false; };
-    }, [backend, runnerDefault]);
+    }, [backend, runnerDefault, runner, t.connRunnerOf]);
     // CR-034 (runner 2.6): the resource of Coolify that runs it, when linked here.
     const [coolify, setCoolify] = useState<AgenticoRunnerCoolify | undefined>((runner as RunnerEntry & { coolify?: AgenticoRunnerCoolify }).coolify);
     useEffect(() => {
@@ -559,6 +567,7 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
             header={<span className="font-mono text-sm text-muted-foreground">{runner.url}</span>}
             position="right"
             size="lg"
+            wrapperClassName={NARROW_SHEET}
             onClose={onClose}
             footer={(
                 <>
@@ -592,7 +601,7 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
                 {runnerDefault && (
                     <div className="flex flex-col gap-2">
                         <span className="text-sm font-medium text-foreground">{t.connDefaultTitle}</span>
-                        <ModelEffortPicker groups={groups} value={pick} onChange={setPick} placeholder={t.connDefaultNone} ariaLabel={t.connDefaultTitle} />
+                        <ModelEffortPicker groups={groups} value={pick} onChange={setPick} placeholder={t.connDefaultNone} ariaLabel={t.connDefaultTitle} labelOf={(value) => value.split('::')[1]} />
                         <p className="text-xs text-muted-foreground">{t.connDefaultHelp}</p>
                     </div>
                 )}
