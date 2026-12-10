@@ -2,7 +2,7 @@
 // people and of the Reviewer with their trial, and the Reviewer to run. Approving, rejecting, removing and running the
 // Reviewer are of an admin (the server refuses the others); anyone of the organization proposes.
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActionButton, Alert, Badge, Card, Form, LoadingButton, Modal, ModalYesNo, Select, Table, TextArea, interpolate } from '@llmnative/react';
+import { ActionButton, Alert, Badge, Card, Form, LoadingButton, Modal, ModalYesNo, Repeat, Select, String as TextInput, Table, TextArea, interpolate, useFormController } from '@llmnative/react';
 import type { AgenticoBackend } from '../backend/agenticoBackend';
 import type { AgentGuidelines, AgentProposal } from '../domain/agentActivity';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
@@ -32,16 +32,19 @@ function Lines({ lines }: { lines: string[] }) {
 
 function ProposeEditor({ onSave, onClose }: { onSave: (lines: string[], reason: string) => Promise<void>; onClose: () => void }) {
     const t = useAgenticoI18n();
-    const [draft, setDraft] = useState({ lines: '', reason: '' });
+    // The guidelines are rows of a Repeat of the framework (one guideline each), read from the record of the form.
+    const form = useFormController();
+    const [reason, setReason] = useState('');
     const [error, setError] = useState<string | null>(null);
+    const rows = Array.isArray(form.record?.lines) ? (form.record!.lines as Array<{ text?: unknown } | null>) : [];
+    const lines = rows.map((row) => String(row?.text ?? '').trim()).filter(Boolean);
     const save = async () => {
-        const lines = draft.lines.split('\n').map((line) => line.trim()).filter(Boolean);
-        if (!lines.length || !draft.reason.trim()) {
+        if (!lines.length || !reason.trim()) {
             setError(t.guidelinesProposeEmpty);
             return false;
         }
         try {
-            await onSave(lines, draft.reason.trim());
+            await onSave(lines, reason.trim());
             onClose();
             return true;
         } catch (failure) {
@@ -50,12 +53,14 @@ function ProposeEditor({ onSave, onClose }: { onSave: (lines: string[], reason: 
         }
     };
     return (
-        <Modal title={t.guidelinesPropose} size="lg" position="right" onClose={onClose} footer={<SaveFooter dirty={Boolean(draft.lines.trim() || draft.reason.trim())} onSave={save} onCancel={onClose} />}>
+        <Modal title={t.guidelinesPropose} size="lg" position="right" onClose={onClose} footer={<SaveFooter dirty={Boolean(lines.length || reason.trim())} onSave={save} onCancel={onClose} />}>
             {error && <Alert variant="danger">{error}</Alert>}
-            <Form appearance="empty" showNotice={false} defaultValues={{ lines: '', reason: '' }}>
+            <Form controller={form} appearance="empty" showNotice={false} defaultValues={{ lines: [{ text: '' }], reason: '' }}>
                 <div className="space-y-3">
-                    <TextArea name="lines" label={t.guidelinesProposeLines} minHeight={160} onChange={({ value }) => setDraft((d) => ({ ...d, lines: String(value ?? '') }))} />
-                    <TextArea name="reason" label={t.guidelinesProposeReason} minHeight={72} onChange={({ value }) => setDraft((d) => ({ ...d, reason: String(value ?? '') }))} />
+                    <Repeat name="lines" label={t.guidelinesProposeLines} layout="inline" minItems={1}>
+                        {({ index }) => <TextInput name={`lines.${index}.text`} placeholder={t.guidelinesProposeLinePlaceholder} />}
+                    </Repeat>
+                    <TextArea name="reason" label={t.guidelinesProposeReason} minHeight={72} onChange={({ value }) => setReason(String(value ?? ''))} />
                 </div>
             </Form>
         </Modal>

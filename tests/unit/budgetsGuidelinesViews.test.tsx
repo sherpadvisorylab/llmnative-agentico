@@ -81,7 +81,12 @@ describe('the views of the budgets and of the guidelines', () => {
 
         fireEvent.click(screen.getByText('Propose'));
         const dialog = await screen.findByRole('dialog', { name: 'Propose' });
-        fireEvent.change(within(dialog).getByLabelText('Guidelines, one per line'), { target: { value: 'A notary is a lead.\n\nA newsletter is not.' } });
+        // One guideline per row of the Repeat: the first is there, the button of the Repeat adds the next.
+        fireEvent.change(within(dialog).getByPlaceholderText('One guideline'), { target: { value: 'A notary is a lead.' } });
+        // The add button of the Repeat with a label is an icon only (no accessible name in the framework yet).
+        fireEvent.click(within(dialog).getAllByRole('button').find((button) => !button.textContent?.trim() && !button.getAttribute('aria-label'))!);
+        const rows = await waitFor(() => { const found = within(dialog).getAllByPlaceholderText('One guideline'); if (found.length < 2) throw new Error('no row'); return found; });
+        fireEvent.change(rows[1], { target: { value: 'A newsletter is not.' } });
         fireEvent.change(within(dialog).getByLabelText('Why'), { target: { value: 'Two mails went wrong' } });
         await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Save' })); });
 
@@ -107,7 +112,7 @@ describe('the views of the budgets and of the guidelines', () => {
         const dialog = await screen.findByRole('dialog', { name: 'Propose' });
         // Nothing written: Save is off; lines without the reason are refused.
         expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
-        fireEvent.change(within(dialog).getByLabelText('Guidelines, one per line'), { target: { value: 'Be kind.' } });
+        fireEvent.change(within(dialog).getByPlaceholderText('One guideline'), { target: { value: 'Be kind.' } });
         await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Save' })); });
         expect(await within(dialog).findByText('Write at least one guideline and the reason.')).toBeInTheDocument();
         fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));

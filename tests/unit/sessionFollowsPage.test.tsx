@@ -80,7 +80,7 @@ describe('a session that follows the page', () => {
 describe('the orchestrator on the page of now', () => {
     const manifest = (id: string) => ({
         id, label: id, icon: 'bot', description: `${id}.`, indexPath: `/${id}`, destinationIds: [],
-        commands: [{ name: 'run', summary: `Run ${id}`, inputSchema: z.object({}), describeOutput: () => id }],
+        commands: [{ name: 'run', summary: `Run ${id}`, inputSchema: z.object({}), outputSchema: z.object({}), describeOutput: () => id }],
         definition: { buildContext: () => ({}), buildPrompt: () => '', buildFollowUpPrompt: () => '', parseResponse: () => null, fallback: () => ({}) },
         toParams: (input: Record<string, unknown>) => input,
     });
@@ -104,7 +104,7 @@ describe('the orchestrator on the page of now', () => {
 describe('tools on two levels', () => {
     const manifest = (id: string) => ({
         id, label: id.toUpperCase(), icon: 'bot', description: `Does ${id}.`, indexPath: `/${id}`, destinationIds: [],
-        commands: [{ name: 'run', summary: `Run ${id}`, inputSchema: z.object({}), describeOutput: () => id }],
+        commands: [{ name: 'run', summary: `Run ${id}`, inputSchema: z.object({}), outputSchema: z.object({}), describeOutput: () => id }],
         definition: { buildContext: () => ({}), buildPrompt: () => '', buildFollowUpPrompt: () => '', parseResponse: () => null, fallback: () => ({}) },
         toParams: (input: Record<string, unknown>) => input,
     });

@@ -18,7 +18,7 @@ function manifest(opened: string[]): SubagentManifest<Params, Params, { text: st
         description: 'Talks.',
         indexPath: '/',
         destinationIds: [],
-        commands: [{ name: 'start', summary: 'Start', inputSchema: z.object({ project: z.string() }), describeOutput: () => 'chat' }],
+        commands: [{ name: 'start', summary: 'Start', inputSchema: z.object({ project: z.string() }), outputSchema: z.object({}), describeOutput: () => 'chat' }],
         chatEntityId: (params) => String(params.chatId),
         definition: {
             buildContext: (params) => params,

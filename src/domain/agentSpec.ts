@@ -22,8 +22,8 @@ export interface AgentSpecCommand {
     /** One line: what it does. */
     summary: string;
     inputSchema: AgentSchema;
-    /** The shape of `result` (inside the envelope, for a declarative agent). */
-    outputSchema?: AgentSchema;
+    /** The shape of `result` (inside the envelope, for a declarative agent): required, the contract is input and output (CR-048). */
+    outputSchema: AgentSchema;
     /** A declarative agent: what the model is told to do. Absent: the agent runs its own code. */
     instruction?: string;
     envelope?: AgentEnvelope;
@@ -90,7 +90,7 @@ export function checkAgentSpec(card: unknown): string[] {
             else names.add(command.name);
             if (typeof command.summary !== 'string') problems.push(`${at}.summary: missing`);
             problems.push(...checkAgentSchema(command.inputSchema, `${at}.inputSchema`));
-            if (command.outputSchema !== undefined) problems.push(...checkAgentSchema(command.outputSchema, `${at}.outputSchema`));
+            problems.push(...checkAgentSchema(command.outputSchema, `${at}.outputSchema`));
             if (command.instruction !== undefined && typeof command.instruction !== 'string') problems.push(`${at}.instruction: not a text`);
             if (command.envelope !== undefined) {
                 const envelope = command.envelope as Record<string, unknown>;

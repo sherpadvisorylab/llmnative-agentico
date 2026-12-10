@@ -44,7 +44,7 @@ export function subagentSpec(manifest: SubagentManifest<any, any, any>): AgentSp
             name: command.name,
             summary: command.summary,
             inputSchema: describedSchema(toJsonSchema(command.inputSchema)),
-            ...(command.outputSchema ? { outputSchema: describedSchema(toJsonSchema(command.outputSchema)) } : {}),
+            outputSchema: describedSchema(toJsonSchema(command.outputSchema)),
         })),
         ...(manifest.crossAgentToolIds?.length ? { tools: [...manifest.crossAgentToolIds] } : {}),
     };

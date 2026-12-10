@@ -5,30 +5,36 @@
 //   a click opens a modal to choose them.
 // - Pages: the context the model gets per path, an ordered list (the first matching rule wins).
 // Changes go to the host store (route.store); without it, or read-only, the boxes are only shown.
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
     ActionButton,
     Alert,
     Badge,
     Card,
     Checklist,
+    DangerZone,
     Form,
+    Icon,
     Modal,
+    Repeat,
     String as TextInput,
     Switch,
+    Table,
     TextArea,
     interpolate,
     proxyFetch,
     useFormController,
 } from '@llmnative/react';
-import { useDirty } from './saveState';
+import { SaveFooter, useDirty } from './saveState';
+import { useEffortLabel } from './ModelEffortPicker';
+import { useAgenticoSettings } from './AgenticoSettingsContext';
+import type { AgenticoAgentCard } from '../backend/agenticoBackend';
+import { toJsonSchema } from '../domain/mcpTool';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
-import { getSubagentRegistry } from '../domain/subagentRegistry';
+import { findSubagentManifest, getSubagentRegistry } from '../domain/subagentRegistry';
 import { createCrossAgentTools } from '../domain/crossAgentTools';
 import {
     matchAgenticoPage,
-    matchesAnyPath,
-    resolveAgenticoRoute,
     subagentToolsOf,
     validateAgenticoRouting,
     type AgenticoPageRule,
@@ -39,7 +45,7 @@ import {
 } from '../domain/routing';
 import { useAgentico } from './AgenticoContext';
 
-interface KnownSubagent { id: string; label: string; description: string; onlyWhenAnchored?: boolean; crossAgentToolIds?: string[] }
+interface KnownSubagent { id: string; label: string; description: string; icon?: string; version?: string; onlyWhenAnchored?: boolean; crossAgentToolIds?: string[] }
 interface Known {
     subagents: KnownSubagent[];
     tools: { name: string; description: string }[];
@@ -49,7 +55,7 @@ interface Known {
 /** The subagents and the data-collection tools the host registers. The tools are only listed, never run. */
 function useKnown(): Known {
     return useMemo(() => {
-        const subagents = getSubagentRegistry().map((m) => ({ id: m.id, label: m.label, description: m.description, onlyWhenAnchored: m.onlyWhenAnchored, crossAgentToolIds: m.crossAgentToolIds }));
+        const subagents = getSubagentRegistry().map((m) => ({ id: m.id, label: m.label, description: m.description, icon: m.icon, ...(m.version ? { version: m.version } : {}), onlyWhenAnchored: m.onlyWhenAnchored, crossAgentToolIds: m.crossAgentToolIds }));
         const tools = createCrossAgentTools({ attachmentsRef: undefined, collected: {}, proxyFetch }).map((tool) => ({ name: tool.name, description: tool.description }));
         return { subagents, tools, toolNames: tools.map((tool) => tool.name) };
     }, []);
@@ -75,10 +81,6 @@ export function toolLabel(name: string): string {
 }
 
 /** The tools as one badge each. */
-function ToolBadges({ names }: { names: string[] }) {
-    return <>{names.map((name) => <Badge key={name} variant="info">{toolLabel(name)}</Badge>)}</>;
-}
-
 const errorOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 function Issues({ t, issues }: { t: AgenticoDict; issues: AgenticoRoutingIssue[] }) {
@@ -166,37 +168,89 @@ function EditorModal({ title, titleBefore, onClose, onSave, onRestore, errors, c
 
 // ── Subagents ───────────────────────────────────────────────────────────────────────────────────
 
-/** One path of the subagent being edited, with a key that survives removing the ones before it. */
-interface PathRow { key: number; value: string }
+/** A field of the input or the output of a command, as its schema says it. */
+type SchemaField = { name: string; type: string; required: boolean; note?: string };
 
-function SubagentEditor({ t, subagent, routing, defaults: hostDefaults, modified, known, onSave, onClose }: {
+/** The fields of a JSON Schema of an object: name, type, required, description. */
+function fieldsOf(schema: Record<string, unknown> | undefined): SchemaField[] {
+    const properties = (schema?.properties ?? {}) as Record<string, Record<string, unknown>>;
+    const required = Array.isArray(schema?.required) ? (schema!.required as string[]) : [];
+    const typeOf = (property: Record<string, unknown>): string => {
+        if (Array.isArray(property.enum)) return (property.enum as unknown[]).map(String).join(' | ');
+        const type = Array.isArray(property.type) ? (property.type as string[]).filter((item) => item !== 'null').join(' | ') : String(property.type ?? (property.anyOf ? 'any' : 'object'));
+        if (type === 'array') return `${typeOf((property.items ?? {}) as Record<string, unknown>)}[]`;
+        return property.format ? `${type} (${String(property.format)})` : type;
+    };
+    return Object.entries(properties).map(([name, property]) => ({
+        name,
+        type: typeOf(property),
+        required: required.includes(name),
+        ...(typeof property.description === 'string' ? { note: property.description } : {}),
+    }));
+}
+
+function FieldTable({ t, fields }: { t: AgenticoDict; fields: SchemaField[] }) {
+    if (!fields.length) return <p className="text-xs text-muted-foreground">{t.subagentsNoFields}</p>;
+    return (
+        <Table
+            columns={[
+                { key: 'name', label: t.subagentsField },
+                { key: 'type', label: t.subagentsType },
+                { key: 'required', label: t.subagentsRequired },
+                { key: 'note', label: t.subagentsNotes },
+            ]}
+            records={fields.map((field) => ({ _key: field.name }))}
+            renderCell={(record, key) => {
+                const field = fields.find((item) => item.name === record._key)!;
+                switch (key) {
+                    case 'name': return <span className="font-mono text-xs">{field.name}</span>;
+                    case 'type': return <span className="text-xs">{field.type}</span>;
+                    case 'required': return <span className="text-xs">{field.required ? t.subagentsYes : t.subagentsNo}</span>;
+                    case 'note': return <span className="text-xs text-muted-foreground">{field.note ?? ''}</span>;
+                    default: return null;
+                }
+            }}
+        />
+    );
+}
+
+/**
+ * A subagent (prototype `agentModal`): what it does, what it recommends, its commands with their input and output; then
+ * its settings — where the chat offers it and the tools it uses (switches) — saved with Save, on only once something
+ * changed; "Reset" goes back to the routing of the app.
+ */
+function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, modified, known, editable, onSave, onClose }: {
     t: AgenticoDict;
     subagent: KnownSubagent;
+    /** Its card on the server of Agentico, when there is one (its recommended model and threshold). */
+    card?: AgenticoAgentCard;
     routing: AgenticoRouting;
-    /** The routing of the host in code, for "restore". */
+    /** The routing of the host in code, for "Reset". */
     defaults: AgenticoRouting;
     modified: boolean;
     known: Known;
+    editable: boolean;
     onSave: (next: AgenticoRouting) => Promise<void>;
     onClose: () => void;
 }) {
+    const effortLabel = useEffortLabel();
+    const manifest = findSubagentManifest(subagent.id);
     const entry = routing.subagents?.[subagent.id];
-    const nextKey = useRef(0);
-    const row = (value: string): PathRow => ({ key: nextKey.current++, value });
+    // The paths are rows of a Repeat of the framework, read from the record of the form.
+    const form = useFormController();
     const [everywhere, setEverywhere] = useState(!entry?.paths);
-    const [rows, setRows] = useState<PathRow[]>(() => (entry?.paths ?? []).map(row));
     const [tools, setTools] = useState<string[]>(() => entry?.tools ?? subagent.crossAgentToolIds ?? []);
-    const [tryPath, setTryPath] = useState(useAgentico().routing.path ?? '');
     const [errors, setErrors] = useState<string[]>([]);
     const everywhereTools = Object.entries(routing.tools ?? {}).filter(([, e]) => e.everywhere).map(([name]) => name);
-    const paths = rows.map((r) => r.value.trim()).filter(Boolean);
-    const subagentDirty = useDirty({ everywhere, paths: everywhere ? [] : paths, tools });
-    const defaults = useMemo(() => ({
+    // Each row of the Repeat is a record { path } (its field is named on the row).
+    const written = Array.isArray(form.record?.paths) ? (form.record!.paths as Array<{ path?: unknown } | null>) : (entry?.paths ?? []).map((path) => ({ path }));
+    const paths = written.map((row) => String(row?.path ?? '').trim()).filter(Boolean);
+    const dirty = useDirty({ everywhere, paths: everywhere ? [] : paths, tools: [...tools].sort() });
+    const formDefaults = useMemo(() => ({
         everywhere: everywhere ? 'true' : '',
-        tools,
-        tryPath,
-        ...Object.fromEntries(rows.map((r) => [`path_${r.key}`, r.value])),
-    // The form is filled once; the rows added later start empty.
+        paths: (entry?.paths ?? []).map((path) => ({ path })),
+        ...Object.fromEntries(known.tools.map((tool) => [`tool_${tool.name}`, tools.includes(tool.name) || everywhereTools.includes(tool.name) ? 'on' : ''])),
+    // The form is filled once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }), []);
 
@@ -215,53 +269,108 @@ function SubagentEditor({ t, subagent, routing, defaults: hostDefaults, modified
             setErrors([interpolate(t.routingSaveError, { error: errorOf(error) })]);
         }
     };
-
     const restore = async () => {
         try {
             await onSave({ ...routing, subagents: { ...routing.subagents, [subagent.id]: hostDefaults.subagents?.[subagent.id] ?? {} } });
             onClose();
+            return true;
         } catch (error) {
             setErrors([interpolate(t.routingSaveError, { error: errorOf(error) })]);
+            return false;
         }
     };
 
-    const offeredOnTry = tryPath.trim() ? matchesAnyPath(everywhere ? undefined : paths, tryPath.trim()) : null;
-
+    const section = (title: React.ReactNode) => <h4 className="mt-2 text-sm font-semibold">{title}</h4>;
+    const recommended = card?.defaults;
     return (
-        <EditorModal title={interpolate(t.routingEditOf, { label: subagent.label })} dirty={subagentDirty} onClose={onClose} onSave={save} onRestore={modified ? restore : null} errors={errors}>
-            <p className="text-sm text-muted-foreground">{subagent.description}</p>
-            {subagent.onlyWhenAnchored && <Alert variant="info">{interpolate(t.routingIssueAnchoredSubagent, { detail: subagent.label })}</Alert>}
-            <Form appearance="empty" showNotice={false} defaultValues={defaults}>
-                <div className="space-y-4">
-                    <Switch name="everywhere" label={t.routingFieldEverywhere} valueChecked="true" onChange={({ value }) => setEverywhere(Boolean(value))} />
-                    {!everywhere && (
-                        <fieldset className="space-y-2">
-                            <legend className="text-sm font-medium">{t.routingFieldPaths}</legend>
-                            <p className="text-xs text-muted-foreground">{t.routingFieldPathsFeedback}</p>
-                            {rows.length === 0 && <p className="text-xs text-muted-foreground">{t.routingNowhere}</p>}
-                            {rows.map((r) => (
-                                <div key={r.key} className="flex items-end gap-1">
-                                    <div className="min-w-0 flex-1">
-                                        <TextInput name={`path_${r.key}`} placeholder="^/sites/[^/]+/pages/[^/]+$" onChange={({ value }) => setRows((all) => all.map((x) => (x.key === r.key ? { ...x, value: String(value ?? '') } : x)))} />
-                                    </div>
-                                    <ActionButton icon="x" variant="link" title={t.routingRemovePath} ariaLabel={t.routingRemovePath} onClick={() => setRows((all) => all.filter((x) => x.key !== r.key))} />
+        <Modal
+            title={subagent.label}
+            header={<span className="text-sm text-muted-foreground">{manifest?.version ? interpolate(t.subagentsVersion, { version: manifest.version }) : t.subagentsColAgent}</span>}
+            position="right"
+            size="xl"
+            onClose={onClose}
+            footer={editable ? <SaveFooter dirty={dirty} onSave={save} onCancel={onClose} /> : <ActionButton variant="link" label={t.settingsClose} onClick={onClose} />}
+        >
+            <div className="flex flex-col gap-4">
+                <p className="max-w-prose text-sm">{subagent.description}</p>
+                {subagent.onlyWhenAnchored && <Alert variant="info">{interpolate(t.routingIssueAnchoredSubagent, { detail: subagent.label })}</Alert>}
+                {recommended && (recommended.model || recommended.threshold !== undefined) && (
+                    <section className="flex flex-col gap-2">
+                        {section(t.subagentsRecommended)}
+                        <dl className="grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[6rem_minmax(0,1fr)]">
+                            {recommended.model && <><dt className="text-muted-foreground">{t.subagentsModel}</dt><dd>{`${recommended.model} · ${effortLabel(recommended.effort)}`}</dd></>}
+                            {recommended.threshold !== undefined && <><dt className="text-muted-foreground">{t.subagentsThreshold}</dt><dd>{String(recommended.threshold)} <span className="text-muted-foreground">· {t.subagentsThresholdHelp}</span></dd></>}
+                        </dl>
+                    </section>
+                )}
+                {(manifest?.commands ?? []).map((command) => (
+                    <section key={command.name} className="flex flex-col gap-2" data-command={command.name}>
+                        {section(<>{t.subagentsCommand} <span className="font-mono">{`/${subagent.id} ${command.name}`}</span></>)}
+                        <p className="text-xs text-muted-foreground">{command.summary}</p>
+                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t.subagentsInput}</span>
+                        <FieldTable t={t} fields={fieldsOf(toJsonSchema(command.inputSchema))} />
+                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t.subagentsOutput}</span>
+                        <FieldTable t={t} fields={fieldsOf(toJsonSchema(command.outputSchema))} />
+                    </section>
+                ))}
+                <Form controller={form} appearance="empty" showNotice={false} defaultValues={formDefaults} onSubmit={() => false}>
+                    <div className="flex flex-col gap-4">
+                        <section className="flex flex-col gap-2" aria-label={t.subagentsWhereTitle}>
+                            {section(t.subagentsWhereTitle)}
+                            <Switch name="everywhere" label={t.routingFieldEverywhere} valueChecked="true" disabled={!editable} onChange={({ value }) => setEverywhere(Boolean(value))} />
+                            {!everywhere && (
+                                <div className="flex flex-col gap-2">
+                                    <p className="text-xs text-muted-foreground">{t.routingFieldPathsFeedback}</p>
+                                    {paths.length === 0 && <p className="text-xs text-muted-foreground">{t.routingNowhere}</p>}
+                                    <Repeat name="paths" layout="inline" readOnly={!editable}>
+                                        {({ index }) => <TextInput name={`paths.${index}.path`} className="font-mono" placeholder="^/sites/[^/]+/pages/[^/]+$" />}
+                                    </Repeat>
                                 </div>
-                            ))}
-                            <ActionButton icon="plus" variant="outline-secondary" label={t.routingAddPath} onClick={() => setRows((all) => [...all, row('')])} />
-                        </fieldset>
-                    )}
-                    <TextInput name="tryPath" label={t.routingTryPath} feedback={t.routingTryPathFeedback} onChange={({ value }) => setTryPath(String(value ?? ''))} />
-                    {offeredOnTry !== null && <Badge variant={offeredOnTry ? 'success' : 'secondary'}>{offeredOnTry ? t.routingOffered : t.routingNotOffered}</Badge>}
-                    <Checklist
-                        name="tools"
-                        label={t.routingFieldTools}
-                        options={known.tools.map((tool) => ({ value: tool.name, label: toolLabel(tool.name) }))}
-                        onChange={({ value }) => setTools(Array.isArray(value) ? value.map(String) : value ? [String(value)] : [])}
-                    />
-                    {everywhereTools.length > 0 && <p className="text-xs text-muted-foreground">{interpolate(t.routingToolsEverywhereNote, { tools: everywhereTools.map(toolLabel).join(', ') })}</p>}
-                </div>
-            </Form>
-        </EditorModal>
+                            )}
+                        </section>
+                        <section className="flex flex-col gap-2" aria-label={t.subagentsToolsTitle}>
+                            {section(t.subagentsToolsTitle)}
+                            {known.tools.length === 0 && <p className="text-xs text-muted-foreground">{t.routingNoTools}</p>}
+                            {known.tools.length > 0 && (
+                                <div className="divide-y divide-border rounded-lg border border-border bg-card">
+                                    {known.tools.map((tool) => {
+                                        const always = everywhereTools.includes(tool.name);
+                                        return (
+                                            <div key={tool.name} className="flex items-center gap-3 px-4 py-2.5" data-tool={tool.name}>
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="text-sm">{toolLabel(tool.name)} <code className="text-xs text-muted-foreground">{tool.name}</code></div>
+                                                    <div className="line-clamp-2 text-xs text-muted-foreground">{always ? t.subagentsToolEverywhere : tool.description}</div>
+                                                </div>
+                                                <Switch
+                                                    name={`tool_${tool.name}`}
+                                                    valueChecked="on"
+                                                    ariaLabel={toolLabel(tool.name)}
+                                                    disabled={!editable || always}
+                                                    inheritWrapperClassName={false}
+                                                    wrapperClassName="m-0"
+                                                    onChange={({ value }) => setTools((all) => (value ? [...new Set([...all, tool.name])] : all.filter((name) => name !== tool.name)))}
+                                                />
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </section>
+                    </div>
+                </Form>
+                {errors.map((error, i) => <p key={i} className="text-sm text-destructive">{error}</p>)}
+                {editable && modified && (
+                    <DangerZone actions={[{
+                        title: t.subagentsRestoreTitle,
+                        description: t.subagentsRestoreText,
+                        label: t.routingRestore,
+                        icon: 'rotate-ccw',
+                        confirm: { message: interpolate(t.subagentsRestoreConfirm, { label: subagent.label }) },
+                        onConfirm: restore,
+                    }]} />
+                )}
+            </div>
+        </Modal>
     );
 }
 
@@ -274,100 +383,90 @@ function Nothing({ text }: { text: string }) {
     return <p className="text-sm text-muted-foreground">{text}</p>;
 }
 
-/** "Try a path": a toggle button in the toolbar opens a field under it, prefilled with the current path; the boxes
- * are then filtered to what applies on the path written. `filter` = the path the boxes are filtered on, `null` = none. */
-function useTryPath() {
-    const { routing } = useAgentico();
-    const [open, setOpen] = useState(false);
-    const [path, setPath] = useState(routing.path ?? '');
-    const typed = path.trim();
-    const filter = open ? (typed || null) : null;
-    return { open, path, setPath, filter, toggle: () => setOpen((was) => !was) };
-}
-
-type TryPath = ReturnType<typeof useTryPath>;
-
-function Toolbar({ t, intro, tryPath, children }: { t: AgenticoDict; intro: string; tryPath: TryPath; children?: React.ReactNode }) {
-    return (
-        <div className="flex flex-wrap items-center gap-2">
-            <p className="min-w-0 flex-1 text-xs text-muted-foreground">{intro}</p>
-            <ActionButton
-                icon="search"
-                label={t.routingTryPath}
-                variant={tryPath.open ? 'primary' : 'outline-secondary'}
-                ariaLabel={t.routingTryPath}
-                onClick={tryPath.toggle}
-            />
-            {children}
-        </div>
-    );
-}
-
-function TryPathField({ t, tryPath, count, total }: { t: AgenticoDict; tryPath: TryPath; count: number; total: number }) {
-    if (!tryPath.open) return null;
-    return (
-        <Form appearance="empty" showNotice={false} defaultValues={{ tryPath: tryPath.path }}>
-            <TextInput
-                name="tryPath"
-                placeholder="/sites/acme/en/pages/home"
-                feedback={tryPath.filter ? interpolate(t.routingTryPathCount, { count: String(count), total: String(total) }) : t.routingTryPathFeedback}
-                onChange={({ value }) => tryPath.setPath(String(value ?? ''))}
-            />
-        </Form>
-    );
-}
-
+/**
+ * The subagents of the app (prototype `agents`): one row each — what it is, what it recommends, where the chat offers
+ * it, the tools it uses — and a click opens it.
+ */
 export function AgenticoSubagentsSettings({ onStack }: RoutingTabProps) {
-    const { t, route, state, known, persist, notices } = useRoutingEditor();
-    const tryPath = useTryPath();
-    const shown = tryPath.filter === null
-        ? known.subagents
-        : known.subagents.filter((s) => !s.onlyWhenAnchored && matchesAnyPath(state.routing.subagents?.[s.id]?.paths, tryPath.filter!));
+    const { t, state, known, persist, notices } = useRoutingEditor();
+    const effortLabel = useEffortLabel();
+    const { backend } = useAgenticoSettings();
+    const [cards, setCards] = useState<AgenticoAgentCard[]>([]);
+    useEffect(() => {
+        let live = true;
+        backend?.activity?.cards?.().then((read) => { if (live) setCards(read); }, () => undefined);
+        return () => { live = false; };
+    }, [backend]);
     const [editing, setEditing] = useState<KnownSubagent | null>(null);
     const issues = useMemo(() => validateAgenticoRouting(state.routing, known), [state.routing, known]);
     const open = (subagent: KnownSubagent | null) => { setEditing(subagent); onStack?.(subagent !== null); };
+    const whereOf = (subagent: KnownSubagent) => {
+        if (subagent.onlyWhenAnchored) return t.routingOnlyAnchored;
+        const paths = state.routing.subagents?.[subagent.id]?.paths;
+        if (!paths) return t.routingEverywhere;
+        if (!paths.length) return t.routingNowhere;
+        return interpolate(t.subagentsPaths, { n: String(paths.length) });
+    };
 
     return (
         <div className="space-y-4">
             {notices}
-            <Toolbar t={t} intro={t.routingSubagentsIntro} tryPath={tryPath} />
-            <TryPathField t={t} tryPath={tryPath} count={shown.length} total={known.subagents.length} />
-            {tryPath.filter !== null && shown.length === 0 && <Nothing text={t.routingNoMatch} />}
-            {shown.map((subagent) => {
-                const paths = state.routing.subagents?.[subagent.id]?.paths;
-                const tools = subagentToolsOf(state.routing, subagent);
-                const here = route && tryPath.filter === null ? route.subagentIds.includes(subagent.id) && !subagent.onlyWhenAnchored : null;
-                return (
-                    <Box key={subagent.id} onOpen={state.save ? () => open(subagent) : null}>
-                        <div className="space-y-2">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-medium">{subagent.label}</span>
-                                <code className="text-xs text-muted-foreground">{subagent.id}</code>
-                                {state.changes.subagents?.[subagent.id] && <Badge variant="warning">{t.routingModified}</Badge>}
-                                {subagent.onlyWhenAnchored
-                                    ? <Badge variant="info" className="ml-auto">{t.routingOnlyAnchored}</Badge>
-                                    : here !== null && <Badge variant={here ? 'success' : 'secondary'} className="ml-auto">{here ? t.routingOffered : t.routingNotOffered}</Badge>}
-                            </div>
-                            <p className="text-xs text-muted-foreground">{subagent.description}</p>
-                            <div className="grid grid-cols-[7rem_1fr] gap-1 text-xs">
-                                <span className="text-muted-foreground">{t.routingWhere}</span>
-                                <span className="flex flex-col gap-0.5">
-                                    {!paths && <span>{t.routingEverywhere}</span>}
-                                    {paths?.length === 0 && <span>{t.routingNowhere}</span>}
-                                    {paths?.map((p, i) => <code key={i} className="break-all rounded bg-muted px-1.5 py-0.5">{p}</code>)}
-                                </span>
-                                <span className="text-muted-foreground">{t.routingUses}</span>
-                                <span className="flex flex-wrap gap-1">
-                                    {tools.length === 0 && <span>{t.routingNoTools}</span>}
-                                    <ToolBadges names={tools} />
-                                </span>
-                            </div>
-                            <Issues t={t} issues={issues.filter((issue) => issue.where === 'subagent' && issue.key === subagent.id)} />
-                        </div>
-                    </Box>
-                );
-            })}
-            {editing && <SubagentEditor t={t} subagent={editing} routing={state.routing} defaults={state.defaults} modified={!!state.changes.subagents?.[editing.id]} known={known} onSave={persist} onClose={() => open(null)} />}
+            <p className="text-sm text-muted-foreground">{t.subagentsIntro}</p>
+            {known.subagents.length === 0 && <Nothing text={t.subagentsNone} />}
+            {known.subagents.length > 0 && (
+                <Table
+                    columns={[
+                        { key: 'agent', label: t.subagentsColAgent },
+                        { key: 'model', label: t.subagentsColModel },
+                        { key: 'where', label: t.subagentsColWhere },
+                        { key: 'tools', label: t.subagentsColTools },
+                        { key: 'open', label: '' },
+                    ]}
+                    records={known.subagents.map((subagent) => ({ _key: subagent.id }))}
+                    onRowClick={(record) => open(known.subagents.find((item) => item.id === record._key) ?? null)}
+                    renderCell={(record, key) => {
+                        const subagent = known.subagents.find((item) => item.id === record._key)!;
+                        const card = cards.find((item) => item.id === subagent.id);
+                        const tools = subagentToolsOf(state.routing, subagent);
+                        const problems = issues.filter((issue) => issue.where === 'subagent' && issue.key === subagent.id);
+                        switch (key) {
+                            case 'agent': return (
+                                <div className="flex items-start gap-2.5" data-subagent={subagent.id}>
+                                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"><Icon name={subagent.icon || 'bot'} size={14} /></span>
+                                    <div className="min-w-0">
+                                        <div className="flex flex-wrap items-center gap-1.5 font-medium">
+                                            {subagent.label}
+                                            {subagent.version && <span className="text-xs font-normal text-muted-foreground">v{subagent.version}</span>}
+                                            {state.changes.subagents?.[subagent.id] && <Badge variant="warning">{t.routingModified}</Badge>}
+                                        </div>
+                                        <div className="line-clamp-1 text-xs text-muted-foreground">{subagent.description}</div>
+                                        <Issues t={t} issues={problems} />
+                                    </div>
+                                </div>
+                            );
+                            case 'model': return <span className="text-xs">{card?.defaults?.model ? `${card.defaults.model} · ${effortLabel(card.defaults.effort)}` : '—'}</span>;
+                            case 'where': return <span className="text-xs">{whereOf(subagent)}</span>;
+                            case 'tools': return <span className="text-xs">{tools.length ? tools.map(toolLabel).join(', ') : <span className="text-muted-foreground">{t.routingNoTools}</span>}</span>;
+                            case 'open': return <Icon name="chevron-right" size={16} className="text-muted-foreground" />;
+                            default: return null;
+                        }
+                    }}
+                />
+            )}
+            {editing && (
+                <SubagentModal
+                    t={t}
+                    subagent={editing}
+                    {...(cards.find((item) => item.id === editing.id) ? { card: cards.find((item) => item.id === editing.id)! } : {})}
+                    routing={state.routing}
+                    defaults={state.defaults}
+                    modified={!!state.changes.subagents?.[editing.id]}
+                    known={known}
+                    editable={Boolean(state.save)}
+                    onSave={persist}
+                    onClose={() => open(null)}
+                />
+            )}
         </div>
     );
 }
@@ -432,25 +531,18 @@ function ToolEditor({ t, tool, routing, known, onSave, onClose }: {
 
 export function AgenticoToolsSettings({ onStack }: RoutingTabProps) {
     const { t, route, state, known, persist, notices } = useRoutingEditor();
-    const tryPath = useTryPath();
-    const offeredOnFilter = useMemo(
-        () => (tryPath.filter === null ? null : resolveAgenticoRoute(state.routing, tryPath.filter, getSubagentRegistry()).toolNames),
-        [tryPath.filter, state.routing],
-    );
-    const shownTools = offeredOnFilter === null ? known.tools : known.tools.filter((tool) => offeredOnFilter.includes(tool.name));
+    const shownTools = known.tools;
     const [editing, setEditing] = useState<{ name: string; description: string } | null>(null);
     const open = (tool: { name: string; description: string } | null) => { setEditing(tool); onStack?.(tool !== null); };
 
     return (
         <div className="space-y-4">
             {notices}
-            <Toolbar t={t} intro={t.routingToolsIntro} tryPath={tryPath} />
-            <TryPathField t={t} tryPath={tryPath} count={shownTools.length} total={known.tools.length} />
-            {offeredOnFilter !== null && shownTools.length === 0 && <Nothing text={t.routingNoMatch} />}
+            <p className="text-xs text-muted-foreground">{t.routingToolsIntro}</p>
             {shownTools.map((tool) => {
                 const everywhere = !!state.routing.tools?.[tool.name]?.everywhere;
                 const users = known.subagents.filter((s) => subagentToolsOf(state.routing, s).includes(tool.name));
-                const here = route && tryPath.filter === null ? route.toolNames.includes(tool.name) : null;
+                const here = route ? route.toolNames.includes(tool.name) : null;
                 return (
                     <Box key={tool.name} onOpen={state.save ? () => open(tool) : null}>
                         <div className="space-y-2">
@@ -588,20 +680,17 @@ export function AgenticoPagesSettings({ onStack }: RoutingTabProps) {
         write(next);
     };
     const current = state.path !== null ? matchAgenticoPage(pages, state.path) : null;
-    const tryPath = useTryPath();
-    // Filtered on a path: the enabled rules whose pattern matches it; the first one applies, the others are overridden.
-    const filterMatch = tryPath.filter !== null ? matchAgenticoPage(pages, tryPath.filter) : null;
-    const matching = tryPath.filter === null ? null : new Set(pages.filter((rule) => matchAgenticoPage([rule], tryPath.filter!)).map((rule) => rule.id));
-    const winnerIndex = filterMatch ? pages.findIndex((rule) => rule.id === filterMatch.rule.id) : -1;
+    const matching = null as Set<string> | null;
+    const filterMatch = null as ReturnType<typeof matchAgenticoPage> | null;
+    const winnerIndex = -1;
 
     return (
         <div className="space-y-4">
             {notices}
-            <Toolbar t={t} intro={t.routingPagesIntro} tryPath={tryPath}>
+            <div className="flex flex-wrap items-center gap-2">
+                <p className="min-w-0 flex-1 text-xs text-muted-foreground">{t.routingPagesIntro}</p>
                 {state.save && <ActionButton icon="plus" label={t.routingNewRule} variant="outline-secondary" onClick={() => open({ rule: null, index: 0 })} />}
-            </Toolbar>
-            <TryPathField t={t} tryPath={tryPath} count={matching?.size ?? 0} total={pages.length} />
-            {matching !== null && matching.size === 0 && <Nothing text={t.routingNoMatch} />}
+            </div>
             {pages.map((rule, index) => {
                 if (matching !== null && !matching.has(rule.id)) return null;
                 const origin = { default: t.routingOriginDefault, modified: t.routingOriginModified, added: t.routingOriginAdded }[rule.origin];

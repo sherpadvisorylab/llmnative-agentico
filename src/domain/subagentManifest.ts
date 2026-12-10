@@ -20,11 +20,10 @@ export interface SubagentCommand {
      * (quelli sono AgentTool.inputSchema). Serializzato a JSON Schema solo ai bordi (render
      * CLI, futuro MCP tool) via mcpTool.ts — mai qui. */
     inputSchema: z.ZodType;
-    /** Zod dei dati che compongono il TResult — opzionale: oggi la forma del risultato è
-     * documentata solo in prosa da describeOutput(); questo schema serve a un futuro
-     * consumer machine-readable (es. la CLI) che debba validare/tipizzare l'output, non al
-     * prompt AI né al CLI help testuale. */
-    outputSchema?: z.ZodType;
+    /** CR-048: Zod dei dati che compongono il TResult — obbligatorio: il contratto di un comando è ingresso e uscita
+     * (CR-035, compatibile MCP). Mostrato nel pannello (Sotto agenti › Uscita) e serializzato a JSON Schema ai bordi;
+     * `describeOutput()` resta la stessa forma raccontata al modello. */
+    outputSchema: z.ZodType;
     /** Testo che descrive la forma della risposta — quasi sempre un riuso diretto della
      * describe<Feature>ResponseContract() già scritta per il prompt AI (domain/prompts/<feature>.ts):
      * nessuna duplicazione, la stessa stringa serve sia da contratto per il modello sia da

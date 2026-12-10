@@ -39,6 +39,9 @@ describe('the card of a subagent of the browser', () => {
     it('comes from its manifest, its Zod schemas in the subset: a valid card with its fingerprint', async () => {
         const card = subagentSpec(manifest());
         expect(checkAgentSpec(card)).toEqual([]);
+        // CR-048: the contract of a command is its input and its output: a card without the output is refused.
+        const { outputSchema: _gone, ...withoutOutput } = card.commands[0];
+        expect(checkAgentSpec({ ...card, commands: [withoutOutput] })).toContain('commands[0].outputSchema: not an object');
         expect(card).toMatchObject({ id: 'redirects', label: 'Redirects', icon: 'route', version: '1', tools: ['read_sitemap'] });
         expect(card.commands[0].inputSchema).toEqual({
             type: 'object',

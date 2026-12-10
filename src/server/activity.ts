@@ -168,7 +168,16 @@ export function createActivity(options: AgentActivityOptions) {
     };
 
     async function budgetsOf(organization: string | undefined): Promise<BudgetsRecord> {
-        return (await records.get<BudgetsRecord>(BUDGETS, organizationKey(organization))) ?? { id: organizationKey(organization) };
+        const record = (await records.get<BudgetsRecord & { thresholds?: number[] }>(BUDGETS, organizationKey(organization))) ?? { id: organizationKey(organization) };
+        if (record.thresholds === undefined) return record;
+        // CR-048: the thresholds of the organization, kept before, become those of each project with a budget (where
+        // they applied), once; the record is written back without them.
+        const { thresholds, ...rest } = record;
+        const own = { ...(rest.projectThresholds ?? {}) };
+        if (Array.isArray(thresholds) && thresholds.length) for (const key of Object.keys(rest.projects ?? {})) own[key] ??= [...thresholds].sort((a, b) => a - b);
+        const moved: BudgetsRecord = { ...rest, ...(Object.keys(own).length ? { projectThresholds: own } : {}) };
+        await records.put<BudgetsRecord>(BUDGETS, moved);
+        return moved;
     }
 
     /** The rows of an organization since a time (the totals and the alerts). */
@@ -308,7 +317,8 @@ export function createActivity(options: AgentActivityOptions) {
             }
             return [...new Set(value as number[])].sort((a, b) => a - b);
         };
-        const thresholds = percentages(given.thresholds, 'thresholds');
+        // CR-048: the thresholds are of each project (projectThresholds); those of the organization are gone, refused.
+        if ((given as Record<string, unknown>).thresholds !== undefined) throw new AgentActivityError('invalid', 'thresholds: per project now (projectThresholds)');
         let projectThresholds: Record<string, number[]> | undefined;
         if (given.projectThresholds !== undefined && given.projectThresholds !== null) {
             if (typeof given.projectThresholds !== 'object' || Array.isArray(given.projectThresholds)) throw new AgentActivityError('invalid', 'projectThresholds: a map by project');
@@ -331,7 +341,6 @@ export function createActivity(options: AgentActivityOptions) {
             id: organizationKey(organization),
             ...(keys ? { keys } : {}),
             ...(projects ? { projects } : {}),
-            ...(thresholds ? { thresholds } : {}),
             ...(projectThresholds ? { projectThresholds } : {}),
             ...(rates ? { fallbackRates: rates } : {}),
             ...(currency && currency.code !== 'USD' ? { currency: { code: currency.code, perUsd: currency.perUsd } } : {}),

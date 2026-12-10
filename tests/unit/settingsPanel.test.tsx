@@ -223,7 +223,7 @@ describe('the panel in groups (CR-037)', () => {
     it('Chat as the prototype: an admin turns a subagent off for the workspace; Save is on only once something changed', async () => {
         const manifest = (id: string): SubagentManifest => ({
             id, label: id === 'writer' ? 'Writer' : 'Reader', icon: 'bot', description: id, indexPath: `/${id}`, destinationIds: [],
-            commands: [{ name: 'run', summary: id, inputSchema: z.object({}), describeOutput: () => id }],
+            commands: [{ name: 'run', summary: id, inputSchema: z.object({}), outputSchema: z.object({}), describeOutput: () => id }],
             definition: { buildContext: () => ({}), buildPrompt: () => '', buildFollowUpPrompt: () => '', parseResponse: () => null, fallback: () => ({}) },
             toParams: (input) => input,
         });

@@ -25,7 +25,7 @@ function mappingManifest(withCollected?: SubagentManifest['withCollected']): Sub
         indexPath: '/mapping',
         destinationIds: [],
         crossAgentToolIds: ['read_list'],
-        commands: [{ name: 'generate', summary: 'Generate the mapping', inputSchema: z.object({ paths: z.array(z.string()) }), describeOutput: () => 'mapping' }],
+        commands: [{ name: 'generate', summary: 'Generate the mapping', inputSchema: z.object({ paths: z.array(z.string()) }), outputSchema: z.object({}), describeOutput: () => 'mapping' }],
         definition: {
             buildContext: () => ({}),
             buildPrompt: () => '',

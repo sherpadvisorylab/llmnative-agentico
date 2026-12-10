@@ -28,7 +28,7 @@ const noter: AgentSpec = {
     label: 'Noter',
     version: '1',
     tools: ['save_note'],
-    commands: [{ name: 'note', summary: 'Saves a note', inputSchema: { type: 'object', required: ['text'], properties: { text: { type: 'string' } } } }],
+    commands: [{ name: 'note', summary: 'Saves a note', inputSchema: { type: 'object', required: ['text'], properties: { text: { type: 'string' } } }, outputSchema: { type: 'object' } }],
 };
 
 type Answer = { confidence: number; kind?: string; lines?: string[] } | Error;
@@ -433,5 +433,30 @@ describe('the routes (AC8)', () => {
         expect((await call(admin, 'POST', '/agents/-/review/leadClassifier')).body).toEqual({ errors: 1, skipped: 'not enough errors' });
         expect((await call(admin, 'POST', '/agents/-/forget', { refs: { subject: 'x' } })).status).toBe(403);
         expect((await call(app, 'POST', '/agents/-/forget', { refs: { subject: 'x' } })).body).toEqual({ activity: 0, corrections: 0, reviews: 0 });
+    });
+});
+
+describe('CR-048: no thresholds of the organization', () => {
+    it('refuses them: the thresholds are of each project', async () => {
+        const { activity } = setup({ answers: [] });
+        await expect(activity.budgets.set('acme', { thresholds: [50] } as never, 'admin')).rejects.toThrow('projectThresholds');
+        await activity.budgets.set('acme', { projects: { 'acme/crm': 1 }, projectThresholds: { 'acme/crm': [50] } }, 'admin');
+        const kept = (await activity.budgets.get('acme')).budgets;
+        expect(kept).toMatchObject({ projects: { 'acme/crm': 1 }, projectThresholds: { 'acme/crm': [50] } });
+        expect(kept).not.toHaveProperty('thresholds');
+    });
+});
+
+describe('CR-048: the thresholds of an organization kept before', () => {
+    it('become those of each project with a budget, once, and the record keeps no thresholds of its own', async () => {
+        const { activity, stores } = setup({ answers: [] });
+        await stores.records.put('agentico_budgets', { id: 'acme', projects: { 'acme/crm': 5, 'acme/site': 3 }, projectThresholds: { 'acme/site': [90] }, thresholds: [75, 50] });
+        const read = (await activity.budgets.get('acme')).budgets;
+        expect(read).toMatchObject({ projects: { 'acme/crm': 5, 'acme/site': 3 }, projectThresholds: { 'acme/crm': [50, 75], 'acme/site': [90] } });
+        expect(read).not.toHaveProperty('thresholds');
+        expect(await stores.records.get('agentico_budgets', 'acme')).not.toHaveProperty('thresholds');
+        // What the panel reads it may write back.
+        const { projects, projectThresholds } = read;
+        await activity.budgets.set('acme', { ...(projects ? { projects } : {}), ...(projectThresholds ? { projectThresholds } : {}) }, 'admin');
     });
 });

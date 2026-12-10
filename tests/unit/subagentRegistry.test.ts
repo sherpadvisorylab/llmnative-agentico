@@ -15,6 +15,7 @@ function fakeManifest(id: string): SubagentManifest<{ text: string }, undefined,
             name: 'run',
             summary: 'fake',
             inputSchema: z.object({ text: z.string() }),
+            outputSchema: z.object({}),
             describeOutput: () => 'text',
         }],
         definition: {

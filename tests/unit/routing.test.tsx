@@ -39,7 +39,7 @@ function manifest(id: string, extra: Partial<SubagentManifest> = {}): SubagentMa
         description: id,
         indexPath: `/${id}`,
         destinationIds: [],
-        commands: [{ name: 'run', summary: `Run ${id}`, inputSchema: z.object({}), describeOutput: () => id }],
+        commands: [{ name: 'run', summary: `Run ${id}`, inputSchema: z.object({}), outputSchema: z.object({}), describeOutput: () => id }],
         definition: { buildContext: () => ({}), buildPrompt: () => '', buildFollowUpPrompt: () => '', parseResponse: () => null, fallback: () => ({}) },
         toParams: (input) => input,
         ...extra,

@@ -53,6 +53,37 @@
 | [CR-044](#cr-044--scollegare-un-runner-anche-con-workspace-sopra) | Scollegare un runner anche con workspace sopra | Media | CR-043 | 🔄 |
 | [CR-045](#cr-045--il-nome-del-runner-segue-lindirizzo-finché-non-lo-scegli) | Il nome del runner segue l'indirizzo finché non lo scegli | Bassa | CR-042 | 🔄 |
 | [CR-047](#cr-047--progetti-come-il-prototipo-dove-gira-memorie-budget-e-soglie-per-progetto-via-la-pagina-budget) | Progetti come il prototipo: dove gira, memorie, budget e soglie per progetto; via la pagina Budget | Alta | CR-041, CR-043, CR-046 | 🔄 |
+| [CR-048](#cr-048--il-contratto-di-un-comando-è-ingresso-e-uscita-outputschema-obbligatorio) | Il contratto di un comando è ingresso e uscita: `outputSchema` obbligatorio | Alta | CR-035 | 🔄 |
+
+---
+
+## CR-048 — Il contratto di un comando è ingresso e uscita: `outputSchema` obbligatorio
+
+**Stato:** 🔄 in progress (10/12/2026)
+**Priorità:** Alta
+**Dipende da:** CR-035
+
+### Motivazione
+
+CR-035 e l'architettura (§3.1) dicono che il contratto di un sotto agente è compatibile con MCP: nome, `inputSchema`,
+`outputSchema`. Nel codice `outputSchema` era rimasto facoltativo, e i sotto agenti del browser descrivevano l'uscita solo
+a parole (`describeOutput`): il pannello non poteva mostrarla. Decisione dell'utente (10/12/2026): obbligatorio subito,
+senza alias né versioni legacy, con la migrazione dei tre verticali (CRM Consuletica, CMS, playbook).
+
+### Scope
+
+1. `SubagentCommand.outputSchema` (Zod) e `AgentSpecCommand.outputSchema` (`AgentSchema`) obbligatori; `checkAgentSpec`
+   rifiuta un comando senza; `subagentSpec` lo porta sempre nella scheda.
+2. La finestra di un sotto agente mostra i campi dell'uscita come quelli dell'ingresso (niente ripiego in prosa).
+3. Migrazione dei verticali alla 0.58.0: ogni comando dichiara lo schema del suo risultato.
+4. Niente soglie dell'organizzazione (`AgentBudgets.thresholds` tolto): le soglie sono del progetto (CR-047);
+   `budgets.set` le rifiuta; un record che le ha ancora le sposta una volta sui progetti con un budget.
+
+### Criteri di accettazione
+
+- [x] AC1 — Senza `outputSchema` un comando non compila (browser) ed è rifiutato (server).
+- [x] AC2 — Il pannello mostra i campi dell'uscita.
+- [ ] AC3 — CMS, playbook e CRM Consuletica migrati, con i loro test verdi.
 
 ---
 

@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { DataProvider, I18nProvider, MockDataProvider } from '@llmnative/react';
 import { MemoryRouter } from 'react-router-dom';
 import { z } from 'zod';
@@ -29,7 +29,7 @@ const defaults: AgenticoRouting = {
 function manifest(id: string, label: string, crossAgentToolIds: string[] = []): SubagentManifest {
     return {
         id, label, icon: 'bot', description: `${label} does things.`, indexPath: `/${id}`, destinationIds: [], crossAgentToolIds,
-        commands: [{ name: 'run', summary: 'Run', inputSchema: z.object({}), describeOutput: () => id }],
+        commands: [{ name: 'run', summary: 'Run', inputSchema: z.object({ url: z.string().describe('The site') }), outputSchema: z.object({ mapping: z.array(z.string()).describe('The redirects found'), total: z.number().optional() }), describeOutput: () => id }],
         definition: { buildContext: () => ({}), buildPrompt: () => '', buildFollowUpPrompt: () => '', parseResponse: () => null, fallback: () => ({}) },
         toParams: (input) => input,
     };
@@ -82,68 +82,56 @@ describe('routing kept by the host store', () => {
 });
 
 describe('the tabs', () => {
-    it('Subagents: a box per subagent with its paths, tools and whether it is offered here', async () => {
+    it('Subagents as the prototype: a row per subagent with where the chat offers it and its tools', async () => {
         registerAll();
         render(<AgenticoSubagentsSettings />, { wrapper: wrap({ path: '/pages/home', defaults }) });
-        expect(screen.getByText('Theme extractor')).toBeTruthy();
-        expect(screen.getByText('^/redirects')).toBeTruthy();
-        expect(screen.getByText('Read sitemap')).toBeTruthy(); // the tool of Redirects manager, readable
-        // theme offered here; redirects not.
-        expect(screen.getAllByText('Offered here').length).toBe(1);
-        expect(screen.getAllByText('Not here').length).toBe(1);
+        const theme = screen.getByText('Theme extractor').closest('tr')!;
+        expect(theme.textContent).toContain('Paths: 1');
+        expect(theme.textContent).toContain('Scrape page');
+        const redirects = screen.getByText('Redirects manager').closest('tr')!;
+        expect(redirects.textContent).toContain('Read sitemap');
+        // "Try a path" is gone (a playground of its own will test paths).
+        expect(screen.queryByText('Try a path')).toBeNull();
     });
 
-    it('"Try a path" on the current path: only its subagents, tools and page rules', async () => {
+    it('"Try a path" is on none of the three tabs', () => {
         registerAll();
-        const { unmount } = render(<AgenticoSubagentsSettings />, { wrapper: wrap({ path: '/pages/home', defaults }) });
-        fireEvent.click(screen.getByText('Try a path'));
-        expect(screen.getByText('Theme extractor')).toBeTruthy();
-        expect(screen.queryByText('Redirects manager')).toBeNull();
-        unmount();
         const tools = render(<AgenticoToolsSettings />, { wrapper: wrap({ path: '/pages/home', defaults }) });
-        fireEvent.click(screen.getByText('Try a path'));
-        expect(screen.getByText('Scrape page')).toBeTruthy();
-        expect(screen.queryByText('Read sitemap')).toBeNull();
+        expect(screen.queryByText('Try a path')).toBeNull();
         tools.unmount();
         render(<AgenticoPagesSettings />, { wrapper: wrap({ path: '/pages/home', defaults }) });
-        fireEvent.click(screen.getByText('Try a path'));
-        // Both rules match: the first applies (its context filled from the path), the catch-all is overridden.
-        expect(screen.getByText('Applies')).toBeTruthy();
-        expect(screen.getByText('Editing home')).toBeTruthy();
-        expect(screen.getByText('Overridden by #1')).toBeTruthy();
+        expect(screen.queryByText('Try a path')).toBeNull();
     });
 
-    it('"Try a path": the button opens a field, prefilled with the current path, that filters the boxes', async () => {
-        registerAll();
-        render(<AgenticoSubagentsSettings />, { wrapper: wrap({ path: '/pages/home', defaults }) });
-        expect(screen.getByText('Redirects manager')).toBeTruthy();
-        fireEvent.click(screen.getByText('Try a path'));
-        const field = screen.getByPlaceholderText('/sites/acme/en/pages/home') as HTMLInputElement;
-        expect(field.value).toBe('/pages/home');
-        expect(screen.queryByText('Redirects manager')).toBeNull();
-        expect(screen.getByText('1 of 2 match. Query and hash do not count.')).toBeTruthy();
-        fireEvent.change(field, { target: { value: '/redirects/x' } });
-        expect(screen.getByText('Redirects manager')).toBeTruthy();
-        expect(screen.queryByText('Theme extractor')).toBeNull();
-        fireEvent.change(field, { target: { value: '/nowhere' } });
-        expect(screen.getByText('Nothing matches this path.')).toBeTruthy();
-        fireEvent.click(screen.getByText('Try a path'));
-        expect(screen.getByText('Theme extractor')).toBeTruthy();
-    });
-
-    it('Subagents: a click opens the editor on top; saving keeps the new path', async () => {
+    it('Subagents: a row opens the subagent — its commands, where it is offered, its tools as switches; Save only once something changed', async () => {
         registerAll();
         const store = memoryStore();
         render(<AgenticoSubagentsSettings />, { wrapper: wrap({ path: '/pages/home', defaults, store }) });
         await waitFor(() => expect(store.load).toHaveBeenCalled());
         fireEvent.click(screen.getByText('Redirects manager'));
-        await waitFor(() => expect(screen.getByText('Edit Redirects manager')).toBeTruthy());
-        fireEvent.click(screen.getByText('Add a path'));
-        const inputs = screen.getAllByPlaceholderText('^/sites/[^/]+/pages/[^/]+$');
+        const dialog = await screen.findByRole('dialog', { name: 'Redirects manager' });
+        expect(within(dialog).getByText('/redirects run')).toBeTruthy();
+        // The contract of the command: its input and its output, from their schemas (CR-048: both required).
+        expect(within(dialog).getByText('url')).toBeTruthy();
+        expect(within(dialog).getByText('The site')).toBeTruthy();
+        expect(within(dialog).getByText('mapping')).toBeTruthy();
+        expect(within(dialog).getByText('string[]')).toBeTruthy();
+        expect(within(dialog).getByText('The redirects found')).toBeTruthy();
+        expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+        // The paths are a Repeat of the framework: its own button adds a row.
+        const where = within(dialog).getByRole('region', { name: 'Where the chat offers it' });
+        const before = within(where).getAllByPlaceholderText('^/sites/[^/]+/pages/[^/]+$').length;
+        fireEvent.click(within(where).getAllByRole('button').at(-1)!);
+        const inputs = await waitFor(() => {
+            const found = within(where).getAllByPlaceholderText('^/sites/[^/]+/pages/[^/]+$');
+            if (found.length === before) throw new Error('no row');
+            return found;
+        });
         fireEvent.change(inputs[inputs.length - 1], { target: { value: '^/moved' } });
-        await act(async () => { fireEvent.click(screen.getByText('Save')); });
+        fireEvent.click(within(dialog).getByLabelText('Scrape page'));
+        await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Save' })); });
         await waitFor(() => expect(store.save).toHaveBeenCalled());
-        expect(store.save.mock.calls[0][0]).toEqual({ subagents: { redirects: { paths: ['^/redirects', '^/moved'], tools: ['read_sitemap'] } } });
+        expect(store.save.mock.calls[0][0]).toEqual({ subagents: { redirects: { paths: ['^/redirects', '^/moved'], tools: ['read_sitemap', 'scrape_page'] } } });
     });
 
     it('Tools: a box per tool with the subagents that use it', async () => {
@@ -158,7 +146,6 @@ describe('the tabs', () => {
         registerAll();
         render(<AgenticoPagesSettings />, { wrapper: wrap({ path: '/pages/home', defaults }) });
         expect(screen.getByText('Page editor')).toBeTruthy();
-        expect(screen.queryByPlaceholderText('/sites/acme/en/pages/home')).toBeNull(); // "Try a path" is closed until asked
         expect(screen.getByText('This page')).toBeTruthy();
     });
 

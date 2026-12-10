@@ -111,11 +111,8 @@ export interface AgenticoDict {
     routingNotOffered: string;
     routingOnlyAnchored: string;
     routingNoRouting: string;
-    routingSubagentsIntro: string;
-    routingWhere: string;
     routingEverywhere: string;
     routingNowhere: string;
-    routingUses: string;
     routingNoTools: string;
     routingModified: string;
     routingToolsIntro: string;
@@ -124,10 +121,6 @@ export interface AgenticoDict {
     routingNoSubagents: string;
     routingPagesIntro: string;
     routingNoPage: string;
-    routingTryPath: string;
-    routingTryPathFeedback: string;
-    routingTryPathCount: string;
-    routingNoMatch: string;
     routingApplies: string;
     routingOverridden: string;
     routingOriginDefault: string;
@@ -144,10 +137,7 @@ export interface AgenticoDict {
     routingSaveError: string;
     routingEditOf: string;
     routingFieldEverywhere: string;
-    routingFieldPaths: string;
     routingFieldPathsFeedback: string;
-    routingAddPath: string;
-    routingRemovePath: string;
     // CR-026: Connections, Memory and Projects
     connectionsTab: string;
     memoryTab: string;
@@ -405,8 +395,6 @@ export interface AgenticoDict {
     runnerUrlUnreachable: string;
     runnerUrlInvalid: string;
     runnerUrlTaken: string;
-    routingFieldTools: string;
-    routingToolsEverywhereNote: string;
     routingFieldAllSubagents: string;
     routingFieldUsedBy: string;
     routingFieldId: string;
@@ -549,6 +537,36 @@ export interface AgenticoDict {
     chatAgentEverywhere: string;
     chatAgentNowhere: string;
     chatsRunner: string;
+    // The Subagents tab as the prototype
+    subagentsIntro: string;
+    subagentsNone: string;
+    subagentsColAgent: string;
+    subagentsColModel: string;
+    subagentsColWhere: string;
+    subagentsColTools: string;
+    subagentsPaths: string;
+    subagentsVersion: string;
+    subagentsRecommended: string;
+    subagentsModel: string;
+    subagentsThreshold: string;
+    subagentsThresholdHelp: string;
+    subagentsCommand: string;
+    subagentsInput: string;
+    subagentsOutput: string;
+    subagentsField: string;
+    subagentsType: string;
+    subagentsRequired: string;
+    subagentsNotes: string;
+    subagentsYes: string;
+    subagentsNo: string;
+    subagentsNoFields: string;
+    subagentsWhereTitle: string;
+    subagentsToolsTitle: string;
+    subagentsToolEverywhere: string;
+    subagentsRestoreTitle: string;
+    subagentsRestoreText: string;
+    subagentsRestoreConfirm: string;
+    guidelinesProposeLinePlaceholder: string;
 }
 
 declare module '@llmnative/react' {

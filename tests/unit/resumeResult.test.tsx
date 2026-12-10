@@ -28,7 +28,7 @@ function manifest(): SubagentManifest<Params, Params, Result> {
         description: 'Imports.',
         indexPath: '/importer',
         destinationIds: ['library'],
-        commands: [{ name: 'start', summary: 'Start', inputSchema: z.object({ source: z.string() }), describeOutput: () => 'importer' }],
+        commands: [{ name: 'start', summary: 'Start', inputSchema: z.object({ source: z.string() }), outputSchema: z.object({}), describeOutput: () => 'importer' }],
         definition: {
             buildContext: (params) => params,
             buildPrompt: () => 'prompt',

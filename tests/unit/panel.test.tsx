@@ -37,7 +37,7 @@ function remoteManifest(turns: Turn[]): SubagentManifest<Params, Params, string>
         description: 'Designs.',
         indexPath: '/design',
         destinationIds: [],
-        commands: [{ name: 'start', summary: 'Start', inputSchema: z.object({ project: z.string() }), describeOutput: () => 'design' }],
+        commands: [{ name: 'start', summary: 'Start', inputSchema: z.object({ project: z.string() }), outputSchema: z.object({}), describeOutput: () => 'design' }],
         definition: {
             buildContext: (params) => params,
             buildPrompt: () => { throw new Error('no prompt'); },

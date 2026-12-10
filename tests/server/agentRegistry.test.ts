@@ -19,7 +19,7 @@ const noter: AgentSpec = {
     label: 'Noter',
     version: '2',
     tools: ['save_note', 'read_notes'],
-    commands: [{ name: 'note', summary: 'Saves a note', inputSchema: { type: 'object', required: ['text'], properties: { text: { type: 'string' } } } }],
+    commands: [{ name: 'note', summary: 'Saves a note', inputSchema: { type: 'object', required: ['text'], properties: { text: { type: 'string' } } }, outputSchema: { type: 'object' } }],
 };
 
 function setup() {

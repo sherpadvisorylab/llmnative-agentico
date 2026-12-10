@@ -39,11 +39,10 @@ export interface AgentBudgets {
     /** Per project (its key: `organization/project`, or the project of an app without organizations). */
     projects?: Record<string, number>;
     /**
-     * The percentages an alert is written at, for the keys and the projects without their own (CR-047: no longer set
-     * by the panel; absent, the `thresholds` of the server's options, else 80). 100 always alerts: there the triggers stop.
+     * CR-047: per project (its key), the percentages its alerts are written at; 100 always alerts. A project without its
+     * own and the keys alert at the `thresholds` of the server's options, else 80 (CR-048: no thresholds of the
+     * organization any more).
      */
-    thresholds?: number[];
-    /** CR-047: per project (its key), the percentages its alerts are written at; 100 always alerts. */
     projectThresholds?: Record<string, number[]>;
     /** Per agent: the share of runs on the fallback model, the day before, above which an alert is written (default 0.2). */
     fallbackRates?: Record<string, number>;

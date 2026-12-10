@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-10
+
+### Changed (breaking)
+- The contract of a command is its input and its output (CR-048, as CR-035 and architettura §3.1 say): `outputSchema`
+  is required in `SubagentCommand` (Zod) and in `AgentSpecCommand` (`AgentSchema`); `checkAgentSpec` refuses a command
+  without it. The window of a subagent shows the fields of its output as those of its input. An app adds the schema of
+  the result of each command (no alias, no fallback).
+- No thresholds of the organization (`AgentBudgets.thresholds` is gone): the alert thresholds are of each project
+  (`projectThresholds`, CR-047); `budgets.set` refuses `thresholds`. A record that still has them moves them, once, to
+  each project with a budget.
+- Guidelines: a proposal is written one guideline per row (a `Repeat` of @llmnative/react).
+
+### Changed
+- Subagents as the prototype: a table (the subagent with its version and what it does, the model its card recommends,
+  where the chat offers it, its tools); a row opens it — its commands with the fields of their input and output, where
+  it is offered (paths added and removed there), its tools as switches, Reset — Save only once something changed.
+- "Try a path" is gone from Subagents, Tools and Pages (a playground of its own will test paths).
+
 ## [0.57.0] - 2026-12-10
 
 ### Added
