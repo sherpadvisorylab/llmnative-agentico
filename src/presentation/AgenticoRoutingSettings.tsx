@@ -560,7 +560,7 @@ function ToolModal({ t, tool, routing, known, editable, onSave, onClose }: {
                 </Form>
                 <section className="flex flex-col gap-2" data-section="cli">
                     {section(t.toolsCli)}
-                    <pre className="overflow-x-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-xs">{renderToolCli(tool)}</pre>
+                    <pre className="whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-3 font-mono text-xs">{renderToolCli(tool)}</pre>
                 </section>
                 {errors.map((error, i) => <p key={i} className="text-sm text-destructive">{error}</p>)}
             </div>

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.3] - 2026-12-10
+
+### Fixed
+- Tools: the help of a tool as a CLI wraps its lines instead of scrolling sideways.
+
 ## [0.59.2] - 2026-12-10
 
 ### Fixed
