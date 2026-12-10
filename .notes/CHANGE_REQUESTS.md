@@ -53,13 +53,13 @@
 | [CR-044](#cr-044--scollegare-un-runner-anche-con-workspace-sopra) | Scollegare un runner anche con workspace sopra | Media | CR-043 | 🔄 |
 | [CR-045](#cr-045--il-nome-del-runner-segue-lindirizzo-finché-non-lo-scegli) | Il nome del runner segue l'indirizzo finché non lo scegli | Bassa | CR-042 | 🔄 |
 | [CR-047](#cr-047--progetti-come-il-prototipo-dove-gira-memorie-budget-e-soglie-per-progetto-via-la-pagina-budget) | Progetti come il prototipo: dove gira, memorie, budget e soglie per progetto; via la pagina Budget | Alta | CR-041, CR-043, CR-046 | 🔄 |
-| [CR-048](#cr-048--il-contratto-di-un-comando-è-ingresso-e-uscita-outputschema-obbligatorio) | Il contratto di un comando è ingresso e uscita: `outputSchema` obbligatorio | Alta | CR-035 | 🔄 |
+| [CR-048](#cr-048--il-contratto-di-un-comando-è-ingresso-e-uscita-outputschema-obbligatorio) | Il contratto di un comando è ingresso e uscita: `outputSchema` obbligatorio | Alta | CR-035 | ✅ |
 
 ---
 
 ## CR-048 — Il contratto di un comando è ingresso e uscita: `outputSchema` obbligatorio
 
-**Stato:** 🔄 in progress (10/12/2026)
+**Stato:** ✅ done (0.58.0 pubblicata il 10/12/2026; verticali migrati)
 **Priorità:** Alta
 **Dipende da:** CR-035
 
@@ -83,7 +83,7 @@ senza alias né versioni legacy, con la migrazione dei tre verticali (CRM Consul
 
 - [x] AC1 — Senza `outputSchema` un comando non compila (browser) ed è rifiutato (server).
 - [x] AC2 — Il pannello mostra i campi dell'uscita.
-- [ ] AC3 — CMS, playbook e CRM Consuletica migrati, con i loro test verdi.
+- [x] AC3 — CMS, playbook e CRM Consuletica migrati, con i loro test verdi (CMS master 5035762 e function in produzione; playbook main 91b7cd3; CRM PR #443 in develop).
 
 ---
 
