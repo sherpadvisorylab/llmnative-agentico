@@ -32,6 +32,8 @@ export interface OrchestratorAgentParams {
      * The subagent the conversation is scoped to is offered anyway, with the tools it uses
      * (`toolsOf`, else its manifest). */
     route?: { subagentIds: string[] | null; toolNames: string[] | null; toolsOf?: Record<string, string[]> } | null;
+    /** The subagents the chat of the organization does not offer (nor load): only the one it is scoped to. */
+    off?: readonly string[];
 }
 
 export interface OrchestratorAgentContext {
@@ -99,19 +101,19 @@ export interface OrchestratorLabels {
 /** The subagents the orchestrator offers — in its catalog and in its tools alike: the ones the routing
  * offers on the current path (CR-023, all without routing), but one for a page only (onlyWhenAnchored,
  * CR-003) only when the conversation is scoped to it. The scoped subagent is always offered. */
-function offeredSubagents(params: Pick<OrchestratorAgentParams, 'scopedSubagentId' | 'route'>, loaded: readonly string[] = []) {
+function offeredSubagents(params: Pick<OrchestratorAgentParams, 'scopedSubagentId' | 'route' | 'off'>, loaded: readonly string[] = []) {
     const allowed = params.route?.subagentIds ?? null;
     return getSubagentRegistry().filter((manifest) => {
         if (params.scopedSubagentId === manifest.id) return true;
-        if (manifest.onlyWhenAnchored) return false;
+        if (manifest.onlyWhenAnchored || params.off?.includes(manifest.id)) return false;
         return allowed === null || allowed.includes(manifest.id) || loaded.includes(manifest.id);
     });
 }
 
 /** CR-033: the subagents `load_tools` can load: registered, not offered on the page, not only for an anchored page. */
-function loadableSubagents(params: Pick<OrchestratorAgentParams, 'scopedSubagentId' | 'route'>, loaded: readonly string[]) {
+function loadableSubagents(params: Pick<OrchestratorAgentParams, 'scopedSubagentId' | 'route' | 'off'>, loaded: readonly string[]) {
     const offered = offeredSubagents(params, loaded);
-    return getSubagentRegistry().filter((manifest) => !manifest.onlyWhenAnchored && !offered.includes(manifest));
+    return getSubagentRegistry().filter((manifest) => !manifest.onlyWhenAnchored && !params.off?.includes(manifest.id) && !offered.includes(manifest));
 }
 
 /** CR-033: the section of the prompt with what `load_tools` can load; empty when there is nothing. */

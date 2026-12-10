@@ -7,6 +7,7 @@ import type { AgenticoBackend } from '../backend/agenticoBackend';
 import type { AgentGuidelines, AgentProposal } from '../domain/agentActivity';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
 import { reasonOf } from './activityFormat';
+import { SaveFooter } from './saveState';
 
 /** The id the Reviewer writes its proposals with (`REVIEWER_AGENT` of the server). */
 const REVIEWER = 'agenticoReviewer';
@@ -49,7 +50,7 @@ function ProposeEditor({ onSave, onClose }: { onSave: (lines: string[], reason: 
         }
     };
     return (
-        <Modal title={t.guidelinesPropose} size="lg" position="right" onClose={onClose} onSave={save}>
+        <Modal title={t.guidelinesPropose} size="lg" position="right" onClose={onClose} footer={<SaveFooter dirty={Boolean(draft.lines.trim() || draft.reason.trim())} onSave={save} onCancel={onClose} />}>
             {error && <Alert variant="danger">{error}</Alert>}
             <Form appearance="empty" showNotice={false} defaultValues={{ lines: '', reason: '' }}>
                 <div className="space-y-3">

@@ -21,6 +21,7 @@ import {
     proxyFetch,
     useFormController,
 } from '@llmnative/react';
+import { useDirty } from './saveState';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
 import { getSubagentRegistry } from '../domain/subagentRegistry';
 import { createCrossAgentTools } from '../domain/crossAgentTools';
@@ -122,8 +123,10 @@ function useRoutingEditor() {
 }
 
 /** The editor modal on top of the settings modal: the settings one is dimmed behind it. */
-function EditorModal({ title, titleBefore, onClose, onSave, onRestore, errors, children }: {
+function EditorModal({ title, titleBefore, onClose, onSave, onRestore, errors, children, dirty }: {
     title: string;
+    /** Whether something changed: Save is on only then. */
+    dirty: boolean;
     /** Shown left of the title, in the head of the modal (the switch "Active" of a page rule). */
     titleBefore?: React.ReactNode;
     onClose: () => void;
@@ -148,7 +151,7 @@ function EditorModal({ title, titleBefore, onClose, onSave, onRestore, errors, c
             footer={(
                 <>
                     {onRestore && <ActionButton variant="outline-secondary" icon="rotate-ccw" label={t.routingRestore} onClick={() => void onRestore()} disabled={saving} className="mr-auto" />}
-                    <ActionButton variant="primary" label={t.routingSave} onClick={save} disabled={saving} />
+                    <ActionButton variant="primary" label={t.routingSave} onClick={save} disabled={saving || !dirty} />
                     <ActionButton variant="link" label={t.routingCancel} onClick={onClose} />
                 </>
             )}
@@ -187,6 +190,7 @@ function SubagentEditor({ t, subagent, routing, defaults: hostDefaults, modified
     const [errors, setErrors] = useState<string[]>([]);
     const everywhereTools = Object.entries(routing.tools ?? {}).filter(([, e]) => e.everywhere).map(([name]) => name);
     const paths = rows.map((r) => r.value.trim()).filter(Boolean);
+    const subagentDirty = useDirty({ everywhere, paths: everywhere ? [] : paths, tools });
     const defaults = useMemo(() => ({
         everywhere: everywhere ? 'true' : '',
         tools,
@@ -224,7 +228,7 @@ function SubagentEditor({ t, subagent, routing, defaults: hostDefaults, modified
     const offeredOnTry = tryPath.trim() ? matchesAnyPath(everywhere ? undefined : paths, tryPath.trim()) : null;
 
     return (
-        <EditorModal title={interpolate(t.routingEditOf, { label: subagent.label })} onClose={onClose} onSave={save} onRestore={modified ? restore : null} errors={errors}>
+        <EditorModal title={interpolate(t.routingEditOf, { label: subagent.label })} dirty={subagentDirty} onClose={onClose} onSave={save} onRestore={modified ? restore : null} errors={errors}>
             <p className="text-sm text-muted-foreground">{subagent.description}</p>
             {subagent.onlyWhenAnchored && <Alert variant="info">{interpolate(t.routingIssueAnchoredSubagent, { detail: subagent.label })}</Alert>}
             <Form appearance="empty" showNotice={false} defaultValues={defaults}>
@@ -381,6 +385,7 @@ function ToolEditor({ t, tool, routing, known, onSave, onClose }: {
     const usersNow = known.subagents.filter((s) => (routing.subagents?.[s.id]?.tools ?? s.crossAgentToolIds ?? []).includes(tool.name)).map((s) => s.id);
     const [everywhere, setEverywhere] = useState(!!routing.tools?.[tool.name]?.everywhere);
     const [users, setUsers] = useState<string[]>(usersNow);
+    const toolDirty = useDirty({ everywhere, users: [...users].sort() });
     const [errors, setErrors] = useState<string[]>([]);
     const defaults = useMemo(() => ({ everywhere: everywhere ? 'true' : '', users }), // filled once
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -406,7 +411,7 @@ function ToolEditor({ t, tool, routing, known, onSave, onClose }: {
     };
 
     return (
-        <EditorModal title={interpolate(t.routingEditOf, { label: toolLabel(tool.name) })} onClose={onClose} onSave={save} errors={errors}>
+        <EditorModal title={interpolate(t.routingEditOf, { label: toolLabel(tool.name) })} dirty={toolDirty} onClose={onClose} onSave={save} errors={errors}>
             <p className="text-sm text-muted-foreground">{tool.description}</p>
             <Form appearance="empty" showNotice={false} defaultValues={defaults}>
                 <div className="space-y-4">
@@ -520,6 +525,8 @@ function PageEditor({ t, rule, index, pages, routing, known, onSave, onClose }: 
     const form = useFormController();
     const initial = useMemo(() => toForm(rule), [rule]);
     const [active, setActive] = useState(initial.active);
+    // A new rule is to be written anyway; one there, only once something changed.
+    const pageDirty = useDirty({ ...pageRuleFromForm({ ...initial, ...(form.record ?? {}) } as Partial<Record<keyof AgenticoPageRuleForm, unknown>>), active }) || !rule;
     const [errors, setErrors] = useState<string[]>([]);
 
     const save = async () => {
@@ -548,6 +555,7 @@ function PageEditor({ t, rule, index, pages, routing, known, onSave, onClose }: 
                     <Switch name="active" valueChecked="true" title={t.routingFieldActiveFeedback} ariaLabel={t.routingFieldActive} inheritWrapperClassName={false} wrapperClassName="m-0" onChange={({ value }) => setActive(value ? 'true' : '')} />
                 </Form>
             )}
+            dirty={pageDirty}
             onClose={onClose}
             onSave={save}
             errors={errors}

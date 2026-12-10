@@ -105,6 +105,9 @@ describe('the views of the budgets and of the guidelines', () => {
 
         fireEvent.click(screen.getByText('Propose'));
         const dialog = await screen.findByRole('dialog', { name: 'Propose' });
+        // Nothing written: Save is off; lines without the reason are refused.
+        expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+        fireEvent.change(within(dialog).getByLabelText('Guidelines, one per line'), { target: { value: 'Be kind.' } });
         await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Save' })); });
         expect(await within(dialog).findByText('Write at least one guideline and the reason.')).toBeInTheDocument();
         fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));

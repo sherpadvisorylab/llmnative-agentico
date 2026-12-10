@@ -185,6 +185,8 @@ export type HarnessExecutorOptions = {
     chatSoFar?: string;
     /** CR-047: the agent this executor runs (`chat`, or the id of a subagent), for the choice of its project. */
     agent?: string;
+    /** How much the model reasons as the person chose it (before the project's choice); absent or none: the project's. */
+    reasoning?: () => 'low' | 'medium' | 'high' | 'max' | undefined;
 };
 
 /**
@@ -197,7 +199,11 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
     options: HarnessExecutorOptions,
 ): AgentExecutor<TParams, TContext, TResult> {
     let chatId = '';
-    const chosen = () => (options.agent ? harness.choiceFor?.(options.agent) : undefined);
+    const chosen = () => {
+        const project = options.agent ? harness.choiceFor?.(options.agent) : undefined;
+        const personal = options.reasoning?.();
+        return personal ? { ...project, reasoning: personal } : project;
+    };
     return {
         alongside: true,
         canRewind: true,

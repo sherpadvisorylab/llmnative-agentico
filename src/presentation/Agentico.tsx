@@ -24,6 +24,7 @@ import { ORCHESTRATOR_CHAT_ID, chatStartedAt, chatTitle, entityChatTaskId, listE
 import { useChatTitles } from './chatTitles';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import { useAgenticoHarness } from './harnessContext';
+import { SaveFooter } from './saveState';
 import { AgenticoSettingsModal, useHasAgenticoSettings } from './AgenticoSettingsModal';
 
 export { AGENTICO_WIDTH };
@@ -224,7 +225,7 @@ function RenameChatModal({ chat, onClose }: { chat: ReturnType<typeof listEntity
         return Promise.resolve(true);
     };
     return (
-        <Modal title={t.renameChat} size="sm" onClose={onClose} onSave={rename}>
+        <Modal title={t.renameChat} size="sm" onClose={onClose} footer={<SaveFooter dirty={String(form.record?.title ?? chatTitle(chat)) !== chatTitle(chat)} onSave={rename} onCancel={onClose} />}>
             <Form appearance="empty" controller={form} defaultValues={{ title: chatTitle(chat) }} footer={false}>
                 <Input name="title" label={t.chatTitleLabel} placeholder={chat.title} />
                 <p className="text-xs text-muted-foreground">{t.chatTitleHint}</p>

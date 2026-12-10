@@ -6,19 +6,16 @@
 // CR-039 (the prototype, docs/agentico-ui.html): titled Agentico with the organization and the project under it, an icon
 // for each tab and the number to review as a badge, a narrow menu split from the content by a line.
 import React, { useEffect, useState } from 'react';
-import { AIConnections, Badge, Form, Icon, LoadingButton, ActionButton, Modal, Select, Switch, Tab, TabGroup, TabItem, interpolate, useAIProviderRegistry, useFormController, useI18n, type AIReasoningLevel } from '@llmnative/react';
+import { AIConnections, Badge, Icon, LoadingButton, ActionButton, Modal, Tab, TabGroup, TabItem, interpolate, useI18n } from '@llmnative/react';
 import { AgenticoPagesSettings, AgenticoSubagentsSettings, AgenticoToolsSettings } from './AgenticoRoutingSettings';
 import { getSubagentRegistry } from '../domain/subagentRegistry';
 import { useAgenticoI18n } from '../i18n';
-import type { AgenticoSettings } from '../domain/settings';
 import { useAgenticoSettings, type AgenticoPanelTab } from './AgenticoSettingsContext';
-import { useAIModelCatalog } from './useAIModelCatalog';
 import { AgenticoConnectionsTab, AgenticoMemoryTab, useAgenticoMe } from './AgenticoConnectionsSettings';
 import { AgenticoActivityView, AgenticoOverview, AgenticoReviewQueue } from './AgenticoActivity';
 import { AgenticoProjects } from './AgenticoProjects';
+import { AgenticoChatsTab, type AgenticoChatsState } from './AgenticoChats';
 import type { AgenticoCurrency } from './activityFormat';
-
-const LEVELS: AIReasoningLevel[] = ['low', 'medium', 'high', 'max'];
 
 /** Whether the modal has anything to show: a setting the person changes, the subagents, tools and pages (CR-023), or the connectors. */
 export function useHasAgenticoSettings(): boolean {
@@ -46,11 +43,8 @@ const TAB_ICONS: Record<string, string> = {
 export function AgenticoSettingsModal() {
     const t = useAgenticoI18n();
     const { locale } = useI18n();
-    const { settings, shown, connections, models: hostModels, tabs, backend, save, isOpen, close, tab: wanted } = useAgenticoSettings();
+    const { shown, connections, tabs, backend, isOpen, close, tab: wanted } = useAgenticoSettings();
     const { me } = useAgenticoMe(isOpen ? backend : undefined);
-    const form = useFormController();
-    const registry = useAIProviderRegistry()?.registry ?? {};
-    const { modelsByProvider } = useAIModelCatalog({ unfiltered: true });
     // The tab shown, and a turn that starts the tabs again on it when the panel moves there by itself (the tabs start
     // again on it too when they change, e.g. when who looks is known).
     const [active, setActive] = useState<AgenticoPanelTab | undefined>(wanted);
@@ -61,6 +55,8 @@ export function AgenticoSettingsModal() {
     const [toReview, setToReview] = useState(0);
     // An editor open on top: this modal is dimmed behind it (CR-023).
     const [stacked, setStacked] = useState(false);
+    // The Chat tab says whether something changed and how to save it (the Save of the foot).
+    const [chatsState, setChatsState] = useState<AgenticoChatsState | null>(null);
     const client = backend?.activity;
 
     useEffect(() => {
@@ -81,74 +77,12 @@ export function AgenticoSettingsModal() {
     if (!isOpen) return null;
     const hasAgents = getSubagentRegistry().length > 0;
 
-    const providerIds = Object.keys(registry);
-    const labelOf = (id: string) => registry[id]?.label ?? id;
-    // CR-029: the models of the host when it gives them (providers on its server), else the AI catalog of the browser.
-    const modelOptions = hostModels
-        ? hostModels.map((model) => ({ label: model.group ? `${model.group} / ${model.label}` : model.label, value: model.value }))
-        : Object.values(modelsByProvider).flat().map((model) => ({ label: `${model.providerLabel ?? model.provider} / ${model.model}`, value: model.id }));
-    const levels: Record<AIReasoningLevel, string> = { low: t.settingsReasoningLow, medium: t.settingsReasoningMedium, high: t.settingsReasoningHigh, max: t.settingsReasoningMax };
-    const show = (key: keyof AgenticoSettings) => shown.includes(key);
-    const defaults: Record<string, string> = {
-        defaultModel: settings.defaultModel ?? '',
-        reasoning: settings.reasoning ?? '',
-        chatTitles: settings.chatTitles ? 'on' : '',
-        threadEvents: settings.threadEvents ? 'on' : '',
-        ...Object.fromEntries(providerIds.map((id) => [`provider_${id}`, !settings.providers || settings.providers.includes(id) ? 'on' : ''])),
-    };
     const goTo = (id: AgenticoPanelTab) => {
         setActive(id);
         setTurn((value) => value + 1);
     };
 
-    const chats = (
-        <Form
-            appearance="empty"
-            controller={form}
-            showNotice={false}
-            defaultValues={defaults}
-            onSave={async ({ record }) => {
-                const value = (key: string) => String(record?.[key] ?? '');
-                const allowed = providerIds.filter((id) => value(`provider_${id}`) === 'on');
-                await save({
-                    ...(show('defaultModel') ? { defaultModel: value('defaultModel') || undefined } : {}),
-                    ...(show('reasoning') ? { reasoning: (value('reasoning') || undefined) as AIReasoningLevel | undefined } : {}),
-                    ...(show('providers') ? { providers: allowed.length === providerIds.length ? undefined : allowed } : {}),
-                    ...(show('chatTitles') ? { chatTitles: value('chatTitles') === 'on' } : {}),
-                    ...(show('threadEvents') ? { threadEvents: value('threadEvents') === 'on' } : {}),
-                });
-                close();
-                return undefined;
-            }}
-        >
-            <div className="space-y-3">
-                {show('defaultModel') && (
-                    <Select
-                        name="defaultModel"
-                        label={t.settingsDefaultModel}
-                        placeholderOption={{ label: t.settingsDefaultModelNone, value: '' }}
-                        options={modelOptions}
-                    />
-                )}
-                {show('reasoning') && (
-                    <Select
-                        name="reasoning"
-                        label={t.settingsReasoning}
-                        placeholderOption={{ label: t.settingsReasoningDefault, value: '' }}
-                        options={LEVELS.map((level) => ({ label: levels[level], value: level }))}
-                    />
-                )}
-                {show('providers') && providerIds.length > 0 && (
-                    <fieldset className="space-y-1">
-                        <legend className="text-sm font-medium">{t.settingsProviders}</legend>
-                        {providerIds.map((id) => <Switch key={id} name={`provider_${id}`} label={labelOf(id)} />)}
-                    </fieldset>
-                )}
-                {show('chatTitles') && <Switch name="chatTitles" label={t.settingsChatTitles} />}
-                {show('threadEvents') && <Switch name="threadEvents" label={t.settingsThreadEvents} />}
-            </div>
-        </Form>
-    );
+    const chats = <AgenticoChatsTab me={me} onState={setChatsState} />;
 
     const member = me?.role === 'member';
     const top: Entry[] = backend && me && client ? [
@@ -174,7 +108,7 @@ export function AgenticoSettingsModal() {
             // CR-047: the projects as the prototype (the Budgets page is gone: the budgets are of the projects).
             node: <AgenticoProjects backend={backend} me={me} {...(locale ? { locale } : {})} onStack={setStacked} />,
         }] : []),
-        ...(shown.length > 0 ? [{ id: 'chats' as const, label: t.settingsChats, node: chats }] : []),
+        ...(shown.length > 0 || backend?.chatAgents ? [{ id: 'chats' as const, label: t.settingsChats, node: chats }] : []),
         // Before the server of Agentico: the connectors of the host's AI providers.
         ...(connections && !backend ? [{ id: 'connections' as const, label: t.settingsConnectors, node: <AIConnections {...connections} /> }] : []),
     ];
@@ -221,7 +155,7 @@ export function AgenticoSettingsModal() {
             bodyClassName="md:overflow-hidden"
             footer={(
                 <>
-                    {all[index]?.id === 'chats' && <LoadingButton variant="primary" label={t.settingsSave} onClick={(event) => form.save(event)} />}
+                    {all[index]?.id === 'chats' && chatsState && <LoadingButton variant="primary" label={t.settingsSave} disabled={!chatsState.dirty} onClick={() => chatsState.save()} />}
                     <ActionButton variant="link" label={t.settingsClose} onClick={close} />
                 </>
             )}

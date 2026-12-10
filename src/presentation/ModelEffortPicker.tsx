@@ -30,7 +30,7 @@ export function ModelEffortPill({ model, reasoning, label, placeholder }: ModelE
     );
 }
 
-export function ModelEffortPicker({ groups, value, onChange, placeholder, ariaLabel, labelOf }: {
+export function ModelEffortPicker({ groups, value, onChange, placeholder, ariaLabel, labelOf, position }: {
     groups: ModelEffortGroup[];
     value: ModelEffortValue;
     onChange: (value: ModelEffortValue) => void;
@@ -39,6 +39,8 @@ export function ModelEffortPicker({ groups, value, onChange, placeholder, ariaLa
     ariaLabel?: string;
     /** The name of a model not among the groups (saved before, or not read yet): never its raw value when known. */
     labelOf?: (value: string) => string | undefined;
+    /** Which side of the trigger the menu lines up with (`end`: a trigger on the right of its row). */
+    position?: 'start' | 'end';
 }) {
     const t = useAgenticoI18n();
     const effortLabel = useEffortLabel();
@@ -82,6 +84,7 @@ export function ModelEffortPicker({ groups, value, onChange, placeholder, ariaLa
             <Dropdown
                 closeOnSelect={false}
                 placement="auto"
+                {...(position ? { position } : {})}
                 triggerClassName="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-sm hover:bg-muted/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 menuClassName="w-80"
                 trigger={<><ModelEffortPill {...value} {...(label ? { label } : {})} placeholder={placeholder} /><Icon name="chevron-down" size={14} className="shrink-0 text-muted-foreground" /></>}

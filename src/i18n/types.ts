@@ -530,6 +530,25 @@ export interface AgenticoDict {
     memoryUsedWrites: string;
     memoryUsedReads: string;
     projectsWhereNone: string;
+    // The Chat tab as the prototype
+    chatsYours: string;
+    chatsYoursNote: string;
+    chatsModel: string;
+    chatsModelHelp: string;
+    chatsTitles: string;
+    chatsTitlesHelp: string;
+    chatsEvents: string;
+    chatsEventsHelp: string;
+    chatsAgents: string;
+    chatsAgentsNote: string;
+    chatsAgentsNoteMember: string;
+    chatsAgentsCount: string;
+    chatsAgentsAll: string;
+    chatsAgentsAllLabel: string;
+    chatsAgentIn: string;
+    chatAgentEverywhere: string;
+    chatAgentNowhere: string;
+    chatsRunner: string;
 }
 
 declare module '@llmnative/react' {

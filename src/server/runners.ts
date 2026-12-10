@@ -65,6 +65,8 @@ export interface NamespaceRecord {
     keys?: Record<string, string>;
     /** CR-030: per subscription of the runner (claude-code, opencode-go…), the model its chats start with and how much it reasons. */
     defaults?: Record<string, RunnerDefault>;
+    /** The subagents the chat of the organization does not offer (its admin turns them off for everyone in it). */
+    chatAgentsOff?: string[];
     /** CR-042: the model and effort of the Cloud of the organization, for the chat and the agents whose model is not there. */
     cloudDefault?: RunnerDefault;
 }

@@ -194,6 +194,16 @@ describe('orchestrator under routing', () => {
         const manifestTools = run({ userGoal: '', pageContext: null, scopedSubagentId: 'redirects', route: { subagentIds: [], toolNames: [] } });
         expect(manifestTools.tools.sort()).toEqual(['read_sitemap', 'redirects_run', 'scrape_page']);
     });
+
+    it('a subagent the workspace turned off in chat is neither offered nor loadable, unless the chat is scoped to it', () => {
+        registerSubagents(subagents);
+        registerCrossAgentTools(() => [tool('read_sitemap'), tool('scrape_page'), tool('list_csv')]);
+        const off = run({ userGoal: '', pageContext: null, scopedSubagentId: null, off: ['theme'] });
+        expect(off.tools).not.toContain('theme_run');
+        expect(off.tools).toContain('redirects_run');
+        expect(off.catalog).not.toContain('theme');
+        expect(run({ userGoal: '', pageContext: null, scopedSubagentId: 'theme', off: ['theme'] }).tools).toContain('theme_run');
+    });
 });
 
 describe('<AgenticoProvider route>', () => {

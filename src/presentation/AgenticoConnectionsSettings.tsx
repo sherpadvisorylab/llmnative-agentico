@@ -34,6 +34,7 @@ import type { AgenticoBackend, AgenticoMe, AgenticoMemory, AgenticoMemoryCheck, 
 import { useAgenticoI18n } from '../i18n';
 import { nameOfHost } from './hostName';
 import { ModelEffortPicker, ModelEffortPill, type AgenticoEffort, type ModelEffortGroup, type ModelEffortValue } from './ModelEffortPicker';
+import { SaveFooter, useDirty } from './saveState';
 
 const reason = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure));
 
@@ -362,6 +363,7 @@ function CloudModal({ backend, store, providers, labelOf, value, onClose }: {
 }) {
     const t = useAgenticoI18n();
     const [draft, setDraft] = useState<ModelEffortValue>({ ...(value?.model ? { model: value.model } : {}), ...(value?.reasoning ? { reasoning: value.reasoning } : {}) });
+    const cloudDirty = useDirty(draft);
     const [groups, setGroups] = useState<ModelEffortGroup[]>([]);
     const [error, setError] = useState<string | null>(null);
     useEffect(() => {
@@ -381,7 +383,7 @@ function CloudModal({ backend, store, providers, labelOf, value, onClose }: {
         }
     };
     return (
-        <Modal title={t.cloudTitle} header={<span className="text-sm text-muted-foreground">{t.connCloudDescription}</span>} position="right" size="lg" wrapperClassName={NARROW_SHEET} onClose={onClose} onSave={save}>
+        <Modal title={t.cloudTitle} header={<span className="text-sm text-muted-foreground">{t.connCloudDescription}</span>} position="right" size="lg" wrapperClassName={NARROW_SHEET} onClose={onClose} footer={<SaveFooter dirty={cloudDirty} onSave={save} onCancel={onClose} />}>
             <div className="flex flex-col gap-2">
                 {error && <Alert variant="danger">{error}</Alert>}
                 <span className="text-sm font-medium text-foreground">{t.connDefaultTitle}</span>
@@ -868,6 +870,8 @@ function MemoryNamespaces({ backend, memories, onOpen }: { backend: AgenticoBack
 function MemoryModal({ backend, memory, onClose }: { backend: AgenticoBackend; memory: AgenticoMemory | null; onClose: () => void }) {
     const t = useAgenticoI18n();
     const [values, setValues] = useState({ apiUrl: memory?.apiUrl ?? '', mcpUrl: memory?.mcpUrl ?? '', key: '' });
+    // A memory connected: Save only once something changed (a new one needs its address and key anyway).
+    const memoryDirty = useDirty(values);
     const [notice, setNotice] = useState<{ variant: 'success' | 'danger'; text: string } | null>(null);
     const [removing, setRemoving] = useState(false);
     const field = (name: keyof typeof values) => ({ value }: { value?: unknown }) => setValues((all) => ({ ...all, [name]: String(value ?? '') }));
@@ -897,7 +901,7 @@ function MemoryModal({ backend, memory, onClose }: { backend: AgenticoBackend; m
                     <LoadingButton
                         variant="primary"
                         label={t.memorySave}
-                        disabled={memory ? !values.apiUrl.trim() : !values.apiUrl.trim() || !values.key.trim()}
+                        disabled={memory ? !values.apiUrl.trim() || !memoryDirty : !values.apiUrl.trim() || !values.key.trim()}
                         onClick={async () => {
                             try {
                                 const named = nameOfHost(values.apiUrl);

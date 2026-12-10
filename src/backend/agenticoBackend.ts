@@ -125,6 +125,11 @@ export interface AgenticoBackend {
         get(): Promise<Record<string, AgenticoRunnerDefault>>;
         set(provider: string, value: AgenticoRunnerDefault): Promise<Record<string, AgenticoRunnerDefault>>;
     };
+    /** The subagents the chat of the organization does not offer: read by everyone in it, set by its admin. */
+    chatAgents?: {
+        get(): Promise<string[]>;
+        set(off: string[]): Promise<string[]>;
+    };
     /** CR-042: the default model and effort of the Cloud of the organization (none: null); set by its admin. */
     cloudDefault: {
         get(): Promise<AgenticoRunnerDefault | null>;
@@ -344,6 +349,10 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
         runnerDefaults: {
             get: async () => (await call<{ defaults: Record<string, AgenticoRunnerDefault> }>('GET', '/runner-defaults')).defaults,
             set: async (provider, value) => (await call<{ defaults: Record<string, AgenticoRunnerDefault> }>('PUT', '/runner-defaults', { provider, ...value })).defaults,
+        },
+        chatAgents: {
+            get: async () => (await call<{ off: string[] }>('GET', '/chat-agents')).off,
+            set: async (off) => (await call<{ off: string[] }>('PUT', '/chat-agents', { off })).off,
         },
         cloudDefault: {
             get: async () => (await call<{ default: AgenticoRunnerDefault | null }>('GET', '/cloud-default')).default,

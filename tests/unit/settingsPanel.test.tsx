@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DataProvider, I18nProvider, MockDataProvider } from '@llmnative/react';
 import { MemoryRouter } from 'react-router-dom';
-import { Agentico, AgenticoProvider, AgenticoSettingsModal, createAgenticoBackend, useAgenticoSettings, type AgentSpec, type AgenticoPanelTab } from '../../src';
+import { Agentico, AgenticoProvider, AgenticoSettingsModal, createAgenticoBackend, registerSubagents, useAgenticoSettings, type AgentSpec, type AgenticoPanelTab, type SubagentManifest } from '../../src';
+import { z } from 'zod';
 import { createAgenticoServer, memoryStores, type AgenticoIdentity } from '../../src/server';
 
 // CR-037: the panel in groups — Overview, Activity and To review on top, the Workspace with the budget of each project
@@ -217,6 +218,35 @@ describe('the panel in groups (CR-037)', () => {
 
         expect(await within(dialog).findByText('Shown in EUR: 1 USD = 0.5 EUR')).toBeInTheDocument();
         expect((await backend.activity!.budgets.get()).budgets).toMatchObject({ projects: { 'acme/crm': 0.008 }, currency: { code: 'EUR', perUsd: 0.5 } });
+    });
+
+    it('Chat as the prototype: an admin turns a subagent off for the workspace; Save is on only once something changed', async () => {
+        const manifest = (id: string): SubagentManifest => ({
+            id, label: id === 'writer' ? 'Writer' : 'Reader', icon: 'bot', description: id, indexPath: `/${id}`, destinationIds: [],
+            commands: [{ name: 'run', summary: id, inputSchema: z.object({}), describeOutput: () => id }],
+            definition: { buildContext: () => ({}), buildPrompt: () => '', buildFollowUpPrompt: () => '', parseResponse: () => null, fallback: () => ({}) },
+            toParams: (input) => input,
+        });
+        registerSubagents([manifest('writer'), manifest('reader')]);
+        try {
+            const { backend } = await setup(ADMIN);
+            renderPanel(backend, 'chats');
+            fireEvent.click(screen.getByText('open'));
+            const dialog = await screen.findByRole('dialog');
+            expect(await within(dialog).findByText('2 of 2 offered')).toBeInTheDocument();
+            const save = within(dialog).getByRole('button', { name: 'Save' });
+            expect(save).toBeDisabled();
+            fireEvent.click(within(dialog).getByLabelText('Writer in chat'));
+            expect(await within(dialog).findByText('1 of 2 offered')).toBeInTheDocument();
+            await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Save' })); });
+            await waitFor(async () => expect(await backend.chatAgents!.get()).toEqual(['writer']));
+            await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled());
+            // "All" turns them all on again.
+            fireEvent.click(within(dialog).getByLabelText('All the subagents in chat'));
+            expect(await within(dialog).findByText('2 of 2 offered')).toBeInTheDocument();
+        } finally {
+            registerSubagents([]);
+        }
     });
 
     it('a link #agentico/<tab> opens the settings with the chat of Agentico closed', async () => {

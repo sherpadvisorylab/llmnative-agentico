@@ -40,6 +40,7 @@ import type {
 import { useAgenticoI18n } from '../i18n';
 import { currencyCode, fromUsd, money, reasonOf, toUsd } from './activityFormat';
 import { nameOfHost } from './hostName';
+import { SaveFooter, useDirty } from './saveState';
 import { ModelEffortPicker, useEffortLabel, type ModelEffortGroup, type ModelEffortValue } from './ModelEffortPicker';
 import { runnerProvider } from './AgenticoConnectionsSettings';
 import { getSubagentRegistry } from '../domain/subagentRegistry';
@@ -294,6 +295,8 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
     const [limitText, setLimitText] = useState(shownLimit);
     const ownThresholds = view?.budgets.projectThresholds?.[place.key] ?? [];
     const [thresholds, setThresholds] = useState<string[]>(ownThresholds.map(String));
+    // Save only once something changed (the models are read first).
+    const projectDirty = useDirty({ chosen, models, writeKey, reads, limitText, thresholds }, models !== null);
     const cloud = places.find((item) => item.id === CLOUD_PLACE);
 
     useEffect(() => {
@@ -453,7 +456,7 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
             onClose={() => onClose(false)}
             footer={(
                 <>
-                    <LoadingButton variant="primary" label={t.settingsSave} onClick={save} />
+                    <LoadingButton variant="primary" label={t.settingsSave} disabled={!projectDirty} onClick={save} />
                     <ActionButton variant="link" label={t.cancelEdit} onClick={() => onClose(false)} />
                 </>
             )}
@@ -510,6 +513,7 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
                                                 onChange={(next) => setRow(row.id, next)}
                                                 placeholder={fallbackLabel}
                                                 ariaLabel={row.label}
+                                                position="end"
                                                 labelOf={(model) => model.split('::')[1] ?? (model.includes('/') ? model.slice(model.indexOf('/') + 1) : undefined)}
                                             />
                                             {picked && <ActionButton variant="link" icon="rotate-ccw" ariaLabel={t.projectsUseDefault} title={t.projectsUseDefault} onClick={() => setRow(row.id, {})} />}
@@ -590,6 +594,7 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
 function CurrencyEditor({ budgets, onSave, onClose }: { budgets: AgentBudgets; onSave: (budgets: AgentBudgets) => Promise<void>; onClose: () => void }) {
     const t = useAgenticoI18n();
     const [draft, setDraft] = useState({ code: budgets.currency?.code ?? 'USD', rate: String(budgets.currency?.perUsd ?? 1) });
+    const currencyDirty = useDirty(draft);
     const [error, setError] = useState<string | null>(null);
     const save = async () => {
         const code = draft.code.trim().toUpperCase();
@@ -609,7 +614,7 @@ function CurrencyEditor({ budgets, onSave, onClose }: { budgets: AgentBudgets; o
         }
     };
     return (
-        <Modal title={t.currencyTitle} size="md" position="right" onClose={onClose} onSave={save}>
+        <Modal title={t.currencyTitle} size="md" position="right" onClose={onClose} footer={<SaveFooter dirty={currencyDirty} onSave={save} onCancel={onClose} />}>
             {error && <Alert variant="danger">{error}</Alert>}
             <Form appearance="empty" showNotice={false} defaultValues={draft}>
                 <div className="space-y-3">

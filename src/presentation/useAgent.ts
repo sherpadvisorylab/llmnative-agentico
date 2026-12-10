@@ -378,6 +378,8 @@ export function useAgent<TParams, TContext, TResult>(
             return (at >= 0 ? log.slice(0, at) : log).filter((entry) => entry.status !== 'running');
         },
         ...(options.agent ? { agent: options.agent } : {}),
+        // The effort the person chose for their chats comes before the project's (the chat only).
+        ...(options.agent === 'chat' ? { reasoning: () => settingsRef.current.reasoning } : {}),
     }) : undefined), [definition, harness, options.agent]); // eslint-disable-line react-hooks/exhaustive-deps
     // An agent with an executor of its own alongside the AI catalog offers the models of the harness too (the
     // subscriptions on the runner): a turn on one of them goes to the harness, with the brief, tools and parsing of
@@ -433,7 +435,9 @@ export function useAgent<TParams, TContext, TResult>(
         // The model the person picked stays, while it is still offered: a new chat does not take it back to the default.
         // CR-047: the project's choice for this agent comes before the one the person used last.
         const project = executor?.projectModel?.(params);
-        const kept = [chosen, project, remoteModelRef.current, rememberedModel()].find((model) => !!model && offered.some((item) => item.value === model));
+        // The model the person chose for their chats (Chat › Your chats) comes before the project's.
+        const personal = options.agent === 'chat' ? settingsRef.current.defaultModel : undefined;
+        const kept = [chosen, personal, project, remoteModelRef.current, rememberedModel()].find((model) => !!model && offered.some((item) => item.value === model));
         if (kept && kept === chosen) rememberModel(kept);
         setRemoteModel(kept ?? executor?.defaultModel?.(params) ?? fallback ?? '');
     };

@@ -744,6 +744,21 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             }
         }
 
+        // ── The subagents the chat of the organization does not offer (prototype "Sotto agenti in chat"): read by its
+        // people, set by its admin ──
+        if (area === 'chat-agents' && !id) {
+            if (method === 'GET') return json(200, { off: (await namespaceRecord(own)).chatAgentsOff ?? [] });
+            if (method === 'PUT') {
+                need(identity, 'admin');
+                const given = (await body(request)).off;
+                if (!Array.isArray(given) || given.length > 200 || given.some((item) => typeof item !== 'string' || !/^[A-Za-z0-9_.-]{1,100}$/.test(item))) throw new HttpError(400, 'off: the ids of subagents');
+                const off = [...new Set(given as string[])].sort();
+                const { chatAgentsOff: _before, ...rest } = await namespaceRecord(own);
+                await records.put(NAMESPACES, { ...rest, ...(off.length ? { chatAgentsOff: off } : {}) });
+                log('chat agents set', { namespace: own, off: off.length, by: identity.user.id });
+                return json(200, { off });
+            }
+        }
         // ── CR-042: the default model and effort of the Cloud of the organization: read by its people, set by its admin ──
         if (area === 'cloud-default' && !id) {
             if (method === 'GET') return json(200, { default: (await namespaceRecord(own)).cloudDefault ?? null });

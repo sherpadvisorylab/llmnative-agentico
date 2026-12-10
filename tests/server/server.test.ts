@@ -482,6 +482,18 @@ describe('CR-031: app, organization, project', () => {
 });
 
 
+describe('the subagents in chat of a workspace', () => {
+    it('are read by everyone in the organization and turned off by its admin', async () => {
+        const { call } = setup();
+        expect((await call(ana, 'GET', '/chat-agents')).json).toEqual({ off: [] });
+        expect((await call(ana, 'PUT', '/chat-agents', { off: ['theme'] })).status).toBe(403);
+        expect((await call(admin, 'PUT', '/chat-agents', { off: 'theme' })).status).toBe(400);
+        expect((await call(admin, 'PUT', '/chat-agents', { off: ['theme', 'redirects', 'theme'] })).json).toEqual({ off: ['redirects', 'theme'] });
+        expect((await call(ana, 'GET', '/chat-agents')).json).toEqual({ off: ['redirects', 'theme'] });
+        expect((await call(admin, 'PUT', '/chat-agents', { off: [] })).json).toEqual({ off: [] });
+    });
+});
+
 describe('CR-047: where each project works', () => {
     const ana2: AgenticoIdentity = { user: { id: 'ana' }, role: 'member', app: 'cms', organization: 'acme', project: 'example.com' };
     const admin2: AgenticoIdentity = { user: { id: 'adele' }, role: 'admin', app: 'cms', organization: 'acme', project: 'example.com' };

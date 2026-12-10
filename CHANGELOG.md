@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-10
+
+### Added
+- Chat as the prototype: "Your chats" (model and effort in one picker — a Default badge on the project's choice when you
+  choose none — titles by the model, events of the other agents; only for you) and "Subagents in chat" (one switch
+  per subagent and one for all, for the whole workspace, set by its admin: `GET/PUT /chat-agents`,
+  `backend.chatAgents`). A subagent turned off is neither offered nor loadable in the chat, unless the chat is scoped
+  to it. The model and effort you choose apply to the chat on the runner too, before the project's.
+
+### Changed
+- Every Save of Agentico is on only once something changed (`useDirty`, `SaveFooter`).
+- The picker of model and effort lines up with the right of its button where it sits on the right (`position`).
+- The Chat tab no longer lists the providers a chat may use (the picker shows the models of the runner and the Cloud).
+
 ## [0.56.1] - 2026-12-10
 
 ### Added

@@ -94,16 +94,17 @@ export function OrchestratorRunner({ userGoal, resume }: {
     const dismissedRef = useRef(false);
 
     // CR-033: where the person is now, read when a message is sent (the session follows the page).
-    const liveRef = useRef({ pageContext: sidebar.pageContext, route: sidebar.route });
-    liveRef.current = { pageContext: sidebar.pageContext, route: sidebar.route };
+    const liveRef = useRef({ pageContext: sidebar.pageContext, route: sidebar.route, off: sidebar.chatAgentsOff });
+    liveRef.current = { pageContext: sidebar.pageContext, route: sidebar.route, off: sidebar.chatAgentsOff };
     const paramsNow = useCallback((): OrchestratorAgentParams => {
-        const { pageContext, route } = liveRef.current;
+        const { pageContext, route, off } = liveRef.current;
         return {
             userGoal,
             pageContext,
             scopedSubagentId: scopedSubagentIdRef.current ?? null,
             // CR-023: what the routing offers on the current path.
             route: route ? { subagentIds: route.subagentIds, toolNames: route.toolNames, toolsOf: route.toolsOf } : null,
+            ...(off.length ? { off } : {}),
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);

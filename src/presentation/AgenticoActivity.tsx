@@ -9,6 +9,7 @@ import type { AgentActivity, AgentReview } from '../domain/agentActivity';
 import type { AgentRun } from '../domain/agentRun';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
 import { alertText, money, reasonOf, type AgenticoCurrency } from './activityFormat';
+import { SaveFooter } from './saveState';
 
 function useClient(backend: AgenticoBackend): AgenticoActivityClient | null {
     return backend.activity ?? null;
@@ -50,7 +51,7 @@ function CorrectionEditor({ initial, onSave, onClose }: { initial: unknown; onSa
         }
     };
     return (
-        <Modal title={t.activityCorrect} size="lg" position="right" stackedBehind onClose={onClose} onSave={save}>
+        <Modal title={t.activityCorrect} size="lg" position="right" stackedBehind onClose={onClose} footer={<SaveFooter dirty={text !== pretty(initial)} onSave={save} onCancel={onClose} />}>
             <p className="mb-2 text-sm text-muted-foreground">{t.activityCorrectHelp}</p>
             {error && <Alert variant="danger">{error}</Alert>}
             <Form appearance="empty" showNotice={false} defaultValues={{ corrected: text }}>

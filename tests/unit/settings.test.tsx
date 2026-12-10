@@ -117,7 +117,9 @@ describe('the settings modal', () => {
         fireEvent.click(within(dialog).getByText('Connectors'));
         expect(await within(dialog).findByText('Anthropic')).toBeInTheDocument();
         fireEvent.click(within(dialog).getByText('Chats'));
-        fireEvent.click(within(dialog).getByLabelText(/The model writes the titles/));
+        // As the prototype: Save is on only once something changed.
+        expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+        fireEvent.click(within(dialog).getByLabelText('Titles written by the model'));
         fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
         await waitFor(() => expect(store.save).toHaveBeenCalled());
         expect(store.values).toMatchObject({ chatTitles: false });
@@ -135,12 +137,14 @@ describe('the settings modal', () => {
         fireEvent.click(screen.getByText('open'));
         const dialog = await screen.findByRole('dialog');
         fireEvent.click(within(dialog).getByText('Chats'));
-        const select = within(dialog).getByLabelText('The model chats start with') as HTMLSelectElement;
-        const options = Array.from(select.querySelectorAll('option')).map((option) => option.textContent);
-        expect(options).toEqual(expect.arrayContaining(['Vertex AI / gemini-flash', 'Runner / haiku']));
+        // One picker of model and effort (the prototype), the models of the host under their group.
+        const picker = within(dialog).getByLabelText('Model and effort');
+        fireEvent.click(within(picker).getAllByRole('button')[0]);
+        expect(await screen.findByText('gemini-flash')).toBeInTheDocument();
+        expect(screen.getByText('Vertex AI')).toBeInTheDocument();
         // Not the AI catalog of the browser.
-        expect(options.some((text) => text?.startsWith('ONE'))).toBe(false);
-        fireEvent.change(select, { target: { value: 'runner/claude-code:haiku' } });
+        expect(screen.queryByText(/^ONE/)).toBeNull();
+        fireEvent.click(screen.getByText('haiku'));
         fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
         await waitFor(() => expect(store.values).toMatchObject({ defaultModel: 'runner/claude-code:haiku' }));
     });
