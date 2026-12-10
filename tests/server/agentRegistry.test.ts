@@ -26,9 +26,9 @@ function setup() {
     const stores = memoryStores();
     const saved: string[] = [];
     const tools: AgentServerTool[] = [
-        { name: 'save_note', description: 'Saves', effect: 'write', inputSchema: { type: 'object', required: ['text'], properties: { text: { type: 'string' } } }, execute: async (input) => { saved.push(String(input.text)); return { saved: true }; } },
-        { name: 'read_notes', description: 'Reads', effect: 'read', inputSchema: { type: 'object' }, execute: async () => saved },
-        { name: 'delete_all', description: 'Not of the noter', effect: 'write', inputSchema: { type: 'object' }, execute: async () => { saved.length = 0; } },
+        { name: 'save_note', description: 'Saves', effect: 'write', inputSchema: { type: 'object', required: ['text'], properties: { text: { type: 'string' } } }, outputSchema: { type: 'object', properties: { saved: { type: 'boolean' } } }, execute: async (input) => { saved.push(String(input.text)); return { saved: true }; } },
+        { name: 'read_notes', description: 'Reads', effect: 'read', inputSchema: { type: 'object' }, outputSchema: { type: 'array', items: { type: 'string' } }, execute: async () => saved },
+        { name: 'delete_all', description: 'Not of the noter', effect: 'write', inputSchema: { type: 'object' }, outputSchema: {}, execute: async () => { saved.length = 0; } },
     ];
     let rule: 'apply' | 'queue' = 'queue';
     let who: AgentIdentityLike = { user: { id: 'app' }, role: 'platform', app: 'crm', organization: 'acme' };

@@ -578,6 +578,9 @@ export function createActivity(options: AgentActivityOptions) {
                 }
                 try {
                     const output = await tool.execute(write.input, { request });
+                    // CR-049: an answer out of the contract of the tool is not applied as done.
+                    const out = agentSchemaError(tool.outputSchema, output, `${write.tool} output`);
+                    if (out) throw new Error(out);
                     applied.push({ tool: write.tool, ok: true, ...(output !== undefined ? { output: json(output) } : {}) });
                 } catch (failure) {
                     applied.push({ tool: write.tool, ok: false, error: String((failure as Error)?.message ?? failure).slice(0, 300) });

@@ -37,7 +37,7 @@ const definition: Definition = {
     buildFollowUpPrompt: (text, params) => `[${params.page}] ${text}`,
     parseResponse: (raw) => (raw.trim() ? { text: raw.trim() } : null),
     fallback: () => ({ text: 'no model' }),
-    getTools: (params) => [{ name: `tool_${params.page}`, description: 'A tool of the page.', inputSchema: z.object({}), execute: async () => ({}) }],
+    getTools: (params) => [{ name: `tool_${params.page}`, description: 'A tool of the page.', inputSchema: z.object({}), outputSchema: z.object({}), effect: 'read', execute: async () => ({}) }],
 };
 
 const wrapper = ({ children }: { children: React.ReactNode }) => <I18nProvider>{children}</I18nProvider>;

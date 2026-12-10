@@ -38,6 +38,8 @@ const definition = (): Definition => ({
         name: 'draft_cr',
         description: 'Drafts a CR',
         inputSchema: z.object({ title: z.string() }),
+        outputSchema: z.object({ drafted: z.boolean() }),
+        effect: 'write',
         execute: async () => ({ drafted: true }),
         card: (input) => ({
             id: 'draft', title: String(input.title), badge: { label: 'Feature' }, body: 'Sign in with SSO.', details: '## Summary\n\nSign in with SSO.',

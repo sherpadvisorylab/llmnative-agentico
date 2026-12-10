@@ -28,5 +28,17 @@ export function registerCrossAgentTools(...toolFactories: CrossAgentToolFactory[
 }
 
 export function createCrossAgentTools(context: CrossAgentToolContext): AgentTool[] {
-    return factories.flatMap((factory) => factory(context));
+    const tools = factories.flatMap((factory) => factory(context));
+    // CR-049: a tool keeps the contract of a CLI — input and output schemas, its effect (an app in JavaScript has no
+    // compiler to tell it).
+    for (const tool of tools) {
+        const zod = (schema: unknown) => !!schema && typeof (schema as { safeParse?: unknown }).safeParse === 'function';
+        const problems = [
+            ...(zod(tool.inputSchema) ? [] : ['inputSchema: a Zod schema']),
+            ...(zod(tool.outputSchema) ? [] : ['outputSchema: a Zod schema']),
+            ...(tool.effect === 'read' || tool.effect === 'write' ? [] : ['effect: read or write']),
+        ];
+        if (problems.length) throw new Error(`Agentico: the tool ${tool.name} breaks its contract — ${problems.join('; ')}`);
+    }
+    return tools;
 }

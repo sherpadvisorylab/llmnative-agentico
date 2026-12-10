@@ -54,6 +54,40 @@
 | [CR-045](#cr-045--il-nome-del-runner-segue-lindirizzo-finché-non-lo-scegli) | Il nome del runner segue l'indirizzo finché non lo scegli | Bassa | CR-042 | 🔄 |
 | [CR-047](#cr-047--progetti-come-il-prototipo-dove-gira-memorie-budget-e-soglie-per-progetto-via-la-pagina-budget) | Progetti come il prototipo: dove gira, memorie, budget e soglie per progetto; via la pagina Budget | Alta | CR-041, CR-043, CR-046 | 🔄 |
 | [CR-048](#cr-048--il-contratto-di-un-comando-è-ingresso-e-uscita-outputschema-obbligatorio) | Il contratto di un comando è ingresso e uscita: `outputSchema` obbligatorio | Alta | CR-035 | ✅ |
+| [CR-049](#cr-049--un-tool-è-una-cli-ingresso-uscita-ed-effetto-dichiarati) | Un tool è una CLI: ingresso, uscita ed effetto dichiarati | Alta | CR-048 | 🔄 |
+
+---
+
+## CR-049 — Un tool è una CLI: ingresso, uscita ed effetto dichiarati
+
+**Stato:** 🔄 in progress (10/12/2026)
+**Priorità:** Alta
+**Dipende da:** CR-048
+
+### Motivazione
+
+I tool sono di fatto delle CLI (argomenti in ingresso, codice deterministico), ma solo l'ingresso era dichiarato: l'uscita
+no (il browser) o facoltativa (il server), l'effetto solo sul server. La pagina Tools del prototipo mostra effetto,
+parametri e risultato. Decisione dell'utente (10/12/2026): il contratto di un tool come quello di una CLI, obbligatorio,
+senza alias, con la migrazione dei tre verticali.
+
+### Scope
+
+1. `AgentTool`: `outputSchema` (Zod) ed `effect` obbligatori; `AgentServerTool`: `outputSchema` obbligatorio.
+2. L'uscita di un tool è validata su ogni percorso (harness, chat, gate del server, scritture approvate): fuori contratto è
+   un errore del tool, mai dato al modello. Un tool senza contratto è rifiutato alla creazione (browser) e all'avvio del
+   server.
+3. `renderToolCli`: l'help del tool come CLI, dai suoi schemi.
+4. Pagina Tools come il prototipo: ricerca, filtro per effetto, tabella; la modale con parametri, risultato, chi lo usa
+   (switch), l'help CLI.
+5. Migrazione di CMS, playbook e CRM Consuletica.
+
+### Criteri di accettazione
+
+- [x] AC1 — Senza uscita o effetto un tool non compila ed è rifiutato a runtime; un'uscita fuori contratto è un errore.
+- [x] AC2 — L'help CLI di un tool viene dai suoi schemi.
+- [x] AC3 — Pagina Tools come il prototipo.
+- [ ] AC4 — CMS, playbook e CRM Consuletica migrati, con i loro test verdi.
 
 ---
 

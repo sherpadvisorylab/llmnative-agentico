@@ -15,6 +15,7 @@ import { importFromHost, type AgenticoHostImport } from './importFromHost';
 import { AgentRegistryError, createAgentRegistry, type AgentCode, type AgentEntry, type AgentScope } from './agentRegistry';
 import type { AgentRunRequest } from '../domain/agentRun';
 import type { AgentSpec } from '../domain/agentSpec';
+import { checkAgentSchema } from '../domain/agentSchema';
 import { AgentActivityError, createActivity, REVIEWER_AGENT, type AgentActivityFilter, type AgentActivityOptions, type AgentActivityViewer } from './activity';
 import { createFleet, FleetError, NAMESPACES, type NamespaceRecord, type RunnerConnection, type RunnerDefault, type RunnerEntry, type RunnerViewer } from './runners';
 import { CLOUD_PLACE, cleanProjectSettings, type MemoryPlace, type ProjectSettings } from '../domain/projectSettings';
@@ -181,6 +182,16 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
     };
 
     // CR-035: the registry of the agents and their executor.
+    // CR-049: a tool of the app keeps the contract of a CLI — input and output schemas, its effect — checked at the
+    // start (an app in JavaScript has no compiler to tell it).
+    for (const tool of options.agents?.tools ?? []) {
+        const problems = [
+            ...(tool.effect === 'read' || tool.effect === 'write' ? [] : [`${tool.name}.effect: read or write`]),
+            ...checkAgentSchema(tool.inputSchema, `${tool.name}.inputSchema`),
+            ...checkAgentSchema(tool.outputSchema, `${tool.name}.outputSchema`),
+        ];
+        if (problems.length) throw new Error(`Agentico: the tool ${tool.name} breaks its contract — ${problems.join('; ')}`);
+    }
     const agentRegistry = options.agents ? createAgentRegistry({ records, code: options.agents.code ?? [], ...(options.now ? { now: () => new Date(options.now!()) } : {}), log }) : null;
     // CR-036: the card of an agent where the request is, and the Reviewer of Agentico (never one of the registry).
     const cardOf = async (id: string, request: AgentRunRequest): Promise<AgentSpec | undefined> => {

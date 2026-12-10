@@ -11,7 +11,6 @@ import {
     Alert,
     Badge,
     Card,
-    Checklist,
     DangerZone,
     Form,
     Icon,
@@ -30,6 +29,8 @@ import { useEffortLabel } from './ModelEffortPicker';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import type { AgenticoAgentCard } from '../backend/agenticoBackend';
 import { toJsonSchema } from '../domain/mcpTool';
+import { renderToolCli } from '../domain/cli/renderToolCli';
+import type { AgentTool } from '../domain/agentDefinition';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
 import { findSubagentManifest, getSubagentRegistry } from '../domain/subagentRegistry';
 import { createCrossAgentTools } from '../domain/crossAgentTools';
@@ -48,7 +49,7 @@ import { useAgentico } from './AgenticoContext';
 interface KnownSubagent { id: string; label: string; description: string; icon?: string; version?: string; onlyWhenAnchored?: boolean; crossAgentToolIds?: string[] }
 interface Known {
     subagents: KnownSubagent[];
-    tools: { name: string; description: string }[];
+    tools: Array<Pick<AgentTool, 'name' | 'description' | 'inputSchema' | 'outputSchema' | 'effect'>>;
     toolNames: string[];
 }
 
@@ -56,7 +57,7 @@ interface Known {
 function useKnown(): Known {
     return useMemo(() => {
         const subagents = getSubagentRegistry().map((m) => ({ id: m.id, label: m.label, description: m.description, icon: m.icon, ...(m.version ? { version: m.version } : {}), onlyWhenAnchored: m.onlyWhenAnchored, crossAgentToolIds: m.crossAgentToolIds }));
-        const tools = createCrossAgentTools({ attachmentsRef: undefined, collected: {}, proxyFetch }).map((tool) => ({ name: tool.name, description: tool.description }));
+        const tools = createCrossAgentTools({ attachmentsRef: undefined, collected: {}, proxyFetch }).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, outputSchema: tool.outputSchema, effect: tool.effect }));
         return { subagents, tools, toolNames: tools.map((tool) => tool.name) };
     }, []);
 }
@@ -473,22 +474,34 @@ export function AgenticoSubagentsSettings({ onStack }: RoutingTabProps) {
 
 // ── Tools ───────────────────────────────────────────────────────────────────────────────────────
 
-function ToolEditor({ t, tool, routing, known, onSave, onClose }: {
+/** A tool of the app as the panel knows it: its contract as a CLI (CR-049). */
+type KnownTool = Known['tools'][number];
+
+/**
+ * A tool (prototype `toolModal`): what it does and its effect, its parameters and its result from its schemas, its help
+ * as a CLI; then its setting — the subagents that use it (all of them, or one switch each) — saved with Save, on only
+ * once something changed.
+ */
+function ToolModal({ t, tool, routing, known, editable, onSave, onClose }: {
     t: AgenticoDict;
-    tool: { name: string; description: string };
+    tool: KnownTool;
     routing: AgenticoRouting;
     known: Known;
+    editable: boolean;
     onSave: (next: AgenticoRouting) => Promise<void>;
     onClose: () => void;
 }) {
     const usersNow = known.subagents.filter((s) => (routing.subagents?.[s.id]?.tools ?? s.crossAgentToolIds ?? []).includes(tool.name)).map((s) => s.id);
     const [everywhere, setEverywhere] = useState(!!routing.tools?.[tool.name]?.everywhere);
     const [users, setUsers] = useState<string[]>(usersNow);
-    const toolDirty = useDirty({ everywhere, users: [...users].sort() });
+    const dirty = useDirty({ everywhere, users: [...users].sort() });
     const [errors, setErrors] = useState<string[]>([]);
-    const defaults = useMemo(() => ({ everywhere: everywhere ? 'true' : '', users }), // filled once
+    const formDefaults = useMemo(() => ({
+        everywhere: everywhere ? 'true' : '',
+        ...Object.fromEntries(known.subagents.map((s) => [`user_${s.id}`, usersNow.includes(s.id) ? 'on' : ''])),
+        // The form is filled once.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        []);
+    }), []);
 
     const save = async () => {
         // The relation is kept on the subagent side: only the subagents whose use changes get an entry.
@@ -509,61 +522,134 @@ function ToolEditor({ t, tool, routing, known, onSave, onClose }: {
         }
     };
 
+    const section = (title: React.ReactNode) => <h4 className="mt-2 text-sm font-semibold">{title}</h4>;
     return (
-        <EditorModal title={interpolate(t.routingEditOf, { label: toolLabel(tool.name) })} dirty={toolDirty} onClose={onClose} onSave={save} errors={errors}>
-            <p className="text-sm text-muted-foreground">{tool.description}</p>
-            <Form appearance="empty" showNotice={false} defaultValues={defaults}>
-                <div className="space-y-4">
-                    <Switch name="everywhere" label={t.routingFieldAllSubagents} valueChecked="true" onChange={({ value }) => setEverywhere(Boolean(value))} />
-                    {!everywhere && (
-                        <Checklist
-                            name="users"
-                            label={t.routingFieldUsedBy}
-                            options={known.subagents.map((s) => ({ value: s.id, label: s.label }))}
-                            onChange={({ value }) => setUsers(Array.isArray(value) ? value.map(String) : value ? [String(value)] : [])}
-                        />
-                    )}
-                </div>
-            </Form>
-        </EditorModal>
+        <Modal
+            title={<span className="font-mono">{tool.name}</span>}
+            header={<span className="text-sm text-muted-foreground">{t.toolsTool}</span>}
+            position="right"
+            size="xl"
+            onClose={onClose}
+            footer={editable ? <SaveFooter dirty={dirty} onSave={save} onCancel={onClose} /> : <ActionButton variant="link" label={t.settingsClose} onClick={onClose} />}
+        >
+            <div className="flex flex-col gap-4">
+                <p className="max-w-prose whitespace-pre-line text-sm">{tool.description}</p>
+                <span><EffectBadge t={t} effect={tool.effect} /></span>
+                <section className="flex flex-col gap-2" data-section="params">
+                    {section(t.toolsParams)}
+                    <FieldTable t={t} fields={fieldsOf(toJsonSchema(tool.inputSchema))} />
+                </section>
+                <section className="flex flex-col gap-2" data-section="result">
+                    {section(t.toolsResult)}
+                    <FieldTable t={t} fields={fieldsOf(toJsonSchema(tool.outputSchema))} />
+                </section>
+                <Form appearance="empty" showNotice={false} defaultValues={formDefaults} onSubmit={() => false}>
+                    <section className="flex flex-col gap-2" aria-label={t.toolsUsedBy}>
+                        {section(t.toolsUsedBy)}
+                        <Switch name="everywhere" label={t.routingFieldAllSubagents} valueChecked="true" disabled={!editable} onChange={({ value }) => setEverywhere(Boolean(value))} />
+                        {!everywhere && (
+                            <div className="divide-y divide-border rounded-lg border border-border bg-card">
+                                {known.subagents.map((s) => (
+                                    <div key={s.id} className="flex items-center gap-3 px-4 py-2.5" data-user={s.id}>
+                                        <Icon name={s.icon || 'bot'} size={16} className="shrink-0 text-primary" />
+                                        <span className="min-w-0 flex-1 text-sm">{s.label}</span>
+                                        <Switch
+                                            name={`user_${s.id}`}
+                                            valueChecked="on"
+                                            ariaLabel={s.label}
+                                            disabled={!editable}
+                                            inheritWrapperClassName={false}
+                                            wrapperClassName="m-0"
+                                            onChange={({ value }) => setUsers((all) => (value ? [...new Set([...all, s.id])] : all.filter((id) => id !== s.id)))}
+                                        />
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </section>
+                </Form>
+                <section className="flex flex-col gap-2" data-section="cli">
+                    {section(t.toolsCli)}
+                    <pre className="overflow-x-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-xs">{renderToolCli(tool)}</pre>
+                </section>
+                {errors.map((error, i) => <p key={i} className="text-sm text-destructive">{error}</p>)}
+            </div>
+        </Modal>
     );
 }
 
+function EffectBadge({ t, effect }: { t: AgenticoDict; effect: 'read' | 'write' }) {
+    return <Badge variant={effect === 'write' ? 'warning' : 'light'}>{effect === 'write' ? t.toolsWrite : t.toolsRead}</Badge>;
+}
+
+/**
+ * The tools of the app (prototype `tools`): searched by name and description, filtered by effect; one row each — the
+ * tool, its effect, the subagents that use it — and a click opens it.
+ */
 export function AgenticoToolsSettings({ onStack }: RoutingTabProps) {
-    const { t, route, state, known, persist, notices } = useRoutingEditor();
-    const shownTools = known.tools;
-    const [editing, setEditing] = useState<{ name: string; description: string } | null>(null);
-    const open = (tool: { name: string; description: string } | null) => { setEditing(tool); onStack?.(tool !== null); };
+    const { t, state, known, persist, notices } = useRoutingEditor();
+    const [query, setQuery] = useState('');
+    const [effect, setEffect] = useState<'all' | 'read' | 'write'>('all');
+    const [editing, setEditing] = useState<KnownTool | null>(null);
+    const open = (tool: KnownTool | null) => { setEditing(tool); onStack?.(tool !== null); };
+    const words = query.trim().toLowerCase();
+    const shown = known.tools.filter((tool) => (effect === 'all' || tool.effect === effect) && (!words || `${tool.name} ${tool.description}`.toLowerCase().includes(words)));
 
     return (
         <div className="space-y-4">
             {notices}
-            <p className="text-xs text-muted-foreground">{t.routingToolsIntro}</p>
-            {shownTools.map((tool) => {
-                const everywhere = !!state.routing.tools?.[tool.name]?.everywhere;
-                const users = known.subagents.filter((s) => subagentToolsOf(state.routing, s).includes(tool.name));
-                const here = route ? route.toolNames.includes(tool.name) : null;
-                return (
-                    <Box key={tool.name} onOpen={state.save ? () => open(tool) : null}>
-                        <div className="space-y-2">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-medium">{toolLabel(tool.name)}</span>
-                                <code className="text-xs text-muted-foreground">{tool.name}</code>
-                                {state.changes.tools?.[tool.name] && <Badge variant="warning">{t.routingModified}</Badge>}
-                                {here !== null && <Badge variant={here ? 'success' : 'secondary'} className="ml-auto">{here ? t.routingOffered : t.routingNotOffered}</Badge>}
-                            </div>
-                            <p className="text-xs text-muted-foreground">{tool.description}</p>
-                            <div className="flex flex-wrap items-center gap-1 text-xs">
-                                <span className="mr-1 text-muted-foreground">{t.routingUsedBy}</span>
-                                {everywhere && <Badge variant="primary">{t.routingAllSubagents}</Badge>}
-                                {!everywhere && users.length === 0 && <span>{t.routingNoSubagents}</span>}
-                                {!everywhere && users.map((s) => <Badge key={s.id} variant="primary">{s.label}</Badge>)}
-                            </div>
-                        </div>
-                    </Box>
-                );
-            })}
-            {editing && <ToolEditor t={t} tool={editing} routing={state.routing} known={known} onSave={persist} onClose={() => open(null)} />}
+            <div className="flex flex-wrap items-center gap-2">
+                <div className="min-w-[14rem] flex-1">
+                    <Form appearance="empty" showNotice={false} defaultValues={{ query: '' }} onSubmit={() => false}>
+                        <TextInput name="query" placeholder={t.toolsSearch} onChange={({ value }) => setQuery(String(value ?? ''))} />
+                    </Form>
+                </div>
+                {(['all', 'read', 'write'] as const).map((value) => (
+                    <ActionButton
+                        key={value}
+                        label={{ all: t.toolsAll, read: t.toolsRead, write: t.toolsWrite }[value]}
+                        variant={effect === value ? 'primary' : 'outline-secondary'}
+                        onClick={() => setEffect(value)}
+                    />
+                ))}
+            </div>
+            {known.tools.length === 0 && <Nothing text={t.toolsNone} />}
+            {known.tools.length > 0 && shown.length === 0 && <Nothing text={t.toolsNoMatch} />}
+            {shown.length > 0 && (
+                <Table
+                    columns={[
+                        { key: 'tool', label: t.toolsTool },
+                        { key: 'effect', label: t.toolsEffect },
+                        { key: 'users', label: t.toolsUsedBy },
+                        { key: 'open', label: '' },
+                    ]}
+                    records={shown.map((tool) => ({ _key: tool.name }))}
+                    onRowClick={(record) => open(known.tools.find((tool) => tool.name === record._key) ?? null)}
+                    renderCell={(record, key) => {
+                        const tool = known.tools.find((item) => item.name === record._key)!;
+                        const everywhere = !!state.routing.tools?.[tool.name]?.everywhere;
+                        const users = known.subagents.filter((s) => subagentToolsOf(state.routing, s).includes(tool.name));
+                        switch (key) {
+                            case 'tool': return (
+                                <div className="min-w-0" data-tool={tool.name}>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="font-mono text-sm font-medium">{tool.name}</span>
+                                        {state.changes.tools?.[tool.name] && <Badge variant="warning">{t.routingModified}</Badge>}
+                                    </div>
+                                    <div className="line-clamp-1 text-xs text-muted-foreground">{tool.description}</div>
+                                </div>
+                            );
+                            case 'effect': return <EffectBadge t={t} effect={tool.effect} />;
+                            case 'users': return everywhere
+                                ? <span className="text-xs text-muted-foreground">{t.routingAllSubagents}</span>
+                                : <span className="text-xs">{users.length ? users.map((s) => s.label).join(', ') : <span className="text-muted-foreground">{t.routingNoSubagents}</span>}</span>;
+                            case 'open': return <Icon name="chevron-right" size={16} className="text-muted-foreground" />;
+                            default: return null;
+                        }
+                    }}
+                />
+            )}
+            {editing && <ToolModal t={t} tool={editing} routing={state.routing} known={known} editable={Boolean(state.save)} onSave={persist} onClose={() => open(null)} />}
         </div>
     );
 }

@@ -48,6 +48,8 @@ export { cleanProjectSettings, CLOUD_PLACE } from './domain/projectSettings';
 export type { MemoryPlace, ProjectSettings } from './domain/projectSettings';
 export type { AgentActivity, AgentAlert, AgentAlertKind, AgentBudgets, AgentCorrection, AgentGuidelines, AgentModelPrice, AgentPricing, AgentProposal, AgentProposalStatus, AgentReview, AgentReviewStatus } from './domain/agentActivity';
 export { renderSubagentCli, renderRegistryCli } from './domain/cli/renderManifestCli';
+export { renderToolCli } from './domain/cli/renderToolCli';
+export { toolOutputError } from './domain/agentDefinition';
 export { applyMicroPrompts, MICRO_PROMPT_REGISTRY, SUMMARY_MICRO_PROMPT } from './domain/microPrompts';
 export type { MicroPrompt } from './domain/microPrompts';
 export {

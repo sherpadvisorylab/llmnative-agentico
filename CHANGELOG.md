@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-10
+
+### Changed (breaking)
+- A tool is a CLI (CR-049): `outputSchema` and `effect: 'read' | 'write'` are required in `AgentTool` (the browser,
+  Zod) and `outputSchema` in `AgentServerTool` (the server, `AgentSchema`). The answer of a tool is checked against its
+  output schema on every path (the harness, the chat, the gate of the server, the writes approved in review): out of
+  its contract it is an error of the tool and never reaches the model. A tool without its contract is refused when
+  the tools are made (browser) and at the start of the server (for an app in JavaScript).
+
+### Added
+- `renderToolCli(tool)`: the help of a tool as a CLI (name, description, effect, usage with its flags, params, output),
+  from its schemas. `toolOutputError(tool, output)`.
+- Tools as the prototype: searched and filtered by effect (All, Read, Write), one row per tool (name and what it does,
+  effect, who uses it); a row opens it — its parameters and its result from its schemas, who uses it (all the
+  subagents or one switch each, Save only once something changed), its help as a CLI.
+
 ## [0.58.0] - 2026-12-10
 
 ### Changed (breaking)

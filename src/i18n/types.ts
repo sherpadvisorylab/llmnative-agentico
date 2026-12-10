@@ -107,16 +107,12 @@ export interface AgenticoDict {
     routingNoContext: string;
     routingOfferedHere: string;
     routingNone: string;
-    routingOffered: string;
-    routingNotOffered: string;
     routingOnlyAnchored: string;
     routingNoRouting: string;
     routingEverywhere: string;
     routingNowhere: string;
     routingNoTools: string;
     routingModified: string;
-    routingToolsIntro: string;
-    routingUsedBy: string;
     routingAllSubagents: string;
     routingNoSubagents: string;
     routingPagesIntro: string;
@@ -396,7 +392,6 @@ export interface AgenticoDict {
     runnerUrlInvalid: string;
     runnerUrlTaken: string;
     routingFieldAllSubagents: string;
-    routingFieldUsedBy: string;
     routingFieldId: string;
     routingFieldIdFeedback: string;
     routingFieldLabel: string;
@@ -567,6 +562,19 @@ export interface AgenticoDict {
     subagentsRestoreText: string;
     subagentsRestoreConfirm: string;
     guidelinesProposeLinePlaceholder: string;
+    // CR-049: the Tools tab as the prototype
+    toolsTool: string;
+    toolsEffect: string;
+    toolsUsedBy: string;
+    toolsRead: string;
+    toolsWrite: string;
+    toolsAll: string;
+    toolsSearch: string;
+    toolsNone: string;
+    toolsNoMatch: string;
+    toolsParams: string;
+    toolsResult: string;
+    toolsCli: string;
 }
 
 declare module '@llmnative/react' {

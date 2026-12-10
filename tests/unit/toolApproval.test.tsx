@@ -41,13 +41,13 @@ const definition: Definition = {
     conversational: true,
     getTools: () => [
         {
-            name: 'close_cr', description: 'Closes a CR', inputSchema: z.object({ number: z.number() }),
+            name: 'close_cr', description: 'Closes a CR', inputSchema: z.object({ number: z.number() }), outputSchema: z.object({ closed: z.boolean() }), effect: 'write',
             needsApproval: true,
             describeApproval: (input) => `Close #${String(input.number)}`,
             execute: async (input) => { closed.push(Number(input.number)); return { closed: true }; },
         },
         {
-            name: 'comment_cr', description: 'Comments on a CR', inputSchema: z.object({ number: z.number() }),
+            name: 'comment_cr', description: 'Comments on a CR', inputSchema: z.object({ number: z.number() }), outputSchema: z.object({ commented: z.boolean() }), effect: 'write',
             execute: async (input) => { commented.push(Number(input.number)); return { commented: true }; },
         },
     ],

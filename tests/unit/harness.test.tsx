@@ -30,6 +30,8 @@ const publish: AgentTool = {
     name: 'publish',
     description: 'Publishes the page',
     inputSchema: z.object({ page: z.string() }),
+    outputSchema: z.object({ published: z.string() }),
+    effect: 'write',
     needsApproval: true,
     describeApproval: (input) => `publish ${String(input.page)}`,
     describeInvocation: (input) => `Publishing ${String(input.page)}`,
@@ -57,7 +59,7 @@ describe('a tool of the app called by a harness', () => {
         expect(execute).not.toHaveBeenCalled();
         expect(await runHostTool([publish], 'nope', {}, spy.turn, labels)).toMatchObject({ isError: true });
         expect(await runHostTool([publish], 'publish', { page: 3 }, spy.turn, labels)).toMatchObject({ isError: true });
-        const failing: AgentTool = { name: 'boom', description: '', inputSchema: z.object({}), execute: async () => { throw new Error('down'); } };
+        const failing: AgentTool = { name: 'boom', description: '', inputSchema: z.object({}), outputSchema: z.object({}), effect: 'read', execute: async () => { throw new Error('down'); } };
         expect(await runHostTool([failing], 'boom', {}, spy.turn, labels)).toEqual({ result: 'down', isError: true });
         expect(spy.steps.at(-1)?.status).toBe('error');
     });

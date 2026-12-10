@@ -55,7 +55,8 @@ export interface AgentServerTool {
     name: string;
     description: string;
     inputSchema: AgentSchema;
-    outputSchema?: AgentSchema;
+    /** CR-049: required — the answer of the tool is checked against it. */
+    outputSchema: AgentSchema;
     effect: 'read' | 'write';
     execute(input: Record<string, unknown>, run: { request: AgentRunRequest }): Promise<unknown>;
 }
@@ -105,7 +106,11 @@ export function createToolGate(input: {
                 writes.push({ tool: name, input: given });
                 return { queued: true };
             }
-            return tool.execute(given, { request: input.request });
+            const output = await tool.execute(given, { request: input.request });
+            // CR-049: an answer out of the contract of the tool is an error of the tool.
+            const out = agentSchemaError(tool.outputSchema, output, `${name} output`);
+            if (out) throw new Error(out);
+            return output;
         },
     };
 }

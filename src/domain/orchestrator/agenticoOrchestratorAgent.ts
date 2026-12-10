@@ -217,6 +217,11 @@ export function createOrchestratorAgentDefinition(
                     ...loadableTools.map((tool) => `- ${tool.name}: ${tool.description}`),
                 ].join('\n'),
                 inputSchema: z.object({ names: z.array(z.string()).describe('The names to load, from the list above.') }),
+                outputSchema: z.object({
+                    loaded: z.array(z.string()).describe('What is loaded now'),
+                    unknown: z.array(z.string()).optional().describe('The names asked that are none of the list'),
+                }),
+                effect: 'read',
                 describeInvocation: (input) => interpolate(labels.loading ?? 'Loading {names}', { names: ((input as { names?: string[] }).names ?? []).join(', ') }),
                 async execute(input) {
                     const names = (input as { names?: unknown }).names;
@@ -234,6 +239,9 @@ export function createOrchestratorAgentDefinition(
                     name: `${manifest.id}_${command.name}`,
                     description: `${manifest.label}: ${command.summary}`,
                     inputSchema: command.inputSchema,
+                    // The handoff answers only that the work is queued: the result of the command comes after this turn.
+                    outputSchema: z.object({ status: z.literal('queued'), note: z.string() }),
+                    effect: 'read' as const,
                     describeInvocation: () => interpolate(labels.preparing, { label: manifest.label }),
                     describeIntent: interpolate(labels.collecting, { label: manifest.label }),
                     async execute(input) {

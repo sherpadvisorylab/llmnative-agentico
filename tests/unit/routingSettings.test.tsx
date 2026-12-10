@@ -51,8 +51,8 @@ const wrap = (route: AgenticoRoute) => ({ children }: { children: React.ReactNod
 function registerAll() {
     registerSubagents([manifest('theme', 'Theme extractor', ['scrape_page']), manifest('redirects', 'Redirects manager', ['read_sitemap'])]);
     registerCrossAgentTools(() => [
-        { name: 'read_sitemap', description: 'Reads a sitemap.', inputSchema: z.object({}), execute: async () => ({}) },
-        { name: 'scrape_page', description: 'Scrapes a page.', inputSchema: z.object({}), execute: async () => ({}) },
+        { name: 'read_sitemap', description: 'Reads a sitemap.', inputSchema: z.object({ url: z.string().describe('The sitemap') }), outputSchema: z.object({ paths: z.array(z.string()).describe('The paths in it') }), effect: 'read', execute: async () => ({ paths: [] }) },
+        { name: 'scrape_page', description: 'Scrapes a page.', inputSchema: z.object({}), outputSchema: z.object({}), effect: 'write', execute: async () => ({}) },
     ]);
 }
 
@@ -132,6 +132,28 @@ describe('the tabs', () => {
         await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Save' })); });
         await waitFor(() => expect(store.save).toHaveBeenCalled());
         expect(store.save.mock.calls[0][0]).toEqual({ subagents: { redirects: { paths: ['^/redirects', '^/moved'], tools: ['read_sitemap', 'scrape_page'] } } });
+    });
+
+    it('Tools as the prototype (CR-049): filtered by effect; a row opens the tool, its parameters, result and help as a CLI; who uses it is saved', async () => {
+        registerAll();
+        const store = memoryStore();
+        render(<AgenticoToolsSettings />, { wrapper: wrap({ path: '/pages/home', defaults, store }) });
+        await waitFor(() => expect(store.load).toHaveBeenCalled());
+        expect(screen.getByText('read_sitemap').closest('tr')!.textContent).toContain('Redirects manager');
+        fireEvent.click(screen.getByRole('button', { name: 'Write' }));
+        expect(screen.queryByText('read_sitemap')).toBeNull();
+        expect(screen.getByText('scrape_page')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'All' }));
+        fireEvent.click(screen.getByText('read_sitemap'));
+        const dialog = await screen.findByRole('dialog');
+        expect(within(dialog).getByText('The sitemap')).toBeTruthy();
+        expect(within(dialog).getByText('The paths in it')).toBeTruthy();
+        expect(within(dialog).getByText(/USAGE\s+read_sitemap --url <string>/)).toBeTruthy();
+        expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+        fireEvent.click(within(dialog).getByLabelText('Theme extractor'));
+        await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Save' })); });
+        await waitFor(() => expect(store.save).toHaveBeenCalled());
+        expect(store.save.mock.calls[0][0].subagents?.theme?.tools).toEqual(['scrape_page', 'read_sitemap']);
     });
 
     it('Tools: a box per tool with the subagents that use it', async () => {

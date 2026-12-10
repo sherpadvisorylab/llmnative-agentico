@@ -43,6 +43,8 @@ function listTool(name: string) {
         name,
         description: 'Reads a long list.',
         inputSchema: z.object({}),
+        outputSchema: z.unknown(),
+        effect: 'read' as const,
         async execute() {
             context.collected.paths = ['/a', '/b', '/c'];
             return { count: 3 };

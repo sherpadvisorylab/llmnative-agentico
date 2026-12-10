@@ -20,7 +20,7 @@ import { useAgenticoSettings } from './AgenticoSettingsContext';
 import { useAgenticoHarness } from './harnessContext';
 import { createHarnessExecutor } from '../domain/harness';
 import type { AIAttachment, AIConversationTurn, AIModelDescriptor, AIProviderAdapter, AIToolResult } from '@llmnative/react';
-import type { AgentDefinition, AgentExecutorModel, AgentExecutorPartOptions, AgentExecutorStep, AgentModelGroupBadge, AgentTool, LatestAttachmentsRef, AgentRunOutcome } from '../domain/agentDefinition';
+import { toolOutputError, type AgentDefinition, type AgentExecutorModel, type AgentExecutorPartOptions, type AgentExecutorStep, type AgentModelGroupBadge, type AgentTool, type LatestAttachmentsRef, type AgentRunOutcome } from '../domain/agentDefinition';
 import {
     DEFAULT_REASONING_PART_ID, DEFAULT_TEXT_PART_ID, cardOutcomeNote, formatQuestionAnswers, messagePartsText, upsertMessagePart,
     type AgentCard, type AgentCardOutcome, type AgentCardPart, type AgentMessagePart, type AgentQuestion, type AgentQuestionAnswer, type AgentQuestionsAnswers, type AgentReasoningPart,
@@ -938,6 +938,12 @@ export function useAgent<TParams, TContext, TResult>(
                     }
                     try {
                         const output = await tool.execute(call.input);
+                        // CR-049: an answer out of the contract of the tool is an error, never given to the model.
+                        const wrong = toolOutputError(tool, output);
+                        if (wrong) {
+                            setEntryStatus(call.id, 'error');
+                            return { toolCallId: call.id, name: call.name, output: wrong, isError: true };
+                        }
                         setEntryStatus(call.id, 'done');
                         // CR-014: what the tool prepared, as a card of the chat with its actions.
                         const card = tool.card?.(call.input, output);

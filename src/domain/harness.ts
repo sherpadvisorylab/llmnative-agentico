@@ -15,6 +15,7 @@ import type {
     AgentTool,
     LatestAttachmentsRef,
 } from './agentDefinition';
+import { toolOutputError } from './agentDefinition';
 import { approvalOf, needsApproval, APPROVAL_PART_ID } from './approval';
 import type { EntityChatActivityEntry } from './entityChatStore';
 import { toJsonSchema } from './mcpTool';
@@ -126,6 +127,12 @@ export async function runHostTool(
     turn.onStep({ id: step, label, status: 'running' });
     try {
         const result = await tool.execute(values);
+        // CR-049: an answer out of the contract of the tool is an error, never given to the model.
+        const wrong = toolOutputError(tool, result);
+        if (wrong) {
+            turn.onStep({ id: step, label, status: 'error' });
+            return { result: wrong, isError: true };
+        }
         turn.onStep({ id: step, label, status: 'done' });
         const card = tool.card?.(values, result);
         if (card) turn.onCard?.(card);

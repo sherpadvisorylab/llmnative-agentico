@@ -166,7 +166,7 @@ describe('validateAgenticoRouting', () => {
     });
 });
 
-const tool = (name: string) => ({ name, description: name, inputSchema: z.object({}), execute: async () => ({}) });
+const tool = (name: string) => ({ name, description: name, inputSchema: z.object({}), outputSchema: z.object({}), effect: 'read' as const, execute: async () => ({}) });
 
 describe('orchestrator under routing', () => {
     afterEach(() => { registerCrossAgentTools(); registerSubagents([]); });

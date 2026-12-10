@@ -52,7 +52,7 @@ function setup(options: { answers?: Answer[]; clock?: { at: string }; activity?:
     const model = scripted(options.answers ?? []);
     const saved: string[] = [];
     const tools: AgentServerTool[] = [
-        { name: 'save_note', description: 'Saves', effect: 'write', inputSchema: { type: 'object', required: ['text'], properties: { text: { type: 'string' } } }, execute: async (input) => { saved.push(String(input.text)); return { saved: true }; } },
+        { name: 'save_note', description: 'Saves', effect: 'write', inputSchema: { type: 'object', required: ['text'], properties: { text: { type: 'string' } } }, outputSchema: { type: 'object', properties: { saved: { type: 'boolean' } } }, execute: async (input) => { saved.push(String(input.text)); return { saved: true }; } },
     ];
     const cards: Record<string, AgentSpec> = { [classifier.id]: classifier, [noter.id]: noter };
     const alerts: AgentAlert[] = [];

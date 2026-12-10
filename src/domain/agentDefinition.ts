@@ -35,6 +35,11 @@ export interface AgentTool {
     /** Zod, non JSON Schema — sorgente unica di validazione/tipi. Serializzato a JSON
      * Schema solo al bordo del provider AI (useAgent.ts), mai qui. */
     inputSchema: z.ZodType;
+    /** CR-049: what the tool answers, as a CLI declares its output — required; the answer is checked against it (an
+     * answer out of the contract is an error of the tool, never given to the model). */
+    outputSchema: z.ZodType;
+    /** CR-049: whether the tool only reads or changes something (a write). */
+    effect: 'read' | 'write';
     execute: (input: Record<string, unknown>) => Promise<unknown>;
     /** Etichetta human-friendly per la UI mentre il tool gira (es. "Ricontrollo
      * https://example.com/about…") — puramente deterministica/locale, MAI generata
@@ -272,4 +277,13 @@ export interface AgentExecutor<TParams, TContext, TResult> {
      * `reasoning` on each of its requests, @llmnative/react 1.46); absent: the default of the model.
      */
     catalogReasoning?(params: TParams, provider: string): 'low' | 'medium' | 'high' | 'max' | undefined;
+}
+
+/**
+ * CR-049: what is wrong with the answer of a tool against its `outputSchema` (null: it keeps its contract). An answer out
+ * of the contract is an error of the tool: it never reaches the model.
+ */
+export function toolOutputError(tool: Pick<AgentTool, 'name' | 'outputSchema'>, output: unknown): string | null {
+    const checked = tool.outputSchema.safeParse(output);
+    return checked.success ? null : `The answer of ${tool.name} is out of its contract: ${checked.error.issues.map((issue) => `${issue.path.join('.') || '$'} ${issue.message}`).join('; ')}`;
 }
