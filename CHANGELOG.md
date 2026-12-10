@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.1] - 2026-12-10
+
+### Changed
+- The fields of a contract (Parameters, Result, Input, Output; the help of a tool as a CLI) explode nested objects,
+  lists of objects and maps of objects, each under its parent (`fonts[].family`, `ci.status`, `rows{}.code`): the shape of
+  every element is said, not only `object[]` (`schemaFields`).
+
 ## [0.59.0] - 2026-12-10
 
 ### Changed (breaking)

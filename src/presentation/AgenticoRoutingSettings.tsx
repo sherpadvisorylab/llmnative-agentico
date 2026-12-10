@@ -29,6 +29,7 @@ import { useEffortLabel } from './ModelEffortPicker';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import type { AgenticoAgentCard } from '../backend/agenticoBackend';
 import { toJsonSchema } from '../domain/mcpTool';
+import { schemaFields, type SchemaField } from '../domain/schemaFields';
 import { renderToolCli } from '../domain/cli/renderToolCli';
 import type { AgentTool } from '../domain/agentDefinition';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
@@ -170,25 +171,8 @@ function EditorModal({ title, titleBefore, onClose, onSave, onRestore, errors, c
 // ── Subagents ───────────────────────────────────────────────────────────────────────────────────
 
 /** A field of the input or the output of a command, as its schema says it. */
-type SchemaField = { name: string; type: string; required: boolean; note?: string };
-
-/** The fields of a JSON Schema of an object: name, type, required, description. */
-function fieldsOf(schema: Record<string, unknown> | undefined): SchemaField[] {
-    const properties = (schema?.properties ?? {}) as Record<string, Record<string, unknown>>;
-    const required = Array.isArray(schema?.required) ? (schema!.required as string[]) : [];
-    const typeOf = (property: Record<string, unknown>): string => {
-        if (Array.isArray(property.enum)) return (property.enum as unknown[]).map(String).join(' | ');
-        const type = Array.isArray(property.type) ? (property.type as string[]).filter((item) => item !== 'null').join(' | ') : String(property.type ?? (property.anyOf ? 'any' : 'object'));
-        if (type === 'array') return `${typeOf((property.items ?? {}) as Record<string, unknown>)}[]`;
-        return property.format ? `${type} (${String(property.format)})` : type;
-    };
-    return Object.entries(properties).map(([name, property]) => ({
-        name,
-        type: typeOf(property),
-        required: required.includes(name),
-        ...(typeof property.description === 'string' ? { note: property.description } : {}),
-    }));
-}
+/** The fields of a JSON Schema of an object, nested ones exploded (`fonts[].family`): see schemaFields. */
+const fieldsOf = (schema: Record<string, unknown> | undefined): SchemaField[] => schemaFields(schema ?? {});
 
 function FieldTable({ t, fields }: { t: AgenticoDict; fields: SchemaField[] }) {
     if (!fields.length) return <p className="text-xs text-muted-foreground">{t.subagentsNoFields}</p>;
@@ -200,14 +184,20 @@ function FieldTable({ t, fields }: { t: AgenticoDict; fields: SchemaField[] }) {
                 { key: 'required', label: t.subagentsRequired },
                 { key: 'note', label: t.subagentsNotes },
             ]}
-            records={fields.map((field) => ({ _key: field.name }))}
+            records={fields.map((field) => ({ _key: field.path }))}
             renderCell={(record, key) => {
-                const field = fields.find((item) => item.name === record._key)!;
+                const field = fields.find((item) => item.path === record._key)!;
+                // A nested field (an element of a list, a field of an object): its path, indented under its parent.
+                const cut = field.depth ? Math.max(field.path.lastIndexOf('.'), field.path.lastIndexOf('[]') + 1, field.path.lastIndexOf('{}') + 1) + 1 : 0;
                 switch (key) {
-                    case 'name': return <span className="font-mono text-xs">{field.name}</span>;
+                    case 'name': return (
+                        <span className="font-mono text-xs" style={{ paddingLeft: `${field.depth}rem` }}>
+                            {cut > 0 && <span className="text-muted-foreground">{field.path.slice(0, cut)}</span>}{field.path.slice(cut)}
+                        </span>
+                    );
                     case 'type': return <span className="text-xs">{field.type}</span>;
                     case 'required': return <span className="text-xs">{field.required ? t.subagentsYes : t.subagentsNo}</span>;
-                    case 'note': return <span className="text-xs text-muted-foreground">{field.note ?? ''}</span>;
+                    case 'note': return <span className="text-xs text-muted-foreground">{field.description ?? ''}</span>;
                     default: return null;
                 }
             }}

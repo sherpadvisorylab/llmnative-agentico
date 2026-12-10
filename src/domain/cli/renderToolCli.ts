@@ -1,35 +1,19 @@
 // CR-049: a tool is a CLI — its help, rendered from its schemas the same way as the help of a subagent
-// (renderManifestCli.ts): usage with its flags, the parameters, the output, the effect. Deterministic, no model.
+// (renderManifestCli.ts): usage with its flags, the parameters, the output, the effect. Deterministic, no model. Nested
+// objects and lists of objects are exploded (`fonts[].family`): the shape of every element is said.
 import type { AgentTool } from '../agentDefinition';
 import { toJsonSchema } from '../mcpTool';
+import { schemaFields, schemaType, type SchemaField } from '../schemaFields';
 
-type Field = { key: string; type: string; required: boolean; description: string };
-
-/** The fields of the JSON Schema of an object: name, type, required, description. */
-function fieldsOf(schema: Record<string, unknown>): Field[] {
-    const properties = (schema.properties as Record<string, Record<string, unknown>> | undefined) ?? {};
-    const required = new Set((schema.required as string[] | undefined) ?? []);
-    const typeOf = (def: Record<string, unknown>): string => {
-        if (Array.isArray(def.enum)) return (def.enum as unknown[]).map(String).join('|');
-        if (def.type === 'array') return `${typeOf((def.items ?? {}) as Record<string, unknown>)}[]`;
-        return typeof def.type === 'string' ? def.type : 'any';
-    };
-    return Object.entries(properties).map(([key, def]) => ({
-        key,
-        type: typeOf(def),
-        required: required.has(key),
-        description: typeof def.description === 'string' ? def.description : '',
-    }));
-}
-
-const line = (field: Field) => `    ${field.key} <${field.type}>  (${field.required ? 'required' : 'optional'})${field.description ? ` — ${field.description}` : ''}`;
+const line = (field: SchemaField, flag = false) =>
+    `    ${'  '.repeat(field.depth)}${flag && field.depth === 0 ? '--' : ''}${field.path} <${field.type}>  (${field.required ? 'required' : 'optional'})${field.description ? ` — ${field.description}` : ''}`;
 
 /** The help of a tool, as a CLI gives it: what it does, its effect, how to call it, what it answers. */
 export function renderToolCli(tool: Pick<AgentTool, 'name' | 'description' | 'inputSchema' | 'outputSchema' | 'effect'>): string {
-    const input = fieldsOf(toJsonSchema(tool.inputSchema));
+    const input = schemaFields(toJsonSchema(tool.inputSchema));
     const outputSchema = toJsonSchema(tool.outputSchema);
-    const output = fieldsOf(outputSchema);
-    const flags = input.map((field) => (field.required ? `--${field.key} <${field.type}>` : `[--${field.key} <${field.type}>]`));
+    const output = schemaFields(outputSchema);
+    const flags = input.filter((field) => field.depth === 0).map((field) => (field.required ? `--${field.path} <${field.type}>` : `[--${field.path} <${field.type}>]`));
     return [
         'NAME',
         `  ${tool.name}`,
@@ -42,9 +26,9 @@ export function renderToolCli(tool: Pick<AgentTool, 'name' | 'description' | 'in
         '',
         'USAGE',
         `  ${[tool.name, ...flags].join(' ')}`,
-        ...(input.length ? ['', 'PARAMS', ...input.map((field) => line({ ...field, key: `--${field.key}` }))] : []),
+        ...(input.length ? ['', 'PARAMS', ...input.map((field) => line(field, true))] : []),
         '',
         'OUTPUT',
-        ...(output.length ? output.map(line) : [`    <${typeof outputSchema.type === 'string' ? outputSchema.type : 'any'}>`]),
+        ...(output.length ? output.map((field) => line(field)) : [`    <${schemaType(outputSchema)}>`]),
     ].join('\n');
 }
