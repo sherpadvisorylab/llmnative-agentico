@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DataProvider, I18nProvider, MockDataProvider } from '@llmnative/react';
 import { MemoryRouter } from 'react-router-dom';
-import { AgenticoBudgets, AgenticoGuidelines, AgenticoOverview, createAgenticoBackend, type AgentSpec } from '../../src';
+import { AgenticoGuidelines, AgenticoOverview, createAgenticoBackend, type AgentSpec } from '../../src';
 import { createAgenticoServer, memoryStores, type AgenticoIdentity } from '../../src/server';
 
-// CR-036: the views Budgets (with the alerts) and Guidelines (with the proposals and the Reviewer), on a real server of
+// CR-036: the alerts (in the Overview since CR-047, which took the Budgets page away) and the Guidelines (with the proposals and the Reviewer), on a real server of
 // Agentico in memory.
 
 const classifier: AgentSpec = {
@@ -60,69 +60,17 @@ const wrap = ({ children }: { children: React.ReactNode }) => (
 );
 
 describe('the views of the budgets and of the guidelines', () => {
-    it('Budgets shows the spend of the month by project and key, and an admin sets the budget of a project', async () => {
-        const { backend } = await setup();
-        render(<AgenticoBudgets backend={backend} locale="en" agents={['leadClassifier']} />, { wrapper: wrap });
-        expect(await screen.findByText('$0.004', { selector: 'p' })).toBeInTheDocument();
-        expect(screen.getByText('acme/crm')).toBeInTheDocument();
-        expect(screen.getByText('p')).toBeInTheDocument();
-        expect(screen.getAllByText('no limit')).toHaveLength(2);
-        expect(screen.getByText('(default)')).toBeInTheDocument();
-
-        fireEvent.click(screen.getByText('Edit'));
-        const dialog = await screen.findByRole('dialog', { name: 'Budgets and limits' });
-        fireEvent.change(within(dialog).getByLabelText('acme/crm'), { target: { value: '0.005' } });
-        fireEvent.change(within(dialog).getByLabelText('Alert thresholds'), { target: { value: '75, 100' } });
-        await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Save' })); });
-
-        expect(await screen.findByText('Budgets saved.')).toBeInTheDocument();
-        expect(await backend.activity!.budgets.get()).toMatchObject({ budgets: { projects: { 'acme/crm': 0.005 }, thresholds: [75, 100] } });
-        expect(screen.getByText('$0.005')).toBeInTheDocument();
-        expect(screen.getByText('80%')).toBeInTheDocument();
-        expect(screen.getByText('75%, 100%')).toBeInTheDocument();
-    });
-
-    it('Budgets in another currency: shown and written in it, kept in USD; a field left as it was keeps its amount', async () => {
-        const { backend } = await setup();
-        await backend.activity!.budgets.set({ projects: { 'acme/crm': 0.003 }, keys: { p: 0.007 } });
-        render(<AgenticoBudgets backend={backend} locale="en" currency={{ code: 'EUR', perUsd: 0.5 }} />, { wrapper: wrap });
-        expect(await screen.findByText('€0.002', { selector: 'p' })).toBeInTheDocument();
-        expect(screen.getByText('€0.0015')).toBeInTheDocument();
-
-        fireEvent.click(screen.getByText('Edit'));
-        const dialog = await screen.findByRole('dialog', { name: 'Budgets and limits' });
-        expect(within(dialog).getByText('Budget per project (EUR)')).toBeInTheDocument();
-        fireEvent.change(within(dialog).getByLabelText('acme/crm'), { target: { value: '10' } });
-        await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Save' })); });
-
-        expect(await screen.findByText('Budgets saved.')).toBeInTheDocument();
-        expect((await backend.activity!.budgets.get()).budgets).toMatchObject({ projects: { 'acme/crm': 20 }, keys: { p: 0.007 } });
-        expect(screen.getByText('€10.00')).toBeInTheDocument();
-    });
-
-    it('Budgets refuses a value that is not an amount, and saves nothing', async () => {
-        const { backend } = await setup();
-        render(<AgenticoBudgets backend={backend} locale="en" />, { wrapper: wrap });
-        fireEvent.click(await screen.findByText('Edit'));
-        const dialog = await screen.findByRole('dialog', { name: 'Budgets and limits' });
-        fireEvent.change(within(dialog).getByLabelText('Alert thresholds'), { target: { value: '50, lots' } });
-        await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Save' })); });
-        expect(await within(dialog).findByText('Not a valid value: Alert thresholds.')).toBeInTheDocument();
-        expect((await backend.activity!.budgets.get()).budgets).toEqual({});
-    });
-
-    it('Budgets lists the alerts, and closing one keeps it as closed', async () => {
+    it('CR-047: the alerts of a project at its own thresholds are in the Overview, and closing one takes it away', async () => {
         const { backend, fetchImpl, as } = await setup();
-        await backend.activity!.budgets.set({ projects: { 'acme/crm': 0.005 } });
+        await backend.activity!.budgets.set({ projects: { 'acme/crm': 0.005 }, projectThresholds: { 'acme/crm': [50] } });
         as(APP);
         await fetchImpl('https://host.test/api/agentico/agents/-/alerts/check', { method: 'POST' });
         as(ADMIN);
-        render(<AgenticoBudgets backend={backend} locale="en" />, { wrapper: wrap });
+        render(<AgenticoOverview backend={backend} locale="en" />, { wrapper: wrap });
         const text = 'Spend of project:acme/crm at 50% ($0.004 of $0.005)';
-        expect(await screen.findByText(text)).toBeInTheDocument();
-        fireEvent.click(screen.getByText('Close'));
-        expect(await screen.findByText('closed by boss')).toBeInTheDocument();
-        expect(screen.getByText(text).closest('li')).toHaveClass('text-muted-foreground');
+        const row = (await screen.findByText(text)).closest('li')!;
+        await act(async () => { fireEvent.click(within(row).getByRole('button', { name: 'Close' })); });
+        await waitFor(() => expect(screen.queryByText(text)).toBeNull());
     });
 
     it('Guidelines: a person proposes, an admin approves, and the guidelines are the approved ones', async () => {

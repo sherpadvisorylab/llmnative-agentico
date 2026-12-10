@@ -91,7 +91,7 @@ function setup(extra: { tenantOwned?: { runners?: boolean; memories?: boolean };
         if (url === 'https://runner.test/v1/defaults' && (init.method ?? 'GET') === 'GET') return Response.json({ defaults: runnerDefaults });
         if (url.startsWith('https://runner.test/v1/defaults/') && init.method === 'PUT') { const provider = decodeURIComponent(url.split('/').pop()!); const value = JSON.parse(new TextDecoder().decode(init.body as ArrayBuffer)); if (value.model || value.effort) runnerDefaults[provider] = value; else delete runnerDefaults[provider]; return Response.json({ defaults: runnerDefaults }); }
         if (url === 'https://runner.test/v1/accounts' && (init.method ?? 'GET') === 'GET') return Response.json({ scope: 'tenant', accounts: [{ provider: 'claude-code', id: 'a1', label: 'Max di Consuletica', at: '2026-12-01', scope: 'tenant', noCreditUntil: null, token: 'sk-ant-should-never-pass' }, { provider: 'opencode-go', id: 'b2', at: '2026-12-01', scope: 'tenant' }] });
-        if (url.startsWith('https://runner.test/v1/')) return new Response('{"type":"done"}\n', { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
+        if (/^https:\/\/runner2?\.test\/v1\//.test(url)) return new Response('{"type":"done"}\n', { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
         if (url.startsWith('https://api.openai.com/')) return Response.json({ ok: true });
         // CR-034 (runner 2.6): the API of a Coolify that knows the token `coolify-token` and the resource `svc123`.
         if (url.startsWith('https://coolify.test/api/v1/')) {
@@ -480,3 +480,77 @@ describe('CR-031: app, organization, project', () => {
     });
 });
 
+
+describe('CR-047: where each project works', () => {
+    const ana2: AgenticoIdentity = { user: { id: 'ana' }, role: 'member', app: 'cms', organization: 'acme', project: 'example.com' };
+    const admin2: AgenticoIdentity = { user: { id: 'adele' }, role: 'admin', app: 'cms', organization: 'acme', project: 'example.com' };
+    const boss2: AgenticoIdentity = { user: { id: 'bea' }, role: 'platform', app: 'cms' };
+    const pairRunner = async (call: ReturnType<typeof setup>['call'], runner: ReturnType<typeof setup>['runner'], url: string) => {
+        const started = await call(boss2, 'POST', '/runners/pairings', { url });
+        runner.approve();
+        await call(boss2, 'GET', `/runners/pairings/${started.json.id}`);
+        return ((await call(boss2, 'GET', '/runners')).json.runners as Array<{ id: string; url: string }>).find((item) => item.url === url)!.id;
+    };
+
+    it('the chat of a project goes to its runner, with a key of the organization there; the others stay on the organization’s', async () => {
+        const { call, runner, fetched, stores } = setup({ naming: 'organization', projects: async () => [{ id: 'example.com' }, { id: 'shop.example.com' }] });
+        const first = await pairRunner(call, runner, 'https://runner.test');
+        const second = await pairRunner(call, runner, 'https://runner2.test');
+        await call(boss2, 'PUT', '/namespaces/acme', { runnerId: first });
+
+        // Only an admin of the organization, only its projects, only a runner it may use.
+        expect((await call(ana2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: { where: second } })).status).toBe(403);
+        expect((await call(admin2, 'PUT', '/projects/settings', { project: 'beta/example.com', settings: { where: second } })).status).toBe(400);
+        expect((await call(admin2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: { where: 'nope' } })).status).toBe(404);
+        const saved = await call(admin2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: { where: second } });
+        expect(saved.json).toEqual({ project: 'acme/example.com', settings: { where: second } });
+
+        expect((await call(ana2, 'POST', '/runner/v1/chats', { id: 'abcdef12' })).status).toBe(200);
+        expect(fetched.at(-1)!.url).toBe('https://runner2.test/v1/chats');
+        expect(new Headers(fetched.at(-1)!.init.headers).get('authorization')).toMatch(/^Bearer rk_secret_key2?_of_acme$/);
+        // The organization stays on its runner; its other project goes there.
+        expect((await stores.records.get<{ id: string; runnerId?: string; keys?: Record<string, string> }>('agentico_namespaces', 'acme'))).toMatchObject({ runnerId: first, keys: { [second]: expect.any(String) } });
+        expect((await call({ ...ana2, project: 'shop.example.com' }, 'POST', '/runner/v1/chats', { id: 'abcdef13' })).status).toBe(200);
+        expect(fetched.at(-1)!.url).toBe('https://runner.test/v1/chats');
+
+        // The listing says where each project works.
+        const places = (await call(admin2, 'GET', '/projects')).json.places;
+        expect(places).toEqual([
+            { project: 'example.com', key: 'acme/example.com', settings: { where: second }, memory: { namespace: 'acme:example-com' } },
+            { project: 'shop.example.com', key: 'acme/shop.example.com', settings: {}, memory: { namespace: 'acme:shop-example-com' } },
+        ]);
+
+        // Disconnecting the runner of the project takes its key there away: the project goes back to the organization's.
+        expect((await call(boss2, 'DELETE', `/runners/${second}`)).status).toBe(200);
+        expect((await stores.records.get<{ id: string; keys?: unknown }>('agentico_namespaces', 'acme'))!.keys).toBeUndefined();
+        expect((await call(ana2, 'POST', '/runner/v1/chats', { id: 'abcdef14' })).status).toBe(200);
+        expect(fetched.at(-1)!.url).toBe('https://runner.test/v1/chats');
+
+        // Empty settings: the record goes.
+        expect((await call(admin2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: {} })).json.settings).toEqual({});
+        expect(await stores.records.get('agentico_project_settings', 'acme/example.com')).toBeNull();
+    });
+
+    it('the memory a project writes and those it only reads: the search goes to all of them', async () => {
+        const { call, fetched } = setup({ naming: 'organization', projects: async () => [{ id: 'example.com' }] });
+        const memory = (await call(boss2, 'POST', '/memories', { apiUrl: 'https://memory.test', key: 'mem-key' })).json.memory.id;
+        await call(boss2, 'PUT', '/namespaces/acme', { memoryId: memory });
+        expect((await call(admin2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: { memory: { memoryId: 'other', namespace: 'x' } } })).status).toBe(404);
+        expect((await call(admin2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: { memory: { memoryId: memory, namespace: 'bad name' } } })).status).toBe(400);
+        const saved = await call(admin2, 'PUT', '/projects/settings', {
+            project: 'acme/example.com',
+            settings: { memory: { memoryId: memory, namespace: 'acme:site' }, reads: [{ memoryId: memory, namespace: 'acme' }, { memoryId: memory, namespace: 'acme' }, { memoryId: memory, namespace: 'acme:site' }] },
+        });
+        // The same namespace once, and never the one it writes.
+        expect(saved.json.settings).toEqual({ memory: { memoryId: memory, namespace: 'acme:site' }, reads: [{ memoryId: memory, namespace: 'acme' }] });
+        expect((await call(ana2, 'GET', '/me')).json.memoryNamespace).toBe('acme:site');
+        expect((await call(ana2, 'GET', '/memory')).json).toMatchObject({ configured: true, namespace: 'acme:site' });
+        const before = fetched.length;
+        const found = await call(ana2, 'POST', '/memory/search', { query: 'x' });
+        expect(fetched.slice(before).map((item) => item.url).sort()).toEqual(['https://memory.test/ns/acme%3Asite/search', 'https://memory.test/ns/acme/search']);
+        expect(found.json.results).toHaveLength(2);
+        expect(found.json.results.find((hit: { metadata?: { namespace?: string } }) => hit.metadata?.namespace === 'acme')).toBeTruthy();
+        await call(ana2, 'POST', '/memory/write', { title: 't', content: 'c' });
+        expect(fetched.at(-1)!.url).toContain('/ns/acme%3Asite/');
+    });
+});

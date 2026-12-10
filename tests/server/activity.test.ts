@@ -206,7 +206,7 @@ describe('costs and budgets (AC3)', () => {
 describe('alerts (AC4)', () => {
     it('writes a spend alert once per month and threshold, the highest crossed, after the app was told', async () => {
         const { runner, activity, alerts, stores } = setup({ answers: [{ confidence: 0.9 }, { confidence: 0.9 }] });
-        await activity.budgets.set('acme', { projects: { 'acme/crm': 0.0005 } }, 'admin');
+        await activity.budgets.set('acme', { projects: { 'acme/crm': 0.0005 }, projectThresholds: { 'acme/crm': [50] } }, 'admin');
         await runner.run(trigger());
         expect((await activity.checkAlerts()).map((alert) => alert.id)).toEqual(['spend:2026-12:acme:project:acme/crm:50']);
         expect(await activity.checkAlerts()).toEqual([]);
@@ -214,6 +214,17 @@ describe('alerts (AC4)', () => {
         expect((await activity.checkAlerts()).map((alert) => alert.threshold)).toEqual([100]);
         expect(alerts).toHaveLength(2);
         expect((await stores.records.list<AgentAlert>(ALERTS)).every((alert) => alert.notifiedAt)).toBe(true);
+    });
+
+    it('CR-047: a project without its own thresholds alerts at those of the server (else 80), and always at the cap', async () => {
+        const { runner, activity } = setup({ answers: [{ confidence: 0.9 }, { confidence: 0.9 }] });
+        // One run spends half of this budget: below 80, no alert.
+        await activity.budgets.set('acme', { projects: { 'acme/crm': 0.0005 } }, 'admin');
+        await runner.run(trigger());
+        expect(await activity.checkAlerts()).toEqual([]);
+        expect((await activity.budgets.get('acme')).defaultThresholds).toEqual([80]);
+        await runner.run(trigger());
+        expect((await activity.checkAlerts()).map((alert) => alert.threshold)).toEqual([100]);
     });
 
     it('keeps no alert the app could not be told about, and tries it again', async () => {

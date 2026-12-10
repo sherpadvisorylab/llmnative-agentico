@@ -58,6 +58,11 @@ export interface NamespaceRecord {
     /** The id of the key of the namespace on its runner. */
     runnerKeyId?: string;
     memoryId?: string;
+    /**
+     * CR-047: the keys of the namespace on other runners (by runner id: the id of the key there), made when one of its
+     * projects is put on a runner that is not the one of the namespace. Revoked when that runner goes.
+     */
+    keys?: Record<string, string>;
     /** CR-030: per subscription of the runner (claude-code, opencode-go…), the model its chats start with and how much it reasons. */
     defaults?: Record<string, RunnerDefault>;
     /** CR-042: the model and effort of the Cloud of the organization, for the chat and the agents whose model is not there. */
@@ -204,6 +209,26 @@ export function createFleet(deps: FleetDeps) {
         return key;
     };
     const connectTo = async (record: RunnerRecord) => connect(record.url, await keyOf(platformSecret(record.id)));
+    /** A key of the namespace on a runner (its tenant made there if missing), kept as a secret. */
+    const makeKey = async (namespace: string, record: RunnerRecord, name?: string): Promise<{ key: string; keyId: string }> => {
+        const runner = await connectTo(record);
+        const present = (await runner.platform.tenants()).some((item) => item.id === namespace);
+        let made: { key: string; keyId: string };
+        if (present) {
+            const created = await runner.platform.createKey(namespace, { name: deps.platformName, permissions: ADMIN_KEY_PERMISSIONS });
+            made = { key: created.key, keyId: created.record.id };
+        } else {
+            const created = await runner.platform.createTenant(namespace, { ...(name ? { name } : {}), keyPermissions: ADMIN_KEY_PERMISSIONS }).catch((error: unknown) => {
+                // CR-031: the organization is there, made by another app: the admin of the runner grants it.
+                if (error instanceof RunnerError && error.code === 'needs-grant') throw new FleetError('conflict', 'NEEDS_GRANT');
+                throw error;
+            });
+            if (!created.key || !created.keyRecord) throw new Error('the runner made the tenant without a key');
+            made = { key: created.key, keyId: created.keyRecord.id };
+        }
+        await secrets.set(namespaceSecret(namespace, record.id), made.key);
+        return made;
+    };
     const newUrl = async (value: string) => {
         const url = normalizeRunnerUrl(value);
         if ((await records.list<RunnerRecord>(RUNNERS)).some((record) => record.url === url)) throw new FleetError('conflict', 'RUNNER_ALREADY_CONNECTED');
@@ -236,9 +261,11 @@ export function createFleet(deps: FleetDeps) {
         },
 
         /** Whether a namespace has a runner to work on: the one it is put on, or one it owns (CR-043: no default of the project). */
-        async hasRunnerFor(namespace: string): Promise<boolean> {
+        async hasRunnerFor(namespace: string, runnerId?: string): Promise<boolean> {
             const current = await namespaceRecord(namespace);
             const runners = await records.list<RunnerRecord>(RUNNERS);
+            // CR-047: the runner a project is put on, when the namespace may use it.
+            if (runnerId && runners.some((record) => record.id === runnerId && usableBy(namespace, record))) return true;
             return runners.some((record) => record.id === current.runnerId && usableBy(namespace, record)) || runners.some((record) => !!record.owners?.includes(namespace));
         },
 
@@ -344,18 +371,26 @@ export function createFleet(deps: FleetDeps) {
         async remove(id: string, viewer?: RunnerViewer): Promise<void> {
             const record = await runnerOf(id, viewer);
             const release = async (namespace: NamespaceRecord) => {
-                if (namespace.runnerKeyId) await connectTo(record).then((runner) => runner.platform.revokeKey(namespace.id, namespace.runnerKeyId!)).catch(() => false);
+                const keyId = namespace.runnerId === id ? namespace.runnerKeyId : namespace.keys?.[id];
+                if (keyId) await connectTo(record).then((runner) => runner.platform.revokeKey(namespace.id, keyId)).catch(() => false);
                 await secrets.delete(namespaceSecret(namespace.id, id));
-                const { runnerId: _runner, runnerKeyId: _key, ...rest } = namespace;
-                await records.put<NamespaceRecord>(NAMESPACES, rest);
+                const { runnerId, runnerKeyId, keys, ...rest } = namespace;
+                // CR-047: a key made for a project put on this runner goes too.
+                const { [id]: _gone, ...otherKeys } = keys ?? {};
+                await records.put<NamespaceRecord>(NAMESPACES, {
+                    ...rest,
+                    ...(runnerId && runnerId !== id ? { runnerId, ...(runnerKeyId ? { runnerKeyId } : {}) } : {}),
+                    ...(Object.keys(otherKeys).length ? { keys: otherKeys } : {}),
+                });
             };
+            const uses = (namespace: NamespaceRecord) => namespace.runnerId === id || !!namespace.keys?.[id];
             if (viewer && !viewer.platform && (record.owners?.length ?? 0) > 1) {
                 const own = await namespaceRecord(viewer.namespace);
-                if (own.runnerId === id) await release(own);
+                if (uses(own)) await release(own);
                 await fleet.unshare(id, viewer.namespace);
                 return;
             }
-            for (const namespace of await records.list<NamespaceRecord>(NAMESPACES)) if (namespace.runnerId === id) await release(namespace);
+            for (const namespace of await records.list<NamespaceRecord>(NAMESPACES)) if (uses(namespace)) await release(namespace);
             for (const chat of await records.list<ChatRecord>(RUNNER_CHATS)) if (chat.runnerId === id) await records.delete(RUNNER_CHATS, chat.id);
             if (record.keyId) await connectTo(record).then((runner) => runner.platform.revokePlatformKey(record.keyId!)).catch(() => false);
             await secrets.delete(platformSecret(id));
@@ -452,31 +487,18 @@ export function createFleet(deps: FleetDeps) {
             const record = await runnerOf(runnerId);
             if (!usableBy(namespace, record)) throw new FleetError('not-found', 'RUNNER_NOT_FOUND');
             if (current.runnerId === runnerId && await secrets.get(namespaceSecret(namespace, runnerId))) return;
-            const runner = await connectTo(record);
-            const present = (await runner.platform.tenants()).some((item) => item.id === namespace);
-            let key: string;
-            let keyId: string;
-            if (present) {
-                const made = await runner.platform.createKey(namespace, { name: deps.platformName, permissions: ADMIN_KEY_PERMISSIONS });
-                key = made.key;
-                keyId = made.record.id;
-            } else {
-                const made = await runner.platform.createTenant(namespace, { ...(options.name ? { name: options.name } : {}), keyPermissions: ADMIN_KEY_PERMISSIONS }).catch((error: unknown) => {
-                    // CR-031: the organization is there, made by another app: the admin of the runner grants it.
-                    if (error instanceof RunnerError && error.code === 'needs-grant') throw new FleetError('conflict', 'NEEDS_GRANT');
-                    throw error;
-                });
-                if (!made.key || !made.keyRecord) throw new Error('the runner made the tenant without a key');
-                key = made.key;
-                keyId = made.keyRecord.id;
-            }
-            await secrets.set(namespaceSecret(namespace, runnerId), key);
+            // CR-047: a key made before for a project put on this runner becomes the key of the namespace there.
+            const made = current.keys?.[runnerId] && await secrets.get(namespaceSecret(namespace, runnerId))
+                ? { keyId: current.keys[runnerId] }
+                : await makeKey(namespace, record, options.name);
             if (!options.keepBefore && current.runnerId && current.runnerId !== runnerId && current.runnerKeyId) {
                 const before = await records.get<RunnerRecord>(RUNNERS, current.runnerId);
                 if (before) await connectTo(before).then((old) => old.platform.revokeKey(namespace, current.runnerKeyId!)).catch(() => false);
                 await secrets.delete(namespaceSecret(namespace, current.runnerId));
             }
-            await records.put<NamespaceRecord>(NAMESPACES, { ...current, runnerId, runnerKeyId: keyId });
+            const { [runnerId]: _now, ...keys } = current.keys ?? {};
+            const { keys: _keys, ...rest } = current;
+            await records.put<NamespaceRecord>(NAMESPACES, { ...rest, runnerId, runnerKeyId: made.keyId, ...(Object.keys(keys).length ? { keys } : {}) });
         },
 
         /**
@@ -484,7 +506,7 @@ export function createFleet(deps: FleetDeps) {
          * to the runner the namespace is put on. CR-043: no default runner of the project any more: a namespace put on
          * none works on its own runner (the first it owns), or nowhere (null: the caller answers `no-runner`).
          */
-        async route(namespace: string, request: { newChat?: boolean; chat?: string; user?: string } = {}): Promise<RunnerTarget | null> {
+        async route(namespace: string, request: { newChat?: boolean; chat?: string; user?: string; runnerId?: string } = {}): Promise<RunnerTarget | null> {
             if (request.chat && request.user) {
                 const started = await records.get<ChatRecord>(RUNNER_CHATS, `${namespace}_${request.user}_${request.chat}`);
                 const record = started ? await records.get<RunnerRecord>(RUNNERS, started.runnerId) : null;
@@ -494,6 +516,18 @@ export function createFleet(deps: FleetDeps) {
             // Only the runners this namespace may work on: those of the project and its own, never another's.
             const runners = (await records.list<RunnerRecord>(RUNNERS)).filter((record) => usableBy(namespace, record));
             let current = await namespaceRecord(namespace);
+            // CR-047: the runner a project is put on, when the namespace may use it (else the one of the namespace).
+            const chosen = request.runnerId ? runners.find((record) => record.id === request.runnerId) : undefined;
+            if (chosen && chosen.id !== current.runnerId) {
+                let key = await secrets.get(namespaceSecret(namespace, chosen.id));
+                if (!key) {
+                    const made = await makeKey(namespace, chosen);
+                    key = made.key;
+                    current = await namespaceRecord(namespace);
+                    await records.put<NamespaceRecord>(NAMESPACES, { ...current, keys: { ...(current.keys ?? {}), [chosen.id]: made.keyId } });
+                }
+                return { runnerId: chosen.id, url: chosen.url, key };
+            }
             const using = current.runnerId ? runners.find((record) => record.id === current.runnerId) : undefined;
             if (!using) {
                 const own = runners.find((record) => !!record.owners?.includes(namespace));

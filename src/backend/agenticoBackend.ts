@@ -3,11 +3,12 @@
 // a client of the runner of the namespace (the person's chats and subscriptions), the memories and the projects.
 // No key ever comes here: the server keeps them.
 import type { AIConnectionResult, AIConnectionsSnapshot, AIConnectionStore, AIModelDescriptor } from '@llmnative/react';
-import { RunnerClient, type RunnerStatus } from '@llmnative/runner/client';
+import { RunnerClient, type RunnerModels, type RunnerStatus } from '@llmnative/runner/client';
 import type { RunnerEntry, RunnerFleet, RunnerPairingStart, RunnerPairingState, RunnerSshAccess } from '@llmnative/runner/ui';
 import type { AgentActivity, AgentAlert, AgentBudgets, AgentCorrection, AgentGuidelines, AgentProposal, AgentReview } from '../domain/agentActivity';
 import type { AgentRun } from '../domain/agentRun';
 import type { AgentProjectModels } from '../domain/projectModels';
+import type { ProjectSettings } from '../domain/projectSettings';
 import type { AgenticoSettings, AgenticoSettingsStore } from '../domain/settings';
 import type { EntityChatBackend, EntityChatSnapshot } from '../domain/entityChatStore';
 import type { AgenticoRoutingChanges, AgenticoRoutingStore } from '../domain/routing';
@@ -40,6 +41,10 @@ export type AgenticoMe = {
 };
 /** A project of an organization, as the app gives it (CR-031). */
 export type AgenticoProject = { id: string; name?: string };
+/** CR-047: where a project works, as saved, and the memory it writes when it says none (that of its organization). */
+/** CR-047: the runners and memories an organization may put its projects on. */
+export type AgenticoUsable = { runners: Array<{ id: string; name: string; url: string }>; memories: AgenticoMemory[] };
+export type AgenticoProjectPlace = { project: string; key: string; settings: ProjectSettings; memory: { memoryId?: string; namespace: string } };
 export type AgenticoMemory = { id: string; name: string; apiUrl: string; mcpUrl?: string };
 /** A namespace a memory keeps: its documents and the memories drawn from them. */
 export type AgenticoMemoryNamespace = { namespace: string; documents: number; memories: number; createdAt?: string };
@@ -139,8 +144,12 @@ export interface AgenticoBackend {
         write(input: { title: string; content: string; documentId?: string }): Promise<{ id?: string }>;
     };
     projects: {
-        list(): Promise<{ app?: string; project: string; organization?: string; projects?: AgenticoProject[]; namespaces: AgenticoNamespaceRow[] }>;
+        list(): Promise<{ app?: string; project: string; organization?: string; projects?: AgenticoProject[]; places?: AgenticoProjectPlace[]; usable?: AgenticoUsable; namespaces: AgenticoNamespaceRow[] }>;
         set(namespace: string, patch: { runnerId?: string; memoryId?: string | null }): Promise<void>;
+        /** CR-047: where a project works (its key `organization/project`); empty settings go back to the organization's. */
+        settings?(project: string, settings: ProjectSettings): Promise<ProjectSettings>;
+        /** CR-047: what the organization has on a runner it may put a project on (null: the runner does not answer). */
+        runner?(runnerId: string): Promise<{ models: RunnerModels | null; defaults: Record<string, AgenticoRunnerDefault> }>;
     };
     /** CR-036: the activity log, the review queue, budgets, alerts and guidelines (absent in a backend written before). */
     activity?: AgenticoActivityClient;
@@ -172,6 +181,8 @@ export type AgenticoBudgetsView = {
     budgets: AgentBudgets;
     /** In USD (D1). */
     spend: { total: number; keys: Record<string, number>; projects: Record<string, number>; unpriced: number };
+    /** CR-047: the percentages a project without its own alerts at before its cap (the server's, else 80). */
+    defaultThresholds?: number[];
 };
 
 /** CR-036: what Agentico keeps of the runs of the agents on the server (`agents/-/…`). */
@@ -352,6 +363,8 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
         projects: {
             list: () => call('GET', '/projects'),
             set: async (namespace, patch) => { await call('PUT', `/namespaces/${encodeURIComponent(namespace)}`, patch); },
+            settings: async (project, settings) => (await call<{ settings: ProjectSettings }>('PUT', '/projects/settings', { project, settings })).settings,
+            runner: (runnerId) => call('GET', `/projects/runners/${encodeURIComponent(runnerId)}`),
         },
         activity: activityClient(call),
     };

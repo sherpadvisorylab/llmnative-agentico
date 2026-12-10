@@ -94,7 +94,7 @@ describe('the models of a project (AC2)', () => {
 describe('the currency in the alerts (AC5)', () => {
     it('gives onAlert the amounts in USD and in the currency of the organization', async () => {
         const { activity, run, alerts } = setup([0.9]);
-        await activity.budgets.set('acme', { projects: { 'acme/crm': 0.003 }, currency: { code: 'EUR', perUsd: 0.5 } }, 'boss');
+        await activity.budgets.set('acme', { projects: { 'acme/crm': 0.003 }, projectThresholds: { 'acme/crm': [50] }, currency: { code: 'EUR', perUsd: 0.5 } }, 'boss');
         await run();
         await activity.checkAlerts();
         expect(alerts).toEqual([expect.objectContaining({ target: 'project:acme/crm', value: 0.002, limit: 0.003, display: { code: 'EUR', perUsd: 0.5, value: 0, limit: 0 } })]);
@@ -102,7 +102,7 @@ describe('the currency in the alerts (AC5)', () => {
 
     it('gives no second currency for an organization in USD', async () => {
         const { activity, run, alerts } = setup([0.9]);
-        await activity.budgets.set('acme', { projects: { 'acme/crm': 0.003 } }, 'boss');
+        await activity.budgets.set('acme', { projects: { 'acme/crm': 0.003 }, projectThresholds: { 'acme/crm': [50] } }, 'boss');
         await run();
         await activity.checkAlerts();
         expect(alerts[0].display).toBeUndefined();

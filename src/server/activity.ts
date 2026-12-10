@@ -29,7 +29,11 @@ export const MODELS = 'agentico_models';
 /** The agent of Agentico that proposes guidelines from the corrections (the Reviewer). */
 export const REVIEWER_AGENT = 'agenticoReviewer';
 
-const DEFAULT_THRESHOLDS = [50, 90, 100];
+/** CR-047: where a budget alerts before its cap when nobody says otherwise (the server's options may change it). */
+export const DEFAULT_THRESHOLDS = [80];
+/** At the cap the triggers stop: that alert is always written. */
+const CAP = 100;
+const withCap = (thresholds: readonly number[]) => [...new Set([...thresholds.filter((value) => value < CAP), CAP])].sort((a, b) => a - b);
 const DEFAULT_FALLBACK_RATE = 0.2;
 const DAY = 86_400_000;
 
@@ -74,6 +78,11 @@ export type AgentActivityOptions = {
      * having confirmed); `'alert'` only raises the alerts, the runs go on (an app whose agents must not stop).
      */
     budgets?: 'stop' | 'alert';
+    /**
+     * CR-047: the percentages of a budget an alert is written at before its cap, for the projects that do not set
+     * their own and for the keys (default 80). The cap (100) always alerts.
+     */
+    thresholds?: number[];
     /** Days a row is kept (default 90). */
     retentionDays?: number;
     /** The examples in the prompt: at most `max` (default 5) of the `latest` corrections (default 60); 0 turns them off. */
@@ -277,7 +286,8 @@ export function createActivity(options: AgentActivityOptions) {
 
     async function getBudgets(organization: string | undefined) {
         const { id: _id, ...budgets } = await budgetsOf(organization);
-        return { budgets, spend: await spendOf(organization) };
+        // CR-047: the thresholds a project without its own alerts at (the cap aside), for the panel.
+        return { budgets, spend: await spendOf(organization), defaultThresholds: (options.thresholds?.length ? options.thresholds : DEFAULT_THRESHOLDS).filter((value) => value < CAP) };
     }
 
     async function setBudgets(organization: string | undefined, given: AgentBudgets, by: string): Promise<void> {
@@ -291,9 +301,23 @@ export function createActivity(options: AgentActivityOptions) {
             }
             return out;
         };
-        const thresholds = given.thresholds === undefined ? undefined : given.thresholds;
-        if (thresholds !== undefined && (!Array.isArray(thresholds) || thresholds.some((value) => typeof value !== 'number' || value <= 0 || value > 1000))) {
-            throw new AgentActivityError('invalid', 'thresholds: percentages');
+        const percentages = (value: unknown, where: string): number[] | undefined => {
+            if (value === undefined || value === null) return undefined;
+            if (!Array.isArray(value) || value.length > 10 || value.some((item) => typeof item !== 'number' || !Number.isFinite(item) || item <= 0 || item > 1000)) {
+                throw new AgentActivityError('invalid', `${where}: percentages`);
+            }
+            return [...new Set(value as number[])].sort((a, b) => a - b);
+        };
+        const thresholds = percentages(given.thresholds, 'thresholds');
+        let projectThresholds: Record<string, number[]> | undefined;
+        if (given.projectThresholds !== undefined && given.projectThresholds !== null) {
+            if (typeof given.projectThresholds !== 'object' || Array.isArray(given.projectThresholds)) throw new AgentActivityError('invalid', 'projectThresholds: a map by project');
+            projectThresholds = {};
+            for (const [key, value] of Object.entries(given.projectThresholds as Record<string, unknown>)) {
+                const list = percentages(value, `projectThresholds.${key}`);
+                if (list) projectThresholds[key.slice(0, 200)] = list;
+            }
+            if (!Object.keys(projectThresholds).length) projectThresholds = undefined;
         }
         const currency = given.currency;
         if (currency !== undefined && (!currency || typeof currency !== 'object' || typeof currency.code !== 'string' || !/^[A-Z]{3}$/.test(currency.code)
@@ -307,7 +331,8 @@ export function createActivity(options: AgentActivityOptions) {
             id: organizationKey(organization),
             ...(keys ? { keys } : {}),
             ...(projects ? { projects } : {}),
-            ...(thresholds ? { thresholds: [...thresholds].sort((a, b) => a - b) } : {}),
+            ...(thresholds ? { thresholds } : {}),
+            ...(projectThresholds ? { projectThresholds } : {}),
             ...(rates ? { fallbackRates: rates } : {}),
             ...(currency && currency.code !== 'USD' ? { currency: { code: currency.code, perUsd: currency.perUsd } } : {}),
             updatedAt: now().toISOString(),
@@ -388,12 +413,14 @@ export function createActivity(options: AgentActivityOptions) {
             const own = rows.filter((row) => row.context?.organization === organization);
             const budgets = await budgetsOf(organization);
             const spend = monthlySpend(own, month);
-            const thresholds = budgets.thresholds?.length ? budgets.thresholds : DEFAULT_THRESHOLDS;
-            const targets: Array<[string, number, number, string | undefined]> = [
-                ...Object.entries(budgets.keys ?? {}).map(([key, limit]) => [`key:${key}`, spend.keys[key] ?? 0, limit, undefined] as [string, number, number, string | undefined]),
-                ...Object.entries(budgets.projects ?? {}).map(([key, limit]) => [`project:${key}`, spend.projects[key] ?? 0, limit, key.includes('/') ? key.split('/')[1] : key] as [string, number, number, string | undefined]),
+            // CR-047: the thresholds of the server (else 80) for the keys and the projects without their own; the cap always.
+            const fallback = withCap(options.thresholds?.length ? options.thresholds : DEFAULT_THRESHOLDS);
+            type Target = [string, number, number, string | undefined, number[]];
+            const targets: Target[] = [
+                ...Object.entries(budgets.keys ?? {}).map(([key, limit]): Target => [`key:${key}`, spend.keys[key] ?? 0, limit, undefined, fallback]),
+                ...Object.entries(budgets.projects ?? {}).map(([key, limit]): Target => [`project:${key}`, spend.projects[key] ?? 0, limit, key.includes('/') ? key.split('/')[1] : key, budgets.projectThresholds?.[key]?.length ? withCap(budgets.projectThresholds[key]) : fallback]),
             ];
-            for (const [target, spent, limit, project] of targets) {
+            for (const [target, spent, limit, project, thresholds] of targets) {
                 if (!(limit > 0)) continue;
                 const percent = (spent / limit) * 100;
                 // Only the highest threshold crossed: three mails at once say nothing more than one.

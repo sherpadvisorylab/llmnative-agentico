@@ -13,10 +13,9 @@ import { useAgenticoI18n } from '../i18n';
 import type { AgenticoSettings } from '../domain/settings';
 import { useAgenticoSettings, type AgenticoPanelTab } from './AgenticoSettingsContext';
 import { useAIModelCatalog } from './useAIModelCatalog';
-import { AgenticoConnectionsTab, AgenticoMemoryTab, AgenticoProjectsTab, useAgenticoMe } from './AgenticoConnectionsSettings';
+import { AgenticoConnectionsTab, AgenticoMemoryTab, useAgenticoMe } from './AgenticoConnectionsSettings';
 import { AgenticoActivityView, AgenticoOverview, AgenticoReviewQueue } from './AgenticoActivity';
-import { AgenticoBudgets } from './AgenticoBudgets';
-import { AgenticoProjectBudgets } from './AgenticoProjectBudgets';
+import { AgenticoProjects } from './AgenticoProjects';
 import type { AgenticoCurrency } from './activityFormat';
 
 const LEVELS: AIReasoningLevel[] = ['low', 'medium', 'high', 'max'];
@@ -88,10 +87,6 @@ export function AgenticoSettingsModal() {
     const modelOptions = hostModels
         ? hostModels.map((model) => ({ label: model.group ? `${model.group} / ${model.label}` : model.label, value: model.value }))
         : Object.values(modelsByProvider).flat().map((model) => ({ label: `${model.providerLabel ?? model.provider} / ${model.model}`, value: model.id }));
-    // CR-038: the same models for the models of a project, each with where it processes the data (the catalog says it).
-    const projectModelOptions = hostModels
-        ? hostModels.map((model) => ({ label: model.label, value: model.value, ...(model.group ? { group: model.group } : {}) }))
-        : Object.values(modelsByProvider).flat().map((model) => ({ label: model.model, value: model.id, group: model.providerLabel ?? model.provider, outsideEu: model.dataRegion !== 'eu' }));
     const levels: Record<AIReasoningLevel, string> = { low: t.settingsReasoningLow, medium: t.settingsReasoningMedium, high: t.settingsReasoningHigh, max: t.settingsReasoningMax };
     const show = (key: keyof AgenticoSettings) => shown.includes(key);
     const defaults: Record<string, string> = {
@@ -176,17 +171,8 @@ export function AgenticoSettingsModal() {
         ...(backend && me && !member ? [{
             id: 'projects' as const,
             label: t.projectsTab,
-            node: (
-                <div className="space-y-6">
-                    <AgenticoProjectsTab backend={backend} me={me} />
-                    <AgenticoProjectBudgets backend={backend} me={me} locale={locale} onStack={setStacked} models={projectModelOptions} />
-                </div>
-            ),
-        }] : []),
-        ...(backend && me && client && !member ? [{
-            id: 'budgets' as const,
-            label: t.panelBudgets,
-            node: <AgenticoBudgets backend={backend} locale={locale} agents={getSubagentRegistry().map((agent) => agent.id)} />,
+            // CR-047: the projects as the prototype (the Budgets page is gone: the budgets are of the projects).
+            node: <AgenticoProjects backend={backend} me={me} {...(locale ? { locale } : {})} onStack={setStacked} />,
         }] : []),
         ...(shown.length > 0 ? [{ id: 'chats' as const, label: t.settingsChats, node: chats }] : []),
         // Before the server of Agentico: the connectors of the host's AI providers.

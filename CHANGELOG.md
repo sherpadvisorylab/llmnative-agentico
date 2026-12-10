@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-10
+
+### Added
+- Projects as the prototype (CR-047): one table (project, where it runs with its default, the memory it writes and
+  those it reads, the budget of the month with its bar, the runs and reviews of 30 days); a row opens the project —
+  where it runs (a runner of the organization or the Cloud, "current" marked), the model and effort of its chat and of
+  each agent (a Default badge and where the default comes from), its working memory and its read-only memories
+  (grouped by memory), its monthly budget, the thresholds of its alerts, and Reset. The currency sits above the table.
+- Server: the settings of a project (`PUT /projects/settings`: `where`, `memory`, `reads`), `places` and `usable`
+  in `GET /projects`, `GET /projects/runners/:id`. The chat of a project goes to its runner with a key of the
+  organization there (the organization stays where it is); `/me`, `/memory` and the context of a run use the memory
+  of the project, and the search reads its read-only namespaces too.
+- Memory: a "Used by" column (the projects that write or read each namespace).
+
+### Changed
+- Alerts: the thresholds are of each project (`budgets.projectThresholds`); a project without its own alerts at the
+  `activity.thresholds` of the server, default 80% (was 50/90/100 for the organization); 100% always alerts.
+
+### Removed
+- The Budgets page (`AgenticoBudgets`, `AgenticoProjectBudgets`): the budgets are of the projects, the key limits in
+  the sheet of each Cloud provider, the alerts in the Overview. The fallback rates leave the panel (default 0.2).
+
 ## [0.55.0] - 2026-12-10
 
 ### Changed

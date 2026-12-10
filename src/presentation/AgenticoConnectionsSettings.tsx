@@ -58,7 +58,7 @@ const RUNNER_PROVIDERS: Record<string, { label: string; icon: string }> = {
     'opencode-go': { label: 'opencode Go', icon: 'terminal' },
     'opencode-zen': { label: 'opencode Zen', icon: 'terminal' },
 };
-const runnerProvider = (id: string) => RUNNER_PROVIDERS[id] ?? { label: id, icon: 'terminal' };
+export const runnerProvider = (id: string) => RUNNER_PROVIDERS[id] ?? { label: id, icon: 'terminal' };
 
 /** CR-039: the accounts of a list, counted by provider, in the order they come. */
 function countByProvider(accounts: Array<{ provider: string }>): Array<[string, number]> {
@@ -802,6 +802,25 @@ function MemoryNamespaces({ backend, memories, onOpen }: { backend: AgenticoBack
         });
         return () => { live = false; };
     }, [backend, memories]);
+    // CR-047: the projects that write or read each namespace (as their admin sees them; none for the others).
+    const [usedBy, setUsedBy] = useState<Record<string, Array<{ name: string; writes: boolean }>>>({});
+    useEffect(() => {
+        let live = true;
+        Promise.resolve().then(() => backend.projects.list()).then((read) => {
+            const out: Record<string, Array<{ name: string; writes: boolean }>> = {};
+            const nameOf = (id: string) => read.projects?.find((item) => item.id === id)?.name ?? id;
+            const add = (memoryId: string | undefined, namespace: string, name: string, writes: boolean) => {
+                if (memoryId) (out[`${memoryId}\u0000${namespace}`] ??= []).push({ name, writes });
+            };
+            for (const place of read.places ?? []) {
+                const write = place.settings.memory ?? place.memory;
+                add(write.memoryId, write.namespace, nameOf(place.project), true);
+                for (const item of place.settings.reads ?? []) add(item.memoryId, item.namespace, nameOf(place.project), false);
+            }
+            if (live) setUsedBy(out);
+        }, () => undefined);
+        return () => { live = false; };
+    }, [backend]);
     const count = (value: number) => value.toLocaleString(locale);
     const keyOf = (row: { memory: AgenticoMemory; namespace: string }) => `${row.memory.id} ${row.namespace}`;
     return (
@@ -819,6 +838,7 @@ function MemoryNamespaces({ backend, memories, onOpen }: { backend: AgenticoBack
                         { key: 'memory', label: t.memoryColMemory },
                         { key: 'documents', label: t.memoryColDocuments, className: 'text-right' },
                         { key: 'memories', label: t.memoryColMemories, className: 'text-right' },
+                        { key: 'usedBy', label: t.memoryColUsedBy },
                     ]}
                     records={rows.map((row) => ({ _key: keyOf(row) }))}
                     onRowClick={(record) => { const row = rows.find((item) => keyOf(item) === record._key); if (row) onOpen(row.memory); }}
@@ -829,6 +849,11 @@ function MemoryNamespaces({ backend, memories, onOpen }: { backend: AgenticoBack
                             case 'memory': return <span className="inline-flex items-center gap-1.5"><Icon name="database" size={14} className="text-muted-foreground" />{nameOfHost(row.memory.apiUrl)}</span>;
                             case 'documents': return <span className="block text-right tabular-nums">{count(row.documents)}</span>;
                             case 'memories': return <span className="block text-right tabular-nums">{count(row.memories)}</span>;
+                            case 'usedBy': return (
+                                <span className="text-xs text-muted-foreground">
+                                    {(usedBy[keyOf(row)] ?? []).map((use) => `${use.name} · ${use.writes ? t.memoryUsedWrites : t.memoryUsedReads}`).join(', ') || '—'}
+                                </span>
+                            );
                             default: return null;
                         }
                     }}

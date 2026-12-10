@@ -44,6 +44,8 @@ export type { AgentAttempt, AgentCaller, AgentPaidBy, AgentRun, AgentRunContext,
 export { dayOf, fallbackRates, inputSimilarity, learningScope, monthOf, monthlySpend, paidByKey, pickExamples, priceOf, projectBudgetKey, runCost } from './domain/agentActivity';
 export { checkModelChoice, cleanProjectModels, resolveModelChoice } from './domain/projectModels';
 export type { AgentEffort, AgentModelChoice, AgentModelField, AgentModelOrigin, AgentProjectModels, ResolvedModelChoice } from './domain/projectModels';
+export { cleanProjectSettings, CLOUD_PLACE } from './domain/projectSettings';
+export type { MemoryPlace, ProjectSettings } from './domain/projectSettings';
 export type { AgentActivity, AgentAlert, AgentAlertKind, AgentBudgets, AgentCorrection, AgentGuidelines, AgentModelPrice, AgentPricing, AgentProposal, AgentProposalStatus, AgentReview, AgentReviewStatus } from './domain/agentActivity';
 export { renderSubagentCli, renderRegistryCli } from './domain/cli/renderManifestCli';
 export { applyMicroPrompts, MICRO_PROMPT_REGISTRY, SUMMARY_MICRO_PROMPT } from './domain/microPrompts';
@@ -165,8 +167,7 @@ export {
 export { useAgenticoHarness } from './presentation/harnessContext';
 // CR-036: the views of the activity log, the review queue and the overview
 export { AgenticoActivityView, AgenticoReviewQueue, AgenticoOverview } from './presentation/AgenticoActivity';
-export { AgenticoBudgets } from './presentation/AgenticoBudgets';
-export { AgenticoProjectBudgets } from './presentation/AgenticoProjectBudgets';
+export { AgenticoProjects, type AgenticoPlace } from './presentation/AgenticoProjects';
 export type { AgenticoCurrency } from './presentation/activityFormat';
 export { AgenticoGuidelines } from './presentation/AgenticoGuidelines';
 
@@ -187,6 +188,8 @@ export {
     type AgenticoMemoryNamespace,
     type AgenticoMemoryHit,
     type AgenticoNamespaceRow,
+    type AgenticoProjectPlace,
+    type AgenticoUsable,
     type AgenticoProject,
     type AgenticoRunnerDefault,
     type AgenticoRole,

@@ -52,6 +52,53 @@
 | [CR-043](#cr-043--runner-senza-predefinito-né-svuotamento-un-workspace-senza-runner-ha-un-errore-esplicito) | Runner senza predefinito né svuotamento: un workspace senza runner ha un errore esplicito | Media | CR-042 | 🔄 |
 | [CR-044](#cr-044--scollegare-un-runner-anche-con-workspace-sopra) | Scollegare un runner anche con workspace sopra | Media | CR-043 | 🔄 |
 | [CR-045](#cr-045--il-nome-del-runner-segue-lindirizzo-finché-non-lo-scegli) | Il nome del runner segue l'indirizzo finché non lo scegli | Bassa | CR-042 | 🔄 |
+| [CR-047](#cr-047--progetti-come-il-prototipo-dove-gira-memorie-budget-e-soglie-per-progetto-via-la-pagina-budget) | Progetti come il prototipo: dove gira, memorie, budget e soglie per progetto; via la pagina Budget | Alta | CR-041, CR-043, CR-046 | 🔄 |
+
+---
+
+## CR-047 — Progetti come il prototipo: dove gira, memorie, budget e soglie per progetto; via la pagina Budget
+
+**Stato:** 🔄 in progress (0.56.0 pubblicata il 10/12/2026; resta la prova a occhio)
+**Priorità:** Alta
+**Dipende da:** CR-041, CR-043, CR-046
+**Piano:** prototipo `docs/agentico-ui.html` (`projects`, `projectModal`, `projectModelsTable`)
+
+### Motivazione
+
+L'utente ha chiesto la pagina Progetti come il prototipo e di togliere la pagina Budget, perché i budget si gestiscono
+dai progetti. Decisione del 10/12/2026: le soglie di avviso diventano di ciascun progetto, con un default (80%) dalla
+configurazione del server; al 100% l'avviso parte sempre (lì i trigger si fermano). I limiti per chiave restano nella
+modale della chiave in Connessioni, gli avvisi in Panoramica, la valuta in cima a Progetti; le tariffe di ripiego
+escono dall'interfaccia (restano al default).
+
+### Scope
+
+1. **Scheda per progetto** (`agentico_project_settings`, chiave `organizzazione/progetto`): `where` (un runner che
+   l'organizzazione può usare, o `cloud`), `memory` (memoria e namespace in cui scrive), `reads` (namespace in sola
+   lettura). `PUT /projects/settings` per gli admin; `GET /projects` dà `places` e `usable` (runner e memorie che
+   l'organizzazione può usare); `GET /projects/runners/:id` legge modelli e default dell'organizzazione su quel runner.
+2. **Routing**: la chat di un progetto va sul suo runner, con una chiave dell'organizzazione lì (`NamespaceRecord.keys`),
+   senza spostare l'organizzazione; scollegando il runner la chiave si revoca e il progetto torna al runner
+   dell'organizzazione. Su Cloud la chat resta sul runner dell'organizzazione (gli agenti usano sempre le chiavi Cloud).
+3. **Memoria**: `/me`, `/memory` e il contesto dei lanci usano il namespace del progetto; la ricerca cerca anche in
+   quelli in sola lettura (ordinati per punteggio, il namespace nei metadati); la scrittura solo nel suo.
+4. **Soglie**: `budgets.projectThresholds` per progetto; `activity.thresholds` nelle opzioni del server (default
+   `[80]`); il 100% sempre; `budgets.get` dà `defaultThresholds`.
+5. **UI**: tabella (Progetto, Dove gira con il default, Memoria con le letture, Budget del mese con la barra, 30 giorni,
+   freccia); la riga apre la modale (Dove gira a schede con "attuale", Modelli del progetto con badge Default e
+   l'origine, Memoria di lavoro e In sola lettura con le intestazioni per memoria, Budget mensile, Avvisa al,
+   Ripristina). Valuta sopra la tabella; i default dell'organizzazione sotto. Memoria: colonna "Usato da".
+6. **Via la pagina Budget** (`AgenticoBudgets`, `AgenticoProjectBudgets`, `AgenticoProjectEditor`); export nuovo
+   `AgenticoProjects`.
+
+### Criteri di accettazione
+
+- [x] AC1 — La chat di un progetto messo su un altro runner va lì; gli altri progetti restano su quello dell'organizzazione.
+- [x] AC2 — Memoria di lavoro e memorie in lettura: `/memory` scrive nella sua, la ricerca le usa tutte.
+- [x] AC3 — Un progetto senza soglie avvisa all'80% (o a quelle del server) e sempre al 100%; con le sue, a quelle.
+- [x] AC4 — Pagina Progetti e modale come il prototipo; niente pagina Budget; "Usato da" in Memoria.
+- [x] AC5 — Test, typecheck e build verdi (53 file, 284 test).
+- [ ] AC6 — Pubblicata e provata nel CMS.
 
 ---
 

@@ -74,7 +74,7 @@ const tabNames = (dialog: HTMLElement) => within(dialog).getAllByRole('tab').map
 afterEach(() => { window.location.hash = ''; });
 
 describe('the panel in groups (CR-037)', () => {
-    it('an admin sees Overview, Activity and To review on top, then the Workspace of the organization with Projects and Budgets', async () => {
+    it('an admin sees Overview, Activity and To review on top, then the Workspace of the organization with Projects (CR-047: no Budgets)', async () => {
         const { backend } = await setup(ADMIN);
         renderPanel(backend);
         fireEvent.click(screen.getByText('open'));
@@ -82,7 +82,8 @@ describe('the panel in groups (CR-037)', () => {
         await waitFor(() => expect(tabNamed(dialog, 'Overview')).toBeInTheDocument());
         const names = tabNames(dialog);
         expect(names.slice(0, 3)).toEqual(['Overview', 'Activity', 'To review']);
-        expect(names).toEqual(expect.arrayContaining(['Connections', 'Projects', 'Budgets and alerts']));
+        expect(names).toEqual(expect.arrayContaining(['Connections', 'Projects']));
+        expect(names).not.toContain('Budgets and alerts');
         expect(names.indexOf('Projects')).toBeGreaterThan(names.indexOf('Connections'));
         expect(within(dialog).getByText('Workspace · acme')).toBeInTheDocument();
         expect(tabNamed(dialog, 'Overview')).toHaveAttribute('aria-selected', 'true');
@@ -109,7 +110,7 @@ describe('the panel in groups (CR-037)', () => {
         const dialog = await screen.findByRole('dialog');
         await waitFor(() => expect(tabNamed(dialog, 'My activity')).toBeInTheDocument());
         const names = tabNames(dialog);
-        for (const hidden of ['To review', 'Projects', 'Budgets and alerts', 'Memory']) expect(names).not.toContain(hidden);
+        for (const hidden of ['To review', 'Projects', 'Memory']) expect(names).not.toContain(hidden);
     });
 
     it('the app opens the panel on a tab, by a call or by a link #agentico/<tab>', async () => {
@@ -120,86 +121,84 @@ describe('the panel in groups (CR-037)', () => {
         await waitFor(() => expect(tabNamed(dialog, 'Activity')).toHaveAttribute('aria-selected', 'true'));
         view.unmount();
 
-        window.location.hash = '#agentico/budgets';
+        window.location.hash = '#agentico/projects';
         renderPanel(backend);
         dialog = await screen.findByRole('dialog');
-        await waitFor(() => expect(tabNamed(dialog, 'Budgets and alerts')).toHaveAttribute('aria-selected', 'true'));
-        expect(await within(dialog).findByText('Spend this month')).toBeInTheDocument();
+        await waitFor(() => expect(tabNamed(dialog, 'Projects')).toHaveAttribute('aria-selected', 'true'));
+        expect(await within(dialog).findByText('acme/crm')).toBeInTheDocument();
         expect(window.location.hash).toBe('');
     });
 
-    it('Projects: the spend of each project on its budget, in the currency of the organization; a budget written in it is kept in USD', async () => {
+    it('Projects (CR-047): the table as the prototype, and the window of a project writes its budget in the currency of the organization', async () => {
         const { backend } = await setup(ADMIN);
         await backend.activity!.budgets.set({ currency: { code: 'EUR', perUsd: 0.5 } });
         renderPanel(backend, 'projects');
         fireEvent.click(screen.getByText('open'));
         const dialog = await screen.findByRole('dialog');
-        expect(await within(dialog).findByText('€0.002 this month')).toBeInTheDocument();
-        expect(within(dialog).getByText('CRM')).toBeInTheDocument();
+        const row = (await within(dialog).findByText('acme/crm')).closest('tr')!;
+        expect(within(row).getByText('CRM')).toBeInTheDocument();
+        expect(within(row).getByText('Cloud')).toBeInTheDocument();
+        expect(within(row).getByText('acme:crm')).toBeInTheDocument();
+        expect(within(row).getByText('none read-only')).toBeInTheDocument();
+        expect(within(row).getByText('€0.002')).toBeInTheDocument();
+        expect(within(row).getByText('No budget')).toBeInTheDocument();
+        await waitFor(() => expect(within(row).getByText('2 runs')).toBeInTheDocument());
+        expect(within(row).getByText('nothing to review')).toBeInTheDocument();
 
-        // CR-041: a click on the row opens the project, its budget and its models in one window.
-        fireEvent.click(within(dialog).getByRole('cell', { name: 'CRM' }));
-        const editor = await screen.findByRole('dialog', { name: 'Project · CRM' });
-        await waitFor(() => expect(editor.querySelector('[data-section="models"]')).not.toBeNull());
-        fireEvent.change(within(editor).getByLabelText('Budget of the month (EUR)'), { target: { value: '10' } });
+        fireEvent.click(within(row).getByText('CRM'));
+        const editor = await screen.findByRole('dialog', { name: 'CRM' });
+        expect(within(editor).getByRole('button', { name: /Cloud/, pressed: true })).toBeInTheDocument();
+        expect(within(editor).getByText('current')).toBeInTheDocument();
+        fireEvent.change(within(editor).getByLabelText(/Monthly budget \(EUR\)/), { target: { value: '10' } });
+        expect(within(editor).getByText('This month €0.002 of €10.00')).toBeInTheDocument();
         await act(async () => { fireEvent.click(within(editor).getByRole('button', { name: 'Save' })); });
 
         await waitFor(async () => expect((await backend.activity!.budgets.get()).budgets).toMatchObject({ projects: { 'acme/crm': 20 }, currency: { code: 'EUR', perUsd: 0.5 } }));
-        expect(await within(dialog).findByText('€0.002 of €10.00')).toBeInTheDocument();
+        expect(await within(dialog).findByText('of €10.00')).toBeInTheDocument();
     });
 
-    it('Projects: the models of a project (CR-038) — each agent from its card, with the origin; a threshold saved is of the project', async () => {
+    it('Projects (CR-047): each model row says where its model comes from; "Back to the default" keeps the rest of the row', async () => {
         const { backend } = await setup(ADMIN);
+        await backend.activity!.models!.set('acme/crm', { agents: { leadClassifier: { model: 'p/heavy', effort: 'high', threshold: 0.9 } } });
         renderPanel(backend, 'projects');
         fireEvent.click(screen.getByText('open'));
         const dialog = await screen.findByRole('dialog');
-        // CR-041: a click on the row opens the project.
-        fireEvent.click(await within(dialog).findByRole('cell', { name: 'CRM' }));
-        const editor = await screen.findByRole('dialog', { name: 'Project · CRM' });
-        expect(within(editor).getByText('Models of the chat and the agents')).toBeInTheDocument();
-        const row = await waitFor(() => {
-            const found = editor.querySelector('[data-agent="leadClassifier"]') as HTMLElement | null;
+        fireEvent.click(await within(dialog).findByText('acme/crm'));
+        const editor = await screen.findByRole('dialog', { name: 'CRM' });
+        const agent = await waitFor(() => {
+            const found = editor.querySelector('[data-model-row="leadClassifier"]') as HTMLElement | null;
             if (!found) throw new Error('no row');
             return found;
         });
-        expect(within(row).getByText('Lead classifier')).toBeInTheDocument();
-        expect(within(row).getByText('From the card')).toBeInTheDocument();
-        expect(within(row).getByText('From the card: p/light')).toBeInTheDocument();
-        expect(within(editor.querySelector('[data-agent="__chat"]') as HTMLElement).getByText('Chat')).toBeInTheDocument();
-
-        fireEvent.change(within(row).getByLabelText('Confidence threshold (0–1)'), { target: { value: '0,9' } });
-        fireEvent.change(within(row).getByLabelText('Retries'), { target: { value: '2' } });
-        expect(within(row).getByText('Of the project')).toBeInTheDocument();
+        const chat = editor.querySelector('[data-model-row="chat"]') as HTMLElement;
+        expect(within(chat).getByText('Agentico chat')).toBeInTheDocument();
+        expect(within(agent).getByText('Lead classifier')).toBeInTheDocument();
+        expect(within(agent).getByText('chosen by the project')).toBeInTheDocument();
+        fireEvent.click(within(agent).getByRole('button', { name: 'Back to the default' }));
+        expect(within(agent).getByText("the agent's default")).toBeInTheDocument();
         await act(async () => { fireEvent.click(within(editor).getByRole('button', { name: 'Save' })); });
-        await waitFor(async () => expect(await backend.activity!.models!.get('acme/crm')).toEqual({ agents: { leadClassifier: { threshold: 0.9, retries: 2 } } }));
+        await waitFor(async () => expect(await backend.activity!.models!.get('acme/crm')).toEqual({ agents: { leadClassifier: { threshold: 0.9 } } }));
         // The budget, untouched, is not written.
         expect((await backend.activity!.budgets.get()).budgets.projects?.['acme/crm']).toBeUndefined();
     });
 
-    it('Projects: a budget that is not a number saves nothing, neither the budget nor the models (CR-041)', async () => {
+    it('Projects (CR-047): a budget that is not an amount saves nothing', async () => {
         const { backend } = await setup(ADMIN);
         renderPanel(backend, 'projects');
         fireEvent.click(screen.getByText('open'));
         const dialog = await screen.findByRole('dialog');
-        fireEvent.click(await within(dialog).findByRole('cell', { name: 'CRM' }));
-        const editor = await screen.findByRole('dialog', { name: 'Project · CRM' });
-        const row = await waitFor(() => {
-            const found = editor.querySelector('[data-agent="leadClassifier"]') as HTMLElement | null;
-            if (!found) throw new Error('no row');
-            return found;
-        });
-        fireEvent.change(within(row).getByLabelText('Retries'), { target: { value: '3' } });
-        fireEvent.change(within(editor).getByLabelText('Budget of the month (USD)'), { target: { value: '-1' } });
+        fireEvent.click(await within(dialog).findByText('acme/crm'));
+        const editor = await screen.findByRole('dialog', { name: 'CRM' });
+        fireEvent.change(within(editor).getByLabelText(/Monthly budget \(USD\)/), { target: { value: '-1' } });
         await act(async () => { fireEvent.click(within(editor).getByRole('button', { name: 'Save' })); });
         expect(await within(editor).findByRole('alert')).toBeInTheDocument();
-        expect(await backend.activity!.models!.get('acme/crm')).toEqual({});
         expect((await backend.activity!.budgets.get()).budgets.projects?.['acme/crm']).toBeUndefined();
     });
 
-    it('Budgets and alerts: an admin sets the currency of the organization; the amounts are shown in it and the budgets keep it', async () => {
+    it('Projects (CR-047): an admin sets the currency of the organization above the table; the budgets keep it', async () => {
         const { backend } = await setup(ADMIN);
         await backend.activity!.budgets.set({ projects: { 'acme/crm': 0.008 } });
-        renderPanel(backend, 'budgets');
+        renderPanel(backend, 'projects');
         fireEvent.click(screen.getByText('open'));
         const dialog = await screen.findByRole('dialog');
         fireEvent.click(await within(dialog).findByRole('button', { name: 'Currency' }));
@@ -208,14 +207,10 @@ describe('the panel in groups (CR-037)', () => {
         fireEvent.change(within(editor).getByLabelText('Value of 1 USD'), { target: { value: '0,5' } });
         await act(async () => { fireEvent.click(within(editor).getByRole('button', { name: 'Save' })); });
 
-        expect(await within(dialog).findByText('Currency saved.')).toBeInTheDocument();
-        expect(within(dialog).getByText('€0.002', { selector: 'p' })).toBeInTheDocument();
-        expect(within(dialog).getByText('Shown in EUR: 1 USD = 0.5 EUR')).toBeInTheDocument();
+        expect(await within(dialog).findByText('Shown in EUR: 1 USD = 0.5 EUR')).toBeInTheDocument();
         expect((await backend.activity!.budgets.get()).budgets).toMatchObject({ projects: { 'acme/crm': 0.008 }, currency: { code: 'EUR', perUsd: 0.5 } });
     });
-});
 
-describe('the panel from the app (CR-037)', () => {
     it('a link #agentico/<tab> opens the settings with the chat of Agentico closed', async () => {
         const { backend } = await setup(ADMIN);
         window.location.hash = '#agentico/projects';

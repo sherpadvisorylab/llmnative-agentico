@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { DataProvider, I18nProvider, MockDataProvider } from '@llmnative/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AgenticoMemoryTab } from '../../src/presentation/AgenticoConnectionsSettings';
@@ -21,6 +21,18 @@ const backendWith = (memories: Array<{ id: string; apiUrl: string }>, failing: s
             return NAMESPACES[id] ?? [];
         },
     },
+    // CR-047: the projects that write or read the namespaces.
+    projects: {
+        list: async () => ({
+            project: 'cms',
+            projects: [{ id: 'milano', name: 'Milano' }, { id: 'roma' }],
+            places: [
+                { project: 'milano', key: 'acme/milano', settings: { reads: [{ memoryId: 'm1', namespace: 'acme' }] }, memory: { memoryId: 'm1', namespace: 'acme:milano' } },
+                { project: 'roma', key: 'acme/roma', settings: { memory: { memoryId: 'm1', namespace: 'acme' } }, memory: { memoryId: 'm1', namespace: 'acme:roma' } },
+            ],
+            namespaces: [],
+        }),
+    },
 }) as unknown as AgenticoBackend;
 
 describe('the page of the memory', () => {
@@ -33,6 +45,10 @@ describe('the page of the memory', () => {
         const milano = within(table).getByText('acme:milano').closest('tr') as HTMLElement;
         expect(milano).toHaveTextContent('acme');
         expect(milano).toHaveTextContent('1,280');
+        // CR-047: who writes and who reads each namespace.
+        await waitFor(() => expect(milano).toHaveTextContent('Milano · writes'));
+        const acme = within(table).getByText('acme', { selector: '.font-mono' }).closest('tr') as HTMLElement;
+        expect(acme).toHaveTextContent('Milano · reads, roma · writes');
         const beta = within(table).getByText('beta', { selector: '.font-mono' }).closest('tr') as HTMLElement;
         expect(beta).toHaveTextContent('beta');
         expect(beta).toHaveTextContent('7');
