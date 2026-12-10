@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.2] - 2026-12-10
+
+### Fixed
+- Tools: the search sits on the line of the filters (no margin of a field of a form under it).
+- The description of a tool and of a subagent takes the whole width of their window.
+
 ## [0.59.1] - 2026-12-10
 
 ### Changed

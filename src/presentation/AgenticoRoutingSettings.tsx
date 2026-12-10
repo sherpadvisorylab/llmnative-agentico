@@ -283,7 +283,7 @@ function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, mod
             footer={editable ? <SaveFooter dirty={dirty} onSave={save} onCancel={onClose} /> : <ActionButton variant="link" label={t.settingsClose} onClick={onClose} />}
         >
             <div className="flex flex-col gap-4">
-                <p className="max-w-prose text-sm">{subagent.description}</p>
+                <p className="text-sm">{subagent.description}</p>
                 {subagent.onlyWhenAnchored && <Alert variant="info">{interpolate(t.routingIssueAnchoredSubagent, { detail: subagent.label })}</Alert>}
                 {recommended && (recommended.model || recommended.threshold !== undefined) && (
                     <section className="flex flex-col gap-2">
@@ -523,7 +523,7 @@ function ToolModal({ t, tool, routing, known, editable, onSave, onClose }: {
             footer={editable ? <SaveFooter dirty={dirty} onSave={save} onCancel={onClose} /> : <ActionButton variant="link" label={t.settingsClose} onClick={onClose} />}
         >
             <div className="flex flex-col gap-4">
-                <p className="max-w-prose whitespace-pre-line text-sm">{tool.description}</p>
+                <p className="whitespace-pre-line text-sm">{tool.description}</p>
                 <span><EffectBadge t={t} effect={tool.effect} /></span>
                 <section className="flex flex-col gap-2" data-section="params">
                     {section(t.toolsParams)}
@@ -591,7 +591,8 @@ export function AgenticoToolsSettings({ onStack }: RoutingTabProps) {
             <div className="flex flex-wrap items-center gap-2">
                 <div className="min-w-[14rem] flex-1">
                     <Form appearance="empty" showNotice={false} defaultValues={{ query: '' }} onSubmit={() => false}>
-                        <TextInput name="query" placeholder={t.toolsSearch} onChange={({ value }) => setQuery(String(value ?? ''))} />
+                        {/* Without the margin of a field of a form: the search sits on the line of the filters. */}
+                        <TextInput name="query" placeholder={t.toolsSearch} inheritWrapperClassName={false} wrapperClassName="m-0" onChange={({ value }) => setQuery(String(value ?? ''))} />
                     </Form>
                 </div>
                 {(['all', 'read', 'write'] as const).map((value) => (
