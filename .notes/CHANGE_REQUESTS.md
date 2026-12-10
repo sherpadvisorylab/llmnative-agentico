@@ -54,13 +54,13 @@
 | [CR-045](#cr-045--il-nome-del-runner-segue-lindirizzo-finché-non-lo-scegli) | Il nome del runner segue l'indirizzo finché non lo scegli | Bassa | CR-042 | 🔄 |
 | [CR-047](#cr-047--progetti-come-il-prototipo-dove-gira-memorie-budget-e-soglie-per-progetto-via-la-pagina-budget) | Progetti come il prototipo: dove gira, memorie, budget e soglie per progetto; via la pagina Budget | Alta | CR-041, CR-043, CR-046 | 🔄 |
 | [CR-048](#cr-048--il-contratto-di-un-comando-è-ingresso-e-uscita-outputschema-obbligatorio) | Il contratto di un comando è ingresso e uscita: `outputSchema` obbligatorio | Alta | CR-035 | ✅ |
-| [CR-049](#cr-049--un-tool-è-una-cli-ingresso-uscita-ed-effetto-dichiarati) | Un tool è una CLI: ingresso, uscita ed effetto dichiarati | Alta | CR-048 | 🔄 |
+| [CR-049](#cr-049--un-tool-è-una-cli-ingresso-uscita-ed-effetto-dichiarati) | Un tool è una CLI: ingresso, uscita ed effetto dichiarati | Alta | CR-048 | ✅ |
 
 ---
 
 ## CR-049 — Un tool è una CLI: ingresso, uscita ed effetto dichiarati
 
-**Stato:** 🔄 in progress (10/12/2026)
+**Stato:** ✅ done (0.59.0 pubblicata il 10/12/2026; verticali migrati)
 **Priorità:** Alta
 **Dipende da:** CR-048
 
@@ -87,7 +87,7 @@ senza alias, con la migrazione dei tre verticali.
 - [x] AC1 — Senza uscita o effetto un tool non compila ed è rifiutato a runtime; un'uscita fuori contratto è un errore.
 - [x] AC2 — L'help CLI di un tool viene dai suoi schemi.
 - [x] AC3 — Pagina Tools come il prototipo.
-- [ ] AC4 — CMS, playbook e CRM Consuletica migrati, con i loro test verdi.
+- [x] AC4 — CMS, playbook e CRM Consuletica migrati, con i loro test verdi (CMS master ca5f1a3 e function in produzione; playbook main c502aa4; CRM PR #444 in develop).
 
 ---
 
