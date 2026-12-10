@@ -3,19 +3,19 @@
 //   opens a modal on top to change its paths and its tools.
 // - Tools: a box per data-collection tool (what it does, the subagents that use it, or all of them);
 //   a click opens a modal to choose them.
-// - Pages: the context the model gets per path, an ordered list (the first matching rule wins).
+// - Pages: the context the model gets per path and the subagents offered in chat there, an ordered list (the first
+//   matching rule wins), then the final rule "All other pages" (CR-050).
 // Changes go to the host store (route.store); without it, or read-only, the boxes are only shown.
 import React, { useEffect, useMemo, useState } from 'react';
 import {
     ActionButton,
     Alert,
+    Autocomplete,
     Badge,
-    Card,
     DangerZone,
     Form,
     Icon,
     Modal,
-    Repeat,
     String as TextInput,
     Switch,
     Table,
@@ -36,7 +36,9 @@ import { useAgenticoI18n, type AgenticoDict } from '../i18n';
 import { findSubagentManifest, getSubagentRegistry } from '../domain/subagentRegistry';
 import { createCrossAgentTools } from '../domain/crossAgentTools';
 import {
-    matchAgenticoPage,
+    FALLBACK_RULE_ID,
+    offerSubagentOn,
+    rulesOfferingSubagent,
     subagentToolsOf,
     validateAgenticoRouting,
     type AgenticoPageRule,
@@ -89,16 +91,6 @@ function Issues({ t, issues }: { t: AgenticoDict; issues: AgenticoRoutingIssue[]
     return <>{issues.map((issue, i) => <p key={i} className={issue.level === 'error' ? 'text-xs text-destructive' : 'text-xs text-warning'}>{issueText(t, issue)}</p>)}</>;
 }
 
-/** A box that opens its editor when the routing can be changed. */
-function Box({ onOpen, children }: { onOpen: (() => void) | null; children: React.ReactNode }) {
-    if (!onOpen) return <Card>{children}</Card>;
-    return (
-        <button type="button" className="block w-full rounded-lg text-left transition hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-primary" onClick={onOpen}>
-            <Card>{children}</Card>
-        </button>
-    );
-}
-
 /** State shared by the three tabs: what is kept, and the save of a new routing. */
 function useRoutingEditor() {
     const t = useAgenticoI18n();
@@ -124,48 +116,6 @@ function useRoutingEditor() {
         </>
     );
     return { t, route, state, known, persist, notices };
-}
-
-/** The editor modal on top of the settings modal: the settings one is dimmed behind it. */
-function EditorModal({ title, titleBefore, onClose, onSave, onRestore, errors, children, dirty }: {
-    title: string;
-    /** Whether something changed: Save is on only then. */
-    dirty: boolean;
-    /** Shown left of the title, in the head of the modal (the switch "Active" of a page rule). */
-    titleBefore?: React.ReactNode;
-    onClose: () => void;
-    onSave: () => Promise<void>;
-    /** Present when what is edited differs from the default of the host. */
-    onRestore?: (() => Promise<void>) | null;
-    errors: string[];
-    children: React.ReactNode;
-}) {
-    const t = useAgenticoI18n();
-    const [saving, setSaving] = useState(false);
-    const save = async () => {
-        setSaving(true);
-        try { await onSave(); } finally { setSaving(false); }
-    };
-    return (
-        <Modal
-            title={titleBefore ? <span className="flex items-center gap-3 [&_form]:m-0">{titleBefore}<span>{title}</span></span> : title}
-            position="right"
-            size="md"
-            onClose={onClose}
-            footer={(
-                <>
-                    {onRestore && <ActionButton variant="outline-secondary" icon="rotate-ccw" label={t.routingRestore} onClick={() => void onRestore()} disabled={saving} className="mr-auto" />}
-                    <ActionButton variant="primary" label={t.routingSave} onClick={save} disabled={saving || !dirty} />
-                    <ActionButton variant="link" label={t.routingCancel} onClick={onClose} />
-                </>
-            )}
-        >
-            <div className="space-y-4">
-                {children}
-                {errors.map((error, i) => <p key={i} className="text-sm text-destructive">{error}</p>)}
-            </div>
-        </Modal>
-    );
 }
 
 // ── Subagents ───────────────────────────────────────────────────────────────────────────────────
@@ -227,29 +177,26 @@ function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, mod
     const effortLabel = useEffortLabel();
     const manifest = findSubagentManifest(subagent.id);
     const entry = routing.subagents?.[subagent.id];
-    // The paths are rows of a Repeat of the framework, read from the record of the form.
     const form = useFormController();
-    const [everywhere, setEverywhere] = useState(!entry?.paths);
+    // CR-050: where the chat offers it = the page rules that name it (FALLBACK_RULE_ID = "All other pages").
+    const rules = [...(routing.pages ?? []).map((rule) => ({ id: rule.id, label: rule.label ?? rule.id, pattern: rule.pattern, off: !!rule.disabled })), { id: FALLBACK_RULE_ID, label: t.routingFallbackLabel, pattern: '', off: false }];
+    const [offeredOn, setOfferedOn] = useState<string[]>(() => rulesOfferingSubagent(routing, subagent.id));
     const [tools, setTools] = useState<string[]>(() => entry?.tools ?? subagent.crossAgentToolIds ?? []);
     const [errors, setErrors] = useState<string[]>([]);
     const everywhereTools = Object.entries(routing.tools ?? {}).filter(([, e]) => e.everywhere).map(([name]) => name);
-    // Each row of the Repeat is a record { path } (its field is named on the row).
-    const written = Array.isArray(form.record?.paths) ? (form.record!.paths as Array<{ path?: unknown } | null>) : (entry?.paths ?? []).map((path) => ({ path }));
-    const paths = written.map((row) => String(row?.path ?? '').trim()).filter(Boolean);
-    const dirty = useDirty({ everywhere, paths: everywhere ? [] : paths, tools: [...tools].sort() });
+    const dirty = useDirty({ offeredOn: [...offeredOn].sort(), tools: [...tools].sort() });
     const formDefaults = useMemo(() => ({
-        everywhere: everywhere ? 'true' : '',
-        paths: (entry?.paths ?? []).map((path) => ({ path })),
+        ...Object.fromEntries(rules.map((rule) => [`rule_${rule.id}`, offeredOn.includes(rule.id) ? 'on' : ''])),
         ...Object.fromEntries(known.tools.map((tool) => [`tool_${tool.name}`, tools.includes(tool.name) || everywhereTools.includes(tool.name) ? 'on' : ''])),
     // The form is filled once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }), []);
 
     const save = async () => {
-        const next: AgenticoRouting = {
+        const next = offerSubagentOn({
             ...routing,
-            subagents: { ...routing.subagents, [subagent.id]: { ...(everywhere ? {} : { paths }), tools: tools.filter((name) => !everywhereTools.includes(name)) } },
-        };
+            subagents: { ...routing.subagents, [subagent.id]: { tools: tools.filter((name) => !everywhereTools.includes(name)) } },
+        }, subagent.id, offeredOn);
         const problems = validateAgenticoRouting(next, { subagents: known.subagents, toolNames: known.toolNames })
             .filter((issue) => issue.where === 'subagent' && issue.key === subagent.id && issue.level === 'error');
         if (problems.length > 0) { setErrors(problems.map((issue) => issueText(t, issue))); return; }
@@ -262,7 +209,11 @@ function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, mod
     };
     const restore = async () => {
         try {
-            await onSave({ ...routing, subagents: { ...routing.subagents, [subagent.id]: hostDefaults.subagents?.[subagent.id] ?? {} } });
+            await onSave(offerSubagentOn(
+                { ...routing, subagents: { ...routing.subagents, [subagent.id]: hostDefaults.subagents?.[subagent.id] ?? {} } },
+                subagent.id,
+                rulesOfferingSubagent(hostDefaults, subagent.id),
+            ));
             onClose();
             return true;
         } catch (error) {
@@ -306,19 +257,31 @@ function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, mod
                 ))}
                 <Form controller={form} appearance="empty" showNotice={false} defaultValues={formDefaults} onSubmit={() => false}>
                     <div className="flex flex-col gap-4">
-                        <section className="flex flex-col gap-2" aria-label={t.subagentsWhereTitle}>
-                            {section(t.subagentsWhereTitle)}
-                            <Switch name="everywhere" label={t.routingFieldEverywhere} valueChecked="true" disabled={!editable} onChange={({ value }) => setEverywhere(Boolean(value))} />
-                            {!everywhere && (
-                                <div className="flex flex-col gap-2">
-                                    <p className="text-xs text-muted-foreground">{t.routingFieldPathsFeedback}</p>
-                                    {paths.length === 0 && <p className="text-xs text-muted-foreground">{t.routingNowhere}</p>}
-                                    <Repeat name="paths" layout="inline" readOnly={!editable}>
-                                        {({ index }) => <TextInput name={`paths.${index}.path`} className="font-mono" placeholder="^/sites/[^/]+/pages/[^/]+$" />}
-                                    </Repeat>
+                        {!subagent.onlyWhenAnchored && (
+                            <section className="flex flex-col gap-2" aria-label={t.subagentsWhereTitle}>
+                                {section(t.subagentsWhereTitle)}
+                                <p className="text-xs text-muted-foreground">{t.subagentsWhereHelp}</p>
+                                <div className="divide-y divide-border rounded-lg border border-border bg-card">
+                                    {rules.map((rule) => (
+                                        <div key={rule.id} className="flex items-center gap-3 px-4 py-2.5" data-rule={rule.id}>
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex flex-wrap items-center gap-1.5 text-sm">{rule.label}{rule.off && <Badge variant="dark">{t.routingRuleOff}</Badge>}</div>
+                                                <div className="truncate font-mono text-xs text-muted-foreground">{rule.pattern || t.routingFallbackHint}</div>
+                                            </div>
+                                            <Switch
+                                                name={`rule_${rule.id}`}
+                                                valueChecked="on"
+                                                ariaLabel={rule.label}
+                                                disabled={!editable}
+                                                inheritWrapperClassName={false}
+                                                wrapperClassName="m-0"
+                                                onChange={({ value }) => setOfferedOn((all) => (value ? [...new Set([...all, rule.id])] : all.filter((id) => id !== rule.id)))}
+                                            />
+                                        </div>
+                                    ))}
                                 </div>
-                            )}
-                        </section>
+                            </section>
+                        )}
                         <section className="flex flex-col gap-2" aria-label={t.subagentsToolsTitle}>
                             {section(t.subagentsToolsTitle)}
                             {known.tools.length === 0 && <p className="text-xs text-muted-foreground">{t.routingNoTools}</p>}
@@ -393,10 +356,9 @@ export function AgenticoSubagentsSettings({ onStack }: RoutingTabProps) {
     const open = (subagent: KnownSubagent | null) => { setEditing(subagent); onStack?.(subagent !== null); };
     const whereOf = (subagent: KnownSubagent) => {
         if (subagent.onlyWhenAnchored) return t.routingOnlyAnchored;
-        const paths = state.routing.subagents?.[subagent.id]?.paths;
-        if (!paths) return t.routingEverywhere;
-        if (!paths.length) return t.routingNowhere;
-        return interpolate(t.subagentsPaths, { n: String(paths.length) });
+        const labels = rulesOfferingSubagent(state.routing, subagent.id)
+            .map((id) => (id === FALLBACK_RULE_ID ? t.routingFallbackLabel : state.pages.find((rule) => rule.id === id)?.label ?? id));
+        return labels.length ? labels.join(', ') : t.routingNowhere;
     };
 
     return (
@@ -451,7 +413,7 @@ export function AgenticoSubagentsSettings({ onStack }: RoutingTabProps) {
                     {...(cards.find((item) => item.id === editing.id) ? { card: cards.find((item) => item.id === editing.id)! } : {})}
                     routing={state.routing}
                     defaults={state.defaults}
-                    modified={!!state.changes.subagents?.[editing.id]}
+                    modified={!!state.changes.subagents?.[editing.id] || rulesOfferingSubagent(state.routing, editing.id).join() !== rulesOfferingSubagent(state.defaults, editing.id).join()}
                     known={known}
                     editable={Boolean(state.save)}
                     onSave={persist}
@@ -649,16 +611,17 @@ export function AgenticoToolsSettings({ onStack }: RoutingTabProps) {
 
 /** The editor of a page rule. `flags` is not shown (only `i` would matter, paths are lower case): kept as it is.
  * `active`: the switch on = the rule applies; a default rule is switched off instead of deleted. */
-export type AgenticoPageRuleForm = { id: string; label: string; pattern: string; flags: string; context: string; active: string };
+export type AgenticoPageRuleForm = { id: string; label: string; pattern: string; flags: string; context: string; active: string; subagents: string[] };
 
 function toForm(rule: AgenticoPageRule | null): AgenticoPageRuleForm {
     return {
         id: rule?.id ?? '',
         label: rule?.label ?? '',
-        pattern: rule?.pattern ?? '',
+        pattern: rule?.pattern ?? '^/',
         flags: rule?.flags ?? '',
         context: rule?.context ?? '',
         active: rule?.disabled ? '' : 'true',
+        subagents: rule?.subagents ?? [],
     };
 }
 
@@ -668,6 +631,7 @@ export function pageRuleFromForm(record: Partial<Record<keyof AgenticoPageRuleFo
     const label = text(record.label);
     const flags = text(record.flags);
     const context = text(record.context);
+    const subagents = Array.isArray(record.subagents) ? [...new Set(record.subagents.map(String).filter(Boolean))] : [];
     return {
         id: text(record.id),
         ...(label ? { label } : {}),
@@ -675,142 +639,264 @@ export function pageRuleFromForm(record: Partial<Record<keyof AgenticoPageRuleFo
         ...(flags ? { flags } : {}),
         ...(context ? { context } : {}),
         ...(record.active ? {} : { disabled: true }),
+        ...(subagents.length ? { subagents } : {}),
     };
 }
 
-const ORIGIN_VARIANT = { default: 'secondary', modified: 'warning', added: 'info' } as const;
+/** The id of a new rule: its name made a slug, unique among `taken`. */
+function newRuleId(label: string, taken: readonly string[]): string {
+    const base = label.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'rule';
+    let id = base;
+    for (let n = 2; taken.includes(id) || id === FALLBACK_RULE_ID; n++) id = `${base}-${n}`;
+    return id;
+}
 
-function PageEditor({ t, rule, index, pages, routing, known, onSave, onClose }: {
+/** The subagents a rule offers in chat, one badge each; light when turned off in Chat. */
+function OfferedBadges({ t, ids, known, off }: { t: AgenticoDict; ids: readonly string[] | undefined; known: Known; off: readonly string[] }) {
+    const list = (ids ?? []).map((id) => known.subagents.find((item) => item.id === id) ?? { id, label: id });
+    if (list.length === 0) return <span className="text-xs text-muted-foreground">{t.routingNoneOffered}</span>;
+    return (
+        <div className="flex flex-wrap gap-1">
+            {list.map((item) => off.includes(item.id)
+                ? <Badge key={item.id} variant="light">{interpolate(t.routingAgentOffInChat, { label: item.label })}</Badge>
+                : <Badge key={item.id} variant="primary">{item.label}</Badge>)}
+        </div>
+    );
+}
+
+/** What the page modal edits: a page rule (`index` in the list, `null` rule = a new one) or the final rule. */
+type PageEditing = { kind: 'rule'; rule: AgenticoPageRuleWithOrigin | null; index: number } | { kind: 'fallback' };
+
+/**
+ * A page rule (prototype `pageModal`): its name, its path, the context for the model, the subagents offered in chat;
+ * the final rule has only the last two. Save is on only once something changed. A rule added by people is deleted in the
+ * danger zone, a changed default one restored there; a default one is switched off (the switch in the head).
+ */
+function PageModal({ t, editing, pages, routing, defaults, known, editable, onSave, onClose }: {
     t: AgenticoDict;
-    /** null = a new rule, added first (the first matching rule wins). */
-    rule: AgenticoPageRule | null;
-    index: number;
+    editing: PageEditing;
     pages: AgenticoPageRule[];
     routing: AgenticoRouting;
+    defaults: AgenticoRouting;
     known: Known;
+    editable: boolean;
     onSave: (next: AgenticoRouting) => Promise<void>;
     onClose: () => void;
 }) {
     const form = useFormController();
-    const initial = useMemo(() => toForm(rule), [rule]);
+    const fallback = editing.kind === 'fallback';
+    const rule = editing.kind === 'rule' ? editing.rule : null;
+    const initial = useMemo(
+        () => (fallback ? { ...toForm(null), pattern: '', context: routing.fallback?.context ?? '', subagents: routing.fallback?.subagents ?? [] } : toForm(rule)),
+        // The form is filled once.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [],
+    );
     const [active, setActive] = useState(initial.active);
-    // A new rule is to be written anyway; one there, only once something changed.
-    const pageDirty = useDirty({ ...pageRuleFromForm({ ...initial, ...(form.record ?? {}) } as Partial<Record<keyof AgenticoPageRuleForm, unknown>>), active }) || !rule;
+    const written = pageRuleFromForm({ ...initial, ...(form.record ?? {}), active } as Partial<Record<keyof AgenticoPageRuleForm, unknown>>);
+    const dirty = useDirty(written);
     const [errors, setErrors] = useState<string[]>([]);
+    const options = known.subagents.filter((item) => !item.onlyWhenAnchored).map((item) => ({ label: item.label, value: item.id }));
 
+    const write = async (next: AgenticoRouting) => {
+        try {
+            await onSave(next);
+            onClose();
+            return true;
+        } catch (error) {
+            setErrors([interpolate(t.routingSaveError, { error: errorOf(error) })]);
+            return false;
+        }
+    };
     const save = async () => {
-        const edited = pageRuleFromForm({ ...initial, ...(form.record ?? {}), active, ...(rule ? { id: rule.id } : {}) } as Partial<Record<keyof AgenticoPageRuleForm, unknown>>);
-        const position = rule ? index : 0;
-        const nextPages = rule ? pages.map((r, i) => (i === index ? edited : r)) : [edited, ...pages];
+        if (fallback) {
+            await write({ ...routing, fallback: { ...(written.context ? { context: written.context } : {}), ...(written.subagents ? { subagents: written.subagents } : {}) } });
+            return;
+        }
+        const id = rule ? rule.id : newRuleId(written.label ?? '', pages.map((item) => item.id));
+        const edited = { ...written, id, ...(rule?.flags ? { flags: rule.flags } : {}) };
+        // A new rule goes last: the first matching rule wins, so it does not take the paths of the ones already there.
+        const position = rule ? editing.kind === 'rule' ? editing.index : 0 : pages.length;
+        const nextPages = rule ? pages.map((item, i) => (i === position ? edited : item)) : [...pages, edited];
         const messages = validateAgenticoRouting({ pages: nextPages }, known)
             .filter((issue) => issue.where === 'page' && issue.index === position && issue.level === 'error')
             .map((issue) => issueText(t, issue));
         if (!edited.pattern) messages.push(interpolate(t.routingIssueInvalidPattern, { detail: t.routingPatternRequired }));
         if (messages.length > 0) { setErrors(messages); return; }
-        try {
-            await onSave({ ...routing, pages: nextPages });
-            onClose();
-        } catch (error) {
-            setErrors([interpolate(t.routingSaveError, { error: errorOf(error) })]);
-        }
+        await write({ ...routing, pages: nextPages });
     };
 
+    const danger = !editable || fallback || !rule ? [] : rule.origin === 'added'
+        ? [{
+            title: t.routingDeleteTitle,
+            description: t.routingDeleteText,
+            label: t.routingRemove,
+            icon: 'trash-2',
+            confirm: { message: interpolate(t.routingDeleteConfirm, { label: rule.label ?? rule.id }) },
+            onConfirm: () => write({ ...routing, pages: pages.filter((item) => item.id !== rule.id) }),
+        }]
+        : rule.origin === 'modified' && rule.defaultRule
+            ? [{
+                title: t.routingRestoreRuleTitle,
+                description: t.routingRestoreRuleText,
+                label: t.routingRestore,
+                icon: 'rotate-ccw',
+                confirm: { message: interpolate(t.routingRestoreRuleConfirm, { label: rule.label ?? rule.id }) },
+                onConfirm: () => write({ ...routing, pages: pages.map((item) => (item.id === rule.id ? rule.defaultRule! : item)) }),
+            }]
+            : [];
+    const fallbackChanged = fallback && JSON.stringify(routing.fallback ?? {}) !== JSON.stringify(defaults.fallback ?? {});
+    if (editable && fallbackChanged) {
+        danger.push({
+            title: t.routingRestoreRuleTitle,
+            description: t.routingRestoreRuleText,
+            label: t.routingRestore,
+            icon: 'rotate-ccw',
+            confirm: { message: interpolate(t.routingRestoreRuleConfirm, { label: t.routingFallbackLabel }) },
+            onConfirm: () => write({ ...routing, fallback: defaults.fallback ?? {} }),
+        });
+    }
+
+    const title = fallback ? t.routingFallbackLabel : rule ? rule.label ?? rule.id : t.routingNewRule;
     return (
-        <EditorModal
-            title={rule ? interpolate(t.routingEditOf, { label: rule.label ?? rule.id }) : t.routingNewRule}
-            titleBefore={(
-                // Its own form: the head of the modal is outside the form of the rule.
-                <Form appearance="empty" showNotice={false} defaultValues={{ active: initial.active }}>
-                    <Switch name="active" valueChecked="true" title={t.routingFieldActiveFeedback} ariaLabel={t.routingFieldActive} inheritWrapperClassName={false} wrapperClassName="m-0" onChange={({ value }) => setActive(value ? 'true' : '')} />
-                </Form>
-            )}
-            dirty={pageDirty}
+        <Modal
+            title={!fallback && rule && editable ? (
+                <span className="flex items-center gap-3 [&_form]:m-0">
+                    {/* Its own form: the head of the modal is outside the form of the rule. */}
+                    <Form appearance="empty" showNotice={false} defaultValues={{ active: initial.active }}>
+                        <Switch name="active" valueChecked="true" title={t.routingFieldActiveFeedback} ariaLabel={t.routingFieldActive} inheritWrapperClassName={false} wrapperClassName="m-0" onChange={({ value }) => setActive(value ? 'true' : '')} />
+                    </Form>
+                    <span>{title}</span>
+                </span>
+            ) : title}
+            header={<span className="text-sm text-muted-foreground">{fallback ? t.routingFallbackSubtitle : t.routingRuleSubtitle}</span>}
+            position="right"
+            size="md"
             onClose={onClose}
-            onSave={save}
-            errors={errors}
+            footer={editable ? <SaveFooter dirty={dirty} onSave={save} onCancel={onClose} /> : <ActionButton variant="link" label={t.settingsClose} onClick={onClose} />}
         >
-            {!active && <Alert variant="warning">{t.routingFieldActiveFeedback}</Alert>}
-            <Form controller={form} appearance="empty" showNotice={false} defaultValues={initial}>
-                <div className="space-y-3">
-                    {!rule && <TextInput name="id" label={t.routingFieldId} feedback={t.routingFieldIdFeedback} required />}
-                    <TextInput name="label" label={t.routingFieldLabel} />
-                    <TextInput name="pattern" label={t.routingFieldPattern} feedback={t.routingFieldPatternFeedback} required />
-                    <TextArea name="context" label={t.routingContext} feedback={t.routingFieldContextFeedback} minHeight={120} />
-                </div>
-            </Form>
-        </EditorModal>
+            <div className="flex flex-col gap-4">
+                {!active && <Alert variant="warning">{t.routingFieldActiveFeedback}</Alert>}
+                <Form controller={form} appearance="empty" showNotice={false} defaultValues={initial} onSubmit={() => false}>
+                    <div className="flex flex-col gap-3">
+                        {fallback && <p className="text-sm text-muted-foreground">{t.routingFallbackText}</p>}
+                        {!fallback && <TextInput name="label" label={t.routingFieldLabel} disabled={!editable} />}
+                        {!fallback && <TextInput name="pattern" label={t.routingFieldPattern} feedback={t.routingFieldPatternFeedback} className="font-mono" disabled={!editable} required />}
+                        <TextArea name="context" label={t.routingContext} feedback={t.routingFieldContextFeedback} minHeight={96} disabled={!editable} />
+                        <Autocomplete
+                            name="subagents"
+                            label={t.routingFieldSubagents}
+                            options={options}
+                            placeholder={t.routingFieldSubagentsPlaceholder}
+                            disabled={!editable}
+                        />
+                    </div>
+                </Form>
+                {errors.map((error, i) => <p key={i} className="text-sm text-destructive">{error}</p>)}
+                {danger.length > 0 && <DangerZone actions={danger} />}
+            </div>
+        </Modal>
     );
 }
 
+/**
+ * The page rules (prototype `pages`): a table in their order — drag a row to move it, the first matching rule wins — and
+ * last the final rule "All other pages"; a click opens its modal.
+ */
 export function AgenticoPagesSettings({ onStack }: RoutingTabProps) {
     const { t, state, known, persist, notices } = useRoutingEditor();
+    const { chatAgentsOff } = useAgentico();
     const pages = state.pages;
-    const issues = useMemo(() => validateAgenticoRouting({ pages }, known), [pages, known]);
-    const [editing, setEditing] = useState<{ rule: AgenticoPageRuleWithOrigin | null; index: number } | null>(null);
-    const open = (next: typeof editing) => { setEditing(next); onStack?.(next !== null); };
+    const issues = useMemo(() => validateAgenticoRouting({ pages, ...(state.routing.fallback ? { fallback: state.routing.fallback } : {}) }, known), [pages, state.routing.fallback, known]);
+    const [editing, setEditing] = useState<PageEditing | null>(null);
+    const open = (next: PageEditing | null) => { setEditing(next); onStack?.(next !== null); };
     const plain = (): AgenticoPageRule[] => pages.map(({ origin: _origin, defaultRule: _defaultRule, ...rule }) => rule);
-    const write = (nextPages: AgenticoPageRule[]) => { void persist({ ...state.routing, pages: nextPages }).catch(() => undefined); };
-    const move = (index: number, delta: -1 | 1) => {
-        const next = plain();
-        const [moved] = next.splice(index, 1);
-        next.splice(index + delta, 0, moved);
-        write(next);
-    };
-    const current = state.path !== null ? matchAgenticoPage(pages, state.path) : null;
-    const matching = null as Set<string> | null;
-    const filterMatch = null as ReturnType<typeof matchAgenticoPage> | null;
-    const winnerIndex = -1;
+    const editable = Boolean(state.save);
+    const off = chatAgentsOff ?? [];
+    const fallback = state.routing.fallback;
+    const fallbackIssues = issues.filter((issue) => issue.where === 'fallback');
+
+    const fallbackRow = (
+        <tr
+            className="cursor-pointer border-t border-border hover:bg-muted/20"
+            data-rule={FALLBACK_RULE_ID}
+            tabIndex={0}
+            onClick={() => open({ kind: 'fallback' })}
+            onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open({ kind: 'fallback' }); } }}
+        >
+            {editable && <td className="px-3 py-2" />}
+            <td className="px-3 py-2 align-top">
+                <div className="text-sm font-medium">{t.routingFallbackLabel}</div>
+                <div className="text-xs text-muted-foreground">{t.routingFallbackHint}</div>
+                <Issues t={t} issues={fallbackIssues} />
+            </td>
+            <td className="px-3 py-2 align-top"><div className="line-clamp-2 text-xs text-muted-foreground">{fallback?.context ?? t.routingNoContext}</div></td>
+            <td className="px-3 py-2 align-top"><OfferedBadges t={t} ids={fallback?.subagents} known={known} off={off} /></td>
+            <td className="px-3 py-2 align-top"><Icon name="chevron-right" size={16} className="text-muted-foreground" /></td>
+        </tr>
+    );
 
     return (
         <div className="space-y-4">
             {notices}
             <div className="flex flex-wrap items-center gap-2">
-                <p className="min-w-0 flex-1 text-xs text-muted-foreground">{t.routingPagesIntro}</p>
-                {state.save && <ActionButton icon="plus" label={t.routingNewRule} variant="outline-secondary" onClick={() => open({ rule: null, index: 0 })} />}
+                <h4 className="min-w-0 flex-1 text-sm font-semibold">{t.routingRulesTitle}</h4>
+                {editable && <ActionButton icon="plus" label={t.routingAddRule} variant="outline-primary" onClick={() => open({ kind: 'rule', rule: null, index: pages.length })} />}
             </div>
-            {pages.map((rule, index) => {
-                if (matching !== null && !matching.has(rule.id)) return null;
-                const origin = { default: t.routingOriginDefault, modified: t.routingOriginModified, added: t.routingOriginAdded }[rule.origin];
-                return (
-                    <div key={rule.id} className="flex items-start gap-2">
-                        <span className="mt-4 w-5 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{index + 1}</span>
-                        <div className="min-w-0 flex-1">
-                            <Box onOpen={state.save ? () => open({ rule, index }) : null}>
-                                <div className="space-y-1.5">
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                        <span className="text-sm font-medium">{rule.label ?? rule.id}</span>
-                                        <Badge variant={ORIGIN_VARIANT[rule.origin]}>{origin}</Badge>
-                                        {rule.disabled && <Badge variant="dark">{t.routingRuleOff}</Badge>}
-                                        {matching === null && current?.rule.id === rule.id && <Badge variant="success" className="ml-auto">{t.routingHereBadge}</Badge>}
-                                        {matching !== null && (index === winnerIndex
-                                            ? <Badge variant="success" className="ml-auto">{t.routingApplies}</Badge>
-                                            : <Badge variant="secondary" className="ml-auto">{interpolate(t.routingOverridden, { n: String(winnerIndex + 1) })}</Badge>)}
-                                    </div>
-                                    <code className="block break-all rounded bg-muted px-2 py-1 text-xs">{rule.pattern}{rule.flags ? `  /${rule.flags}` : ''}</code>
-                                    {rule.context && <p className="whitespace-pre-wrap text-xs text-muted-foreground">{index === winnerIndex && filterMatch?.context ? filterMatch.context : rule.context}</p>}
-                                    <Issues t={t} issues={issues.filter((issue) => issue.index === index)} />
+            <p className="-mt-2 text-xs text-muted-foreground">{t.routingPagesIntro}</p>
+            <Table
+                columns={[
+                    { key: 'rule', label: t.routingColRule },
+                    { key: 'context', label: t.routingColContext },
+                    { key: 'subagents', label: t.routingColSubagents },
+                    { key: 'open', label: '' },
+                ]}
+                records={pages.map((rule) => ({ _key: rule.id }))}
+                onRowClick={(record) => {
+                    const index = pages.findIndex((rule) => rule.id === record._key);
+                    if (index >= 0) open({ kind: 'rule', rule: pages[index], index });
+                }}
+                {...(editable ? {
+                    onReorder: (records: Array<Record<string, unknown>>) => {
+                        const byId = new Map(plain().map((rule) => [rule.id, rule]));
+                        const next = records.map((record) => byId.get(String(record._key))).filter((rule): rule is AgenticoPageRule => !!rule);
+                        void persist({ ...state.routing, pages: next }).catch(() => undefined);
+                    },
+                } : {})}
+                footer={fallbackRow}
+                renderCell={(record, key) => {
+                    const index = pages.findIndex((rule) => rule.id === record._key);
+                    const rule = pages[index];
+                    if (!rule) return null;
+                    switch (key) {
+                        case 'rule': return (
+                            <div className="min-w-0" data-rule={rule.id}>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="tabular-nums text-xs text-muted-foreground">{index + 1}</span>
+                                    <span className="text-sm font-medium">{rule.label ?? rule.id}</span>
+                                    {rule.origin !== 'default' && <Badge variant={rule.origin === 'modified' ? 'warning' : 'info'}>{rule.origin === 'modified' ? t.routingOriginModified : t.routingOriginAdded}</Badge>}
+                                    {rule.disabled && <Badge variant="dark">{t.routingRuleOff}</Badge>}
                                 </div>
-                            </Box>
-                        </div>
-                        {state.save && (
-                            <div className="mt-2 flex shrink-0 flex-col">
-                                <ActionButton icon="arrow-up" title={t.routingMoveUp} ariaLabel={t.routingMoveUp} variant="link" disabled={index === 0} onClick={() => move(index, -1)} />
-                                <ActionButton icon="arrow-down" title={t.routingMoveDown} ariaLabel={t.routingMoveDown} variant="link" disabled={index === pages.length - 1} onClick={() => move(index, 1)} />
-                                {rule.origin === 'modified' && <ActionButton icon="rotate-ccw" title={t.routingRestore} ariaLabel={t.routingRestore} variant="link" onClick={() => write(plain().map((r, i) => (i === index && rule.defaultRule ? rule.defaultRule : r)))} />}
-                                {rule.origin === 'added' && <ActionButton icon="trash-2" title={t.routingRemove} ariaLabel={t.routingRemove} variant="link" onClick={() => write(plain().filter((_, i) => i !== index))} />}
+                                <code className="block break-all font-mono text-xs text-muted-foreground">{rule.pattern}{rule.flags ? `  /${rule.flags}` : ''}</code>
+                                <Issues t={t} issues={issues.filter((issue) => issue.where === 'page' && issue.index === index)} />
                             </div>
-                        )}
-                    </div>
-                );
-            })}
+                        );
+                        case 'context': return <div className="line-clamp-2 text-xs text-muted-foreground">{rule.context ?? t.routingNoContext}</div>;
+                        case 'subagents': return <OfferedBadges t={t} ids={rule.subagents} known={known} off={off} />;
+                        case 'open': return <Icon name="chevron-right" size={16} className="text-muted-foreground" />;
+                        default: return null;
+                    }
+                }}
+            />
             {editing && (
-                <PageEditor
+                <PageModal
                     t={t}
-                    rule={editing.rule}
-                    index={editing.index}
+                    editing={editing}
                     pages={plain()}
                     routing={state.routing}
+                    defaults={state.defaults}
                     known={known}
+                    editable={editable}
                     onSave={persist}
                     onClose={() => open(null)}
                 />

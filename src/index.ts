@@ -120,7 +120,9 @@ export {
 export {
     resolveAgenticoRoute,
     matchAgenticoPage,
-    matchesAnyPath,
+    rulesOfferingSubagent,
+    offerSubagentOn,
+    FALLBACK_RULE_ID,
     subagentToolsOf,
     mergeAgenticoRouting,
     mergeAgenticoPageRules,
@@ -130,6 +132,7 @@ export {
     routePathOf,
     type AgenticoRouting,
     type AgenticoPageRule,
+    type AgenticoFallbackPage,
     type AgenticoPageRuleWithOrigin,
     type AgenticoSubagentRouting,
     type AgenticoToolRouting,

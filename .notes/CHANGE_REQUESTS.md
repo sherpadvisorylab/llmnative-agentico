@@ -55,6 +55,49 @@
 | [CR-047](#cr-047--progetti-come-il-prototipo-dove-gira-memorie-budget-e-soglie-per-progetto-via-la-pagina-budget) | Progetti come il prototipo: dove gira, memorie, budget e soglie per progetto; via la pagina Budget | Alta | CR-041, CR-043, CR-046 | 🔄 |
 | [CR-048](#cr-048--il-contratto-di-un-comando-è-ingresso-e-uscita-outputschema-obbligatorio) | Il contratto di un comando è ingresso e uscita: `outputSchema` obbligatorio | Alta | CR-035 | ✅ |
 | [CR-049](#cr-049--un-tool-è-una-cli-ingresso-uscita-ed-effetto-dichiarati) | Un tool è una CLI: ingresso, uscita ed effetto dichiarati | Alta | CR-048 | ✅ |
+| [CR-050](#cr-050--le-regole-di-pagina-offrono-i-sotto-agenti-e-tutte-le-altre-pagine) | Le regole di pagina offrono i sotto agenti, e "Tutte le altre pagine" | Alta | CR-023 | 🔄 |
+
+---
+
+## CR-050 — Le regole di pagina offrono i sotto agenti, e "Tutte le altre pagine"
+
+**Stato:** 🔄 in progress
+**Priorità:** Alta
+**Dipende da:** CR-023
+
+### Motivazione
+
+Nel prototipo la pagina Pagine è la tabella delle regole: ognuna ha un nome, un percorso, il contesto per il modello e i
+sotto agenti che la chat offre lì; l'ultima riga, "Tutte le altre pagine", vale quando nessuna regola corrisponde, con il
+suo contesto e i suoi sotto agenti. In Agentico invece ogni sotto agente aveva i suoi percorsi (`paths`), separati dalle
+regole: due elenchi di espressioni regolari da tenere allineati. Decisione dell'utente (10/12/2026): il modello del
+prototipo, senza alias legacy, con la migrazione dei verticali; il box "Prova un percorso" non c'è (una pagina di
+playground a parte).
+
+### Scope
+
+1. `AgenticoPageRule.subagents` (id, in ordine) e `AgenticoRouting.fallback` / `AgenticoRoutingChanges.fallback`
+   (`AgenticoFallbackPage { context?, subagents? }`). Su un percorso la chat offre i sotto agenti della prima regola che
+   corrisponde, altrimenti quelli della regola finale, che dà anche il contesto (`{path}`).
+2. Via `AgenticoSubagentRouting.paths` e `matchesAnyPath`: un sotto agente che nessuna regola nomina non è offerto (solo
+   una chat a lui ristretta). `cleanRoutingChanges` toglie i `paths` salvati. Senza routing (nessun `route`) resta tutto
+   offerto.
+3. `rulesOfferingSubagent`, `offerSubagentOn`, `FALLBACK_RULE_ID`: la stessa relazione letta e scritta dal lato del sotto
+   agente. `validateAgenticoRouting`: un sotto agente sconosciuto o solo ancorato in una regola è un avviso.
+4. Pagina Pagine come il prototipo: tabella (trascina per l'ordine; Regola, Contesto, Sotto agenti in chat) e "Tutte le
+   altre pagine" in fondo; la modale con Nome, Percorso, Contesto, Sotto agenti offerti in chat, la zona pericolosa
+   (elimina una regola aggiunta, ripristina una cambiata); una regola nuova va in fondo, id dal nome. Salva solo con
+   modifiche.
+5. Sotto agenti: "Dove è offerto in chat" diventa uno switch per regola (e per "Tutte le altre pagine"); la colonna Dove e
+   la scheda Chat elencano le regole.
+6. Migrazione del CMS (unico verticale con un routing: i percorsi dei sotto agenti diventano regole); playbook e CRM solo la
+   dipendenza.
+
+### Criteri di accettazione
+
+- [x] AC1 — Su un percorso sono offerti i sotto agenti della sua regola, o della regola finale; `paths` non esiste più.
+- [x] AC2 — Pagina Pagine e "Dove" dei sotto agenti come il prototipo, Salva solo con modifiche.
+- [ ] AC3 — CMS migrato e in produzione; playbook e CRM sulla nuova versione.
 
 ---
 

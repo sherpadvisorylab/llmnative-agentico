@@ -7,6 +7,7 @@ import { ActionButton, Badge, Form, Icon, Switch, interpolate, type AIModelDescr
 import type { AgenticoMe } from '../backend/agenticoBackend';
 import { getSubagentRegistry } from '../domain/subagentRegistry';
 import { useAgenticoI18n } from '../i18n';
+import { FALLBACK_RULE_ID, rulesOfferingSubagent } from '../domain/routing';
 import { useAgentico } from './AgenticoContext';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import { useAgenticoHarness } from './harnessContext';
@@ -94,11 +95,12 @@ function ChatsBody({ me, onState, onSaved }: { me: AgenticoMe | null; onState: (
     useEffect(() => { onState({ dirty, save: () => saveRef.current() }); }, [dirty, onState]);
     useEffect(() => () => onState(null), [onState]);
 
+    // CR-050: the page rules offering it; no routing = everywhere.
     const pagesOf = (id: string) => {
-        const paths = routing.routing.subagents?.[id]?.paths;
-        if (!paths) return t.chatAgentEverywhere;
-        if (!paths.length) return t.chatAgentNowhere;
-        return paths.join(', ');
+        if (routing.path === null) return t.chatAgentEverywhere;
+        const labels = rulesOfferingSubagent(routing.routing, id)
+            .map((rule) => (rule === FALLBACK_RULE_ID ? t.routingFallbackLabel : routing.pages.find((page) => page.id === rule)?.label ?? rule));
+        return labels.length ? labels.join(', ') : t.chatAgentNowhere;
     };
     const item = (label: string, hint: string, control: React.ReactNode) => (
         <div className="flex items-center justify-between gap-4 px-4 py-3">

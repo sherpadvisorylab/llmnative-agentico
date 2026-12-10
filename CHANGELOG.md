@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-11
+
+### Changed (breaking, CR-050)
+- Where the chat offers a subagent is said by the page rules: `AgenticoPageRule.subagents` (ids, in order) and the final rule
+  "All other pages" (`AgenticoRouting.fallback` / `AgenticoRoutingChanges.fallback`: `{ context?, subagents? }`), which applies
+  when no rule matches. `AgenticoSubagentRouting.paths` and `matchesAnyPath` are gone, no alias: a subagent named by no rule
+  is offered only when a chat is scoped to it; `cleanRoutingChanges` drops saved `paths`. No routing = everything offered.
+- New `rulesOfferingSubagent`, `offerSubagentOn`, `FALLBACK_RULE_ID`; `validateAgenticoRouting` warns about an unknown or
+  anchored-only subagent in a rule (`where: 'fallback'` for the final rule).
+- Pages as the prototype: a table of the rules (drag to reorder; rule, context, subagents in chat) with "All other pages"
+  last; the modal has name, path, context, subagents offered in chat, the danger zone (delete an added rule, restore a
+  changed one). A new rule goes last, its id from its name. Save only once something changed. No "Try a path".
+- Subagents: "Where the chat offers it" is a switch per page rule (and for "All other pages"); the column Where and the
+  tab Chat list the rules.
+
 ## [0.59.3] - 2026-12-10
 
 ### Fixed

@@ -1,16 +1,18 @@
 // Routing (CR-023): what Agentico knows and offers at each point of the host app.
 //
 // Three things, each kept where people look for it (Settings › Subagents, Tools, Pages):
-// - a SUBAGENT is offered on the paths it declares (regular expressions on the path; none declared =
-//   everywhere) and uses some data-collection tools (none declared = the ones of its manifest,
-//   SubagentManifest.crossAgentToolIds);
+// - a PAGE rule says where the person is: an ordered list, the FIRST rule whose pattern matches the
+//   path wins. It gives the model a context and names the subagents offered in chat there (CR-050).
+//   When no rule matches, the final rule "All other pages" (`fallback`) does, with its own context
+//   and subagents;
+// - a SUBAGENT uses some data-collection tools (none declared = the ones of its manifest,
+//   SubagentManifest.crossAgentToolIds). Where it is offered is said by the page rules, never by
+//   the subagent: one listed in no rule is offered only when a chat is scoped to it;
 // - a TOOL may be used by every subagent ("everywhere"), otherwise by the subagents that name it:
-//   the two views edit the same relation, it is kept on the subagent side;
-// - a PAGE rule gives the model a context about where the person is: an ordered list, the FIRST
-//   rule whose pattern matches the path wins.
-// On a path the orchestrator offers the subagents whose paths match, and the tools they use plus
-// the ones used everywhere. No routing at all (no `<AgenticoProvider route>`) = everything is
-// offered, as before this CR. Routing decides what Agentico proposes, it is not access control.
+//   the two views edit the same relation, it is kept on the subagent side.
+// On a path the orchestrator offers the subagents of its rule, and the tools they use plus the ones
+// used everywhere. No routing at all (no `<AgenticoProvider route>`) = everything is offered.
+// Routing decides what Agentico proposes, it is not access control.
 //
 // The host declares its defaults in code and may keep changes made by people elsewhere (its
 // database, per tenant…): mergeAgenticoRouting() puts the two together, diffAgenticoRouting()
@@ -34,13 +36,20 @@ export interface AgenticoPageRule {
     context?: string;
     /** A disabled rule never matches (a default rule turned off by a saved change). */
     disabled?: boolean;
+    /** CR-050: ids of the subagents offered in chat on the paths of this rule, in this order. Absent = none. */
+    subagents?: string[];
 }
 
-/** Where the subagent is offered and what it uses. */
+/** CR-050: the final rule, "All other pages": it applies when no page rule matches the path. */
+export interface AgenticoFallbackPage {
+    /** Text for the model; `{path}` = the whole path. */
+    context?: string;
+    /** Ids of the subagents offered in chat there. Absent = none. */
+    subagents?: string[];
+}
+
+/** What a subagent uses. Where it is offered is said by the page rules (CR-050). */
 export interface AgenticoSubagentRouting {
-    /** Regular expressions on the path where it is offered. Absent = everywhere; `[]` = nowhere (only
-     * when a chat is scoped to it: an anchor on the page, a button of the host). */
-    paths?: string[];
     /** Names of the data-collection tools it uses. Absent = the ones of its manifest
      * (`crossAgentToolIds`). Tools used everywhere are added anyway. */
     tools?: string[];
@@ -53,9 +62,11 @@ export interface AgenticoToolRouting {
 
 /** The routing of the host: its defaults in code, or those with the changes kept by people. */
 export interface AgenticoRouting {
-    /** Context per path, in order: the first matching rule wins. */
+    /** Context and subagents per path, in order: the first matching rule wins. */
     pages?: AgenticoPageRule[];
-    /** By subagent id. A subagent missing here: everywhere, with the tools of its manifest. */
+    /** CR-050: the rule when none of `pages` matches. Absent = no context, no subagent. */
+    fallback?: AgenticoFallbackPage;
+    /** By subagent id. A subagent missing here: the tools of its manifest. */
     subagents?: Record<string, AgenticoSubagentRouting>;
     /** By tool name. A tool missing here: used by the subagents that name it. */
     tools?: Record<string, AgenticoToolRouting>;
@@ -76,6 +87,8 @@ export interface AgenticoRoutingChanges {
     pages?: AgenticoPageRule[];
     /** Order of the page rules by id. Ids missing here keep their place after the listed ones. */
     pageOrder?: string[];
+    /** CR-050: replaces the final rule of the defaults. */
+    fallback?: AgenticoFallbackPage;
     /** Entries replacing the default entry of the same subagent. */
     subagents?: Record<string, AgenticoSubagentRouting>;
     /** Entries replacing the default entry of the same tool. */
@@ -95,6 +108,11 @@ export interface AgenticoRoutingStore {
 /** CR-038: the changes as a store keeps them, checked: only known fields, page rules with a pattern that compiles. */
 export function cleanRoutingChanges(given: unknown): AgenticoRoutingChanges {
     const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+    const ids = (value: unknown, where: string): string[] | undefined => {
+        if (value === undefined) return undefined;
+        if (!Array.isArray(value) || value.some((id) => typeof id !== 'string')) throw new Error(`${where}: a list of subagent ids`);
+        return [...new Set((value as string[]).map((id) => id.slice(0, 100)))];
+    };
     if (!isRecord(given)) throw new Error('routing: an object');
     const out: AgenticoRoutingChanges = {};
     if (given.pages !== undefined) {
@@ -110,8 +128,18 @@ export function cleanRoutingChanges(given: unknown): AgenticoRoutingChanges {
                 ...(typeof rule.flags === 'string' ? { flags: rule.flags.slice(0, 10) } : {}),
                 ...(typeof rule.context === 'string' ? { context: rule.context.slice(0, 4000) } : {}),
                 ...(rule.disabled === true ? { disabled: true } : {}),
+                ...(rule.subagents !== undefined ? { subagents: ids(rule.subagents, `pages[${index}].subagents`) } : {}),
             };
         });
+    }
+    if (given.fallback !== undefined) {
+        if (!isRecord(given.fallback)) throw new Error('fallback: an object');
+        const { context, subagents } = given.fallback;
+        if (context !== undefined && typeof context !== 'string') throw new Error('fallback.context: a text');
+        out.fallback = {
+            ...(typeof context === 'string' ? { context: context.slice(0, 4000) } : {}),
+            ...(subagents !== undefined ? { subagents: ids(subagents, 'fallback.subagents') } : {}),
+        };
     }
     if (given.pageOrder !== undefined) {
         if (!Array.isArray(given.pageOrder) || given.pageOrder.some((id) => typeof id !== 'string')) throw new Error('pageOrder: a list of ids');
@@ -121,7 +149,16 @@ export function cleanRoutingChanges(given: unknown): AgenticoRoutingChanges {
         const map = given[field];
         if (map === undefined) continue;
         if (!isRecord(map) || Object.values(map).some((entry) => !isRecord(entry))) throw new Error(`${field}: a map of entries`);
-        (out as Record<string, unknown>)[field] = map;
+    }
+    if (isRecord(given.subagents)) {
+        // Only what a subagent entry holds: its tools (where it is offered is said by the page rules).
+        out.subagents = Object.fromEntries(Object.entries(given.subagents as Record<string, Record<string, unknown>>).map(([id, entry]) => {
+            if (entry.tools !== undefined && (!Array.isArray(entry.tools) || entry.tools.some((name) => typeof name !== 'string'))) throw new Error(`subagents.${id}.tools: a list of tool names`);
+            return [id, entry.tools !== undefined ? { tools: entry.tools as string[] } : {}];
+        }));
+    }
+    if (isRecord(given.tools)) {
+        out.tools = Object.fromEntries(Object.entries(given.tools as Record<string, Record<string, unknown>>).map(([name, entry]) => [name, entry.everywhere === true ? { everywhere: true } : {}]));
     }
     return out;
 }
@@ -138,11 +175,11 @@ export interface AgenticoPageMatch {
 /** What Agentico offers on a path. */
 export interface AgenticoRouteMatch {
     path: string;
-    /** The page rule of the path, `null` = none. */
+    /** The page rule of the path, `null` = none (the final rule applies). */
     page: AgenticoPageMatch | null;
-    /** The context of the page rule, `null` = none. */
+    /** The context of the page rule, or of the final rule; `null` = none. */
     context: string | null;
-    /** Subagents whose paths match (a subagent only for an anchored page is still offered only when scoped). */
+    /** Subagents of the rule of the path (a subagent only for an anchored page is still offered only when scoped). */
     subagentIds: string[];
     /** Data-collection tools offered: the ones the subagents offered here use, and the ones used everywhere. */
     toolNames: string[];
@@ -159,10 +196,10 @@ export type AgenticoRoutingIssueCode =
     | 'anchored-subagent';
 
 export interface AgenticoRoutingIssue {
-    /** What the issue is about: a page rule (key = its id), a subagent (its id) or a tool (its name). */
-    where: 'page' | 'subagent' | 'tool';
+    /** What the issue is about: a page rule (key = its id), the final rule (key `fallback`), a subagent (its id) or a tool (its name). */
+    where: 'page' | 'fallback' | 'subagent' | 'tool';
     key: string;
-    /** Index of the page rule, or of the path of the subagent, the issue is about. */
+    /** Index of the page rule the issue is about. */
     index?: number;
     code: AgenticoRoutingIssueCode;
     /** `error`: it cannot work as written. `warning`: it works, maybe not as expected. */
@@ -195,16 +232,6 @@ export function compileRoutePattern(pattern: string, flags = ''): RegExp | Error
         compiled.set(key, entry);
     }
     return entry;
-}
-
-/** Whether one of `paths` matches `location` (absent = everywhere; an invalid pattern never matches). */
-export function matchesAnyPath(paths: readonly string[] | undefined, location: string): boolean {
-    if (!paths) return true;
-    const path = routePathOf(location);
-    return paths.some((pattern) => {
-        const regex = compileRoutePattern(pattern);
-        return !(regex instanceof Error) && regex.test(path);
-    });
 }
 
 function interpolateContext(text: string, groups: Record<string, string>, groupNames: ReadonlySet<string>, path: string): string {
@@ -245,13 +272,15 @@ export function resolveAgenticoRoute(routing: AgenticoRouting, location: string,
     const path = routePathOf(location);
     const page = matchAgenticoPage(routing.pages ?? [], path);
     const toolsOf = Object.fromEntries(subagents.map((manifest) => [manifest.id, subagentToolsOf(routing, manifest)]));
-    const offered = subagents.filter((manifest) => matchesAnyPath(routing.subagents?.[manifest.id]?.paths, path));
+    const named = page ? page.rule.subagents ?? [] : routing.fallback?.subagents ?? [];
+    const offered = named.map((id) => subagents.find((manifest) => manifest.id === id)).filter((manifest): manifest is KnownSubagent => !!manifest);
+    const fallbackContext = routing.fallback?.context ? interpolateContext(routing.fallback.context, {}, new Set(), path) : null;
     const everywhere = Object.entries(routing.tools ?? {}).filter(([, entry]) => entry.everywhere).map(([name]) => name);
     const toolNames = [...new Set([
         ...offered.filter((manifest) => !manifest.onlyWhenAnchored).flatMap((manifest) => toolsOf[manifest.id]),
         ...everywhere,
     ])];
-    return { path, page, context: page?.context ?? null, subagentIds: offered.map((manifest) => manifest.id), toolNames, toolsOf };
+    return { path, page, context: page ? page.context : fallbackContext, subagentIds: offered.map((manifest) => manifest.id), toolNames, toolsOf };
 }
 
 /** The page rules of the defaults with the changes, each one with its origin. */
@@ -282,6 +311,7 @@ export function mergeAgenticoPageRules(
 export function mergeAgenticoRouting(defaults: AgenticoRouting, changes?: AgenticoRoutingChanges | null): AgenticoRouting {
     return {
         pages: mergeAgenticoPageRules(defaults.pages ?? [], changes).map(stripOrigin),
+        ...(changes?.fallback ?? defaults.fallback ? { fallback: changes?.fallback ?? defaults.fallback } : {}),
         subagents: { ...defaults.subagents, ...changes?.subagents },
         tools: { ...defaults.tools, ...changes?.tools },
     };
@@ -292,9 +322,10 @@ function stripOrigin({ origin: _origin, defaultRule: _defaultRule, ...rule }: Ag
 }
 
 const normPage = (rule: AgenticoPageRule) => JSON.stringify({
-    id: rule.id, label: rule.label ?? '', pattern: rule.pattern, flags: rule.flags ?? '', context: rule.context ?? '', disabled: rule.disabled ?? false,
+    id: rule.id, label: rule.label ?? '', pattern: rule.pattern, flags: rule.flags ?? '', context: rule.context ?? '', disabled: rule.disabled ?? false, subagents: rule.subagents ?? [],
 });
-const normSubagent = (entry: AgenticoSubagentRouting | undefined) => JSON.stringify({ paths: entry?.paths ?? null, tools: entry?.tools ?? null });
+const normFallback = (entry: AgenticoFallbackPage | undefined) => JSON.stringify({ context: entry?.context ?? '', subagents: entry?.subagents ?? [] });
+const normSubagent = (entry: AgenticoSubagentRouting | undefined) => JSON.stringify({ tools: entry?.tools ?? null });
 const normTool = (entry: AgenticoToolRouting | undefined) => JSON.stringify({ everywhere: entry?.everywhere ?? false });
 
 /** What a host saves to get `next` back from its `defaults` with mergeAgenticoRouting(): only the
@@ -312,6 +343,7 @@ export function diffAgenticoRouting(defaults: AgenticoRouting, next: AgenticoRou
     const defaultOrder = defaultPages.map((rule) => rule.id);
     const order = pages.map((rule) => rule.id);
     if (order.length !== defaultOrder.length || order.some((id, i) => id !== defaultOrder[i])) changes.pageOrder = order;
+    if (next.fallback && normFallback(next.fallback) !== normFallback(defaults.fallback)) changes.fallback = next.fallback;
 
     const subagents = Object.fromEntries(Object.entries(next.subagents ?? {})
         .filter(([id, entry]) => normSubagent(entry) !== normSubagent(defaults.subagents?.[id])));
@@ -329,6 +361,16 @@ export function validateAgenticoRouting(
 ): AgenticoRoutingIssue[] {
     const issues: AgenticoRoutingIssue[] = [];
     const seen = new Set<string>();
+    const subagents = new Map(known.subagents.map((manifest) => [manifest.id, manifest]));
+    const tools = new Set(known.toolNames);
+    /** The subagents a rule offers: registered ones, not for an anchored page only. */
+    const offeredIssues = (ids: readonly string[] | undefined, base: Pick<AgenticoRoutingIssue, 'where' | 'key' | 'index'>) => {
+        for (const id of ids ?? []) {
+            const manifest = subagents.get(id);
+            if (!manifest) issues.push({ ...base, code: 'unknown-subagent', level: 'warning', detail: id });
+            else if (manifest.onlyWhenAnchored) issues.push({ ...base, code: 'anchored-subagent', level: 'warning', detail: id });
+        }
+    };
     (routing.pages ?? []).forEach((rule, index) => {
         const base = { where: 'page' as const, key: rule.id, index };
         if (!rule.id.trim()) issues.push({ ...base, code: 'missing-id', level: 'error' });
@@ -336,17 +378,11 @@ export function validateAgenticoRouting(
         seen.add(rule.id);
         const regex = compileRoutePattern(rule.pattern, rule.flags);
         if (regex instanceof Error) issues.push({ ...base, code: 'invalid-pattern', level: 'error', detail: regex.message });
+        offeredIssues(rule.subagents, base);
     });
-    const subagents = new Map(known.subagents.map((manifest) => [manifest.id, manifest]));
-    const tools = new Set(known.toolNames);
+    offeredIssues(routing.fallback?.subagents, { where: 'fallback', key: 'fallback' });
     for (const [id, entry] of Object.entries(routing.subagents ?? {})) {
-        const manifest = subagents.get(id);
-        if (!manifest) { issues.push({ where: 'subagent', key: id, code: 'unknown-subagent', level: 'warning', detail: id }); continue; }
-        (entry.paths ?? []).forEach((pattern, index) => {
-            const regex = compileRoutePattern(pattern);
-            if (regex instanceof Error) issues.push({ where: 'subagent', key: id, index, code: 'invalid-pattern', level: 'error', detail: regex.message });
-        });
-        if (manifest.onlyWhenAnchored && entry.paths) issues.push({ where: 'subagent', key: id, code: 'anchored-subagent', level: 'warning', detail: id });
+        if (!subagents.has(id)) { issues.push({ where: 'subagent', key: id, code: 'unknown-subagent', level: 'warning', detail: id }); continue; }
         for (const name of entry.tools ?? []) {
             if (!tools.has(name)) issues.push({ where: 'subagent', key: id, code: 'unknown-tool', level: 'error', detail: name });
         }
@@ -355,4 +391,30 @@ export function validateAgenticoRouting(
         if (!tools.has(name)) issues.push({ where: 'tool', key: name, code: 'unknown-tool', level: 'warning', detail: name });
     }
     return issues;
+}
+
+/** CR-050: the id the final rule ("All other pages") has where rules are listed by id. */
+export const FALLBACK_RULE_ID = 'fallback';
+
+/** CR-050: the rules offering a subagent in chat, by id, in their order; the final rule last (FALLBACK_RULE_ID). */
+export function rulesOfferingSubagent(routing: AgenticoRouting, subagentId: string): string[] {
+    const ids = (routing.pages ?? []).filter((rule) => rule.subagents?.includes(subagentId)).map((rule) => rule.id);
+    return routing.fallback?.subagents?.includes(subagentId) ? [...ids, FALLBACK_RULE_ID] : ids;
+}
+
+/** CR-050: the routing with a subagent offered by exactly the rules `ruleIds` (FALLBACK_RULE_ID = the final rule). */
+export function offerSubagentOn(routing: AgenticoRouting, subagentId: string, ruleIds: readonly string[]): AgenticoRouting {
+    const wanted = new Set(ruleIds);
+    const toggle = (list: readonly string[] | undefined, on: boolean): string[] => {
+        const without = (list ?? []).filter((id) => id !== subagentId);
+        return on ? [...without, subagentId] : without;
+    };
+    const keep = (list: readonly string[] | undefined, on: boolean) => (list ?? []).includes(subagentId) === on;
+    return {
+        ...routing,
+        pages: (routing.pages ?? []).map((rule) => (keep(rule.subagents, wanted.has(rule.id)) ? rule : { ...rule, subagents: toggle(rule.subagents, wanted.has(rule.id)) })),
+        ...(routing.fallback || wanted.has(FALLBACK_RULE_ID)
+            ? { fallback: keep(routing.fallback?.subagents, wanted.has(FALLBACK_RULE_ID)) ? routing.fallback : { ...routing.fallback, subagents: toggle(routing.fallback?.subagents, wanted.has(FALLBACK_RULE_ID)) } }
+            : {}),
+    };
 }

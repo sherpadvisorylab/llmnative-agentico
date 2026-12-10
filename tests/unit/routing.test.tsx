@@ -4,7 +4,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
     AgenticoProvider,
+    FALLBACK_RULE_ID,
     diffAgenticoRouting,
+    offerSubagentOn,
+    rulesOfferingSubagent,
     matchAgenticoPage,
     mergeAgenticoRouting,
     mergeAgenticoPageRules,
@@ -20,15 +23,16 @@ import {
     type AgenticoRouting,
     type SubagentManifest,
 } from '../../src';
+import { cleanRoutingChanges } from '../../src/domain/routing';
 import { createOrchestratorAgentDefinition, type OrchestratorAgentContext } from '../../src/domain/orchestrator/agenticoOrchestratorAgent';
 
-// CR-023: routing — where each subagent is offered and the tools it uses, the tools used
-// everywhere, the context per page (the first matching page rule wins).
+// CR-023 / CR-050: routing — per page rule (the first matching one wins, else the final rule) the context and the
+// subagents offered in chat; the tools each subagent uses, the tools used everywhere.
 
 const pages: AgenticoPageRule[] = [
-    { id: 'page-editor', pattern: '^/sites/(?<siteId>[^/]+)/pages/([^/]+)$', context: 'Editing page {2} of site {siteId} ({path}), {unknown} stays.' },
-    { id: 'sites', pattern: '^/sites(/|$)' },
-    { id: 'off', pattern: '.*', disabled: true, context: 'never' },
+    { id: 'page-editor', pattern: '^/sites/(?<siteId>[^/]+)/pages/([^/]+)$', context: 'Editing page {2} of site {siteId} ({path}), {unknown} stays.', subagents: ['theme'] },
+    { id: 'sites', pattern: '^/sites(/|$)', subagents: ['redirects', 'theme', 'pinned'] },
+    { id: 'off', pattern: '.*', disabled: true, context: 'never', subagents: ['theme'] },
 ];
 
 function manifest(id: string, extra: Partial<SubagentManifest> = {}): SubagentManifest {
@@ -54,10 +58,8 @@ const subagents = [
 
 const routing: AgenticoRouting = {
     pages,
-    subagents: {
-        theme: { paths: ['^/tools/theme', '^/sites/[^/]+/branding$'] },
-        redirects: { paths: ['/redirects'], tools: ['read_sitemap'] },
-    },
+    fallback: { context: 'Somewhere else: {path}.', subagents: ['theme'] },
+    subagents: { redirects: { tools: ['read_sitemap'] } },
     tools: { ask_user: { everywhere: true } },
 };
 
@@ -84,45 +86,64 @@ describe('matchAgenticoPage', () => {
     });
 });
 
-describe('resolveAgenticoRoute', () => {
-    it('offers the subagents whose paths match, and the tools they use plus the ones used everywhere', () => {
-        const branding = resolveAgenticoRoute(routing, '/sites/acme/branding', subagents);
-        expect(branding.subagentIds).toEqual(['theme', 'pinned']); // pinned: no paths = everywhere, still only when anchored
-        expect(branding.toolNames.sort()).toEqual(['ask_user', 'scrape_page']);
-        expect(branding.context).toBeNull();
-
+describe('resolveAgenticoRoute (CR-050: the subagents of the rule of the path)', () => {
+    it('offers the subagents its rule names, in its order, and the tools they use plus the ones used everywhere', () => {
         const redirects = resolveAgenticoRoute(routing, '/sites/acme/redirects', subagents);
-        expect(redirects.subagentIds).toEqual(['redirects', 'pinned']);
-        expect(redirects.toolNames.sort()).toEqual(['ask_user', 'read_sitemap']);
         expect(redirects.page?.rule.id).toBe('sites');
+        expect(redirects.subagentIds).toEqual(['redirects', 'theme', 'pinned']); // pinned: still only when anchored
+        expect(redirects.toolNames.sort()).toEqual(['ask_user', 'read_sitemap', 'scrape_page']);
+
+        const editor = resolveAgenticoRoute(routing, '/sites/acme/pages/home', subagents);
+        expect(editor.subagentIds).toEqual(['theme']);
+        expect(editor.toolNames.sort()).toEqual(['ask_user', 'scrape_page']);
+        expect(editor.context).toContain('Editing page home');
     });
 
-    it('toolsOf: the routing, else the manifest, plus the tools used everywhere', () => {
+    it('no rule matching: the final rule, its context and its subagents', () => {
         const route = resolveAgenticoRoute(routing, '/', subagents);
-        expect(route.subagentIds).toEqual(['pinned']);
-        expect(route.toolNames).toEqual(['ask_user']);
+        expect(route.page).toBeNull();
+        expect(route.context).toBe('Somewhere else: /.');
+        expect(route.subagentIds).toEqual(['theme']);
+        expect(route.toolNames.sort()).toEqual(['ask_user', 'scrape_page']);
         expect(route.toolsOf).toEqual({ theme: ['scrape_page', 'ask_user'], redirects: ['read_sitemap', 'ask_user'], pinned: ['list_csv', 'ask_user'] });
         expect(subagentToolsOf({}, subagents[0])).toEqual(['scrape_page']);
     });
 
-    it('no paths declared = everywhere, [] = nowhere', () => {
-        expect(resolveAgenticoRoute({}, '/x', subagents).subagentIds).toEqual(['theme', 'redirects', 'pinned']);
-        expect(resolveAgenticoRoute({ subagents: { theme: { paths: [] } } }, '/x', subagents).subagentIds).toEqual(['redirects', 'pinned']);
+    it('a subagent no rule names is not offered; an unknown id is ignored', () => {
+        expect(resolveAgenticoRoute({}, '/x', subagents).subagentIds).toEqual([]);
+        expect(resolveAgenticoRoute({ fallback: { subagents: ['ghost', 'redirects'] } }, '/x', subagents).subagentIds).toEqual(['redirects']);
+        expect(resolveAgenticoRoute({}, '/x', subagents).context).toBeNull();
+    });
+});
+
+describe('rulesOfferingSubagent and offerSubagentOn', () => {
+    it('reads and writes where a subagent is offered: the page rules, the final one last', () => {
+        expect(rulesOfferingSubagent(routing, 'theme')).toEqual(['page-editor', 'sites', 'off', FALLBACK_RULE_ID]);
+        expect(rulesOfferingSubagent(routing, 'redirects')).toEqual(['sites']);
+        const next = offerSubagentOn(routing, 'redirects', ['page-editor', FALLBACK_RULE_ID]);
+        expect(rulesOfferingSubagent(next, 'redirects')).toEqual(['page-editor', FALLBACK_RULE_ID]);
+        expect(next.pages?.find((rule) => rule.id === 'sites')?.subagents).toEqual(['theme', 'pinned']);
+        expect(next.fallback?.subagents).toEqual(['theme', 'redirects']);
+        // Nothing changes for the rules already right.
+        expect(offerSubagentOn(routing, 'theme', rulesOfferingSubagent(routing, 'theme')).pages).toEqual(routing.pages);
     });
 });
 
 describe('merge and diff', () => {
-    it('changes replace the default entry; page rules keep their origin and order', () => {
+    it('changes replace the default entry; page rules keep their origin and order; the final rule is replaced', () => {
         const merged = mergeAgenticoRouting(routing, {
             pages: [{ id: 'sites', pattern: '^/sites/' }, { id: 'new', pattern: '^/n$' }],
             pageOrder: ['new', 'page-editor'],
+            fallback: { context: 'Elsewhere.' },
             subagents: { theme: { tools: [] } },
             tools: { ask_user: { everywhere: false } },
         });
         expect(merged.pages?.map((r) => r.id)).toEqual(['new', 'page-editor', 'sites', 'off']);
+        expect(merged.fallback).toEqual({ context: 'Elsewhere.' });
         expect(merged.subagents?.theme).toEqual({ tools: [] });
         expect(merged.subagents?.redirects).toEqual(routing.subagents?.redirects);
         expect(merged.tools?.ask_user).toEqual({ everywhere: false });
+        expect(mergeAgenticoRouting(routing, {}).fallback).toEqual(routing.fallback);
         expect(mergeAgenticoPageRules(pages, { pages: [{ id: 'sites', pattern: '^/s' }, { id: 'n', pattern: '^/n' }] }).map((r) => [r.id, r.origin]))
             .toEqual([['page-editor', 'default'], ['sites', 'modified'], ['off', 'default'], ['n', 'added']]);
     });
@@ -130,37 +151,56 @@ describe('merge and diff', () => {
     it('diff keeps only what differs: the same routing gives nothing', () => {
         expect(diffAgenticoRouting(routing, routing)).toEqual({});
         // An empty entry is the same as a missing one; an explicit false the same as a missing tool.
-        expect(diffAgenticoRouting({}, { subagents: { theme: {} }, tools: { x: { everywhere: false } } })).toEqual({});
-        const next: AgenticoRouting = {
+        expect(diffAgenticoRouting({}, { subagents: { theme: {} }, tools: { x: { everywhere: false } }, fallback: {} })).toEqual({});
+        const next: AgenticoRouting = offerSubagentOn({
             ...routing,
             pages: [pages[1], pages[0], pages[2]],
-            subagents: { ...routing.subagents, theme: { paths: [] } },
+            subagents: { ...routing.subagents, theme: { tools: [] } },
             tools: { ask_user: { everywhere: false } },
-        };
+        }, 'redirects', [FALLBACK_RULE_ID]);
         expect(diffAgenticoRouting(routing, next)).toEqual({
+            pages: [{ ...pages[1], subagents: ['theme', 'pinned'] }],
             pageOrder: ['sites', 'page-editor', 'off'],
-            subagents: { theme: { paths: [] } },
+            fallback: { context: 'Somewhere else: {path}.', subagents: ['theme', 'redirects'] },
+            subagents: { theme: { tools: [] } },
             tools: { ask_user: { everywhere: false } },
         });
-        expect(mergeAgenticoRouting(routing, diffAgenticoRouting(routing, next))).toEqual({ ...next, pages: next.pages });
+        expect(mergeAgenticoRouting(routing, diffAgenticoRouting(routing, next))).toEqual(next);
+    });
+
+    it('cleanRoutingChanges keeps only what the routing holds: no paths on a subagent', () => {
+        expect(cleanRoutingChanges({
+            pages: [{ id: 'a', pattern: '^/a', subagents: ['theme', 'theme'] }],
+            fallback: { context: 'x', subagents: ['redirects'], other: 1 },
+            subagents: { theme: { paths: ['^/x'], tools: ['scrape_page'] }, redirects: { paths: [] } },
+            tools: { ask_user: { everywhere: true, more: 1 } },
+        })).toEqual({
+            pages: [{ id: 'a', pattern: '^/a', subagents: ['theme'] }],
+            fallback: { context: 'x', subagents: ['redirects'] },
+            subagents: { theme: { tools: ['scrape_page'] }, redirects: {} },
+            tools: { ask_user: { everywhere: true } },
+        });
+        expect(() => cleanRoutingChanges({ pages: [{ id: 'a', pattern: '^/a', subagents: 'theme' }] })).toThrow(/subagents/);
     });
 });
 
 describe('validateAgenticoRouting', () => {
-    it('reports invalid patterns, ids, unknown subagents and tools', () => {
+    it('reports invalid patterns, ids, unknown or anchored subagents in a rule, unknown tools', () => {
         const issues = validateAgenticoRouting({
-            pages: [{ id: 'a', pattern: '(' }, { id: 'a', pattern: '^/b$' }, { id: ' ', pattern: '^/c$' }],
-            subagents: { theme: { paths: ['^/ok', '['], tools: ['nope'] }, ghost: {}, pinned: { paths: ['^/p'] } },
+            pages: [{ id: 'a', pattern: '(', subagents: ['ghost'] }, { id: 'a', pattern: '^/b$', subagents: ['pinned'] }, { id: ' ', pattern: '^/c$' }],
+            fallback: { subagents: ['ghost'] },
+            subagents: { theme: { tools: ['nope'] }, ghost: {} },
             tools: { missing: { everywhere: true } },
         }, { subagents, toolNames: ['scrape_page'] });
         expect(issues.map((i) => [i.where, i.key, i.index ?? null, i.code, i.level])).toEqual([
             ['page', 'a', 0, 'invalid-pattern', 'error'],
+            ['page', 'a', 0, 'unknown-subagent', 'warning'],
             ['page', 'a', 1, 'duplicate-id', 'error'],
+            ['page', 'a', 1, 'anchored-subagent', 'warning'],
             ['page', ' ', 2, 'missing-id', 'error'],
-            ['subagent', 'theme', 1, 'invalid-pattern', 'error'],
+            ['fallback', 'fallback', null, 'unknown-subagent', 'warning'],
             ['subagent', 'theme', null, 'unknown-tool', 'error'],
             ['subagent', 'ghost', null, 'unknown-subagent', 'warning'],
-            ['subagent', 'pinned', null, 'anchored-subagent', 'warning'],
             ['tool', 'missing', null, 'unknown-tool', 'warning'],
         ]);
     });
@@ -223,12 +263,12 @@ describe('<AgenticoProvider route>', () => {
         );
         await act(async () => {});
         expect(out.current?.route?.page?.rule.id).toBe('page-editor');
-        expect(out.current?.route?.subagentIds).toEqual(['pinned']);
+        expect(out.current?.route?.subagentIds).toEqual(['theme']);
         expect(out.current?.pageContext).toBe('Editing page home of site acme (/sites/acme/pages/home), {unknown} stays.\n\nThe page form is open.');
 
         rerender(<AgenticoProvider route={{ path: '/components', defaults: routing }}><Probe out={out} /></AgenticoProvider>);
         await act(async () => {});
         expect(out.current?.route?.page).toBeNull();
-        expect(out.current?.pageContext).toBeNull();
+        expect(out.current?.pageContext).toBe('Somewhere else: /components.');
     });
 });

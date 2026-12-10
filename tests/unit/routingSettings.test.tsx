@@ -16,14 +16,14 @@ import {
 } from '../../src';
 import { AgenticoPagesSettings, AgenticoSubagentsSettings, AgenticoToolsSettings, pageRuleFromForm } from '../../src/presentation/AgenticoRoutingSettings';
 
-// CR-023: the routing kept by the host store, and the tabs Subagents, Tools and Pages of the settings.
+// CR-023 / CR-050: the routing kept by the host store, and the tabs Subagents, Tools and Pages of the settings.
 
 const defaults: AgenticoRouting = {
     pages: [
-        { id: 'pages', label: 'Page editor', pattern: '^/pages/(?<pageId>[^/]+)$', context: 'Editing {pageId}' },
-        { id: 'all', pattern: '.*' },
+        { id: 'pages', label: 'Page editor', pattern: '^/pages/(?<pageId>[^/]+)$', context: 'Editing {pageId}', subagents: ['theme'] },
+        { id: 'all', pattern: '^/redirects', subagents: ['redirects'] },
     ],
-    subagents: { theme: { paths: ['^/pages/'] }, redirects: { paths: ['^/redirects'] } },
+    fallback: { context: 'Somewhere in the app.' },
 };
 
 function manifest(id: string, label: string, crossAgentToolIds: string[] = []): SubagentManifest {
@@ -61,7 +61,7 @@ afterEach(() => { cleanup(); registerSubagents([]); registerCrossAgentTools(); }
 describe('routing kept by the host store', () => {
     it('loads the changes over the defaults, and saves only the differences', async () => {
         registerAll();
-        const store = memoryStore({ pages: [{ id: 'pages', pattern: '^/pages/(?<pageId>[^/]+)$', context: 'Changed {pageId}' }], subagents: { redirects: {} } });
+        const store = memoryStore({ pages: [{ id: 'pages', pattern: '^/pages/(?<pageId>[^/]+)$', context: 'Changed {pageId}', subagents: ['theme', 'redirects'] }] });
         const { result } = renderHook(() => useAgentico(), { wrapper: wrap({ path: '/pages/home', defaults, store }) });
         await waitFor(() => expect(result.current.route?.context).toBe('Changed home'));
         expect(result.current.routing.pages.map((r) => r.origin)).toEqual(['modified', 'default']);
@@ -77,7 +77,8 @@ describe('routing kept by the host store', () => {
     it('without a store, or read-only: shown, not changed', () => {
         const { result } = renderHook(() => useAgentico(), { wrapper: wrap({ path: '/x', defaults, store: memoryStore(), readOnly: true }) });
         expect(result.current.routing.save).toBeNull();
-        expect(result.current.route?.page?.rule.id).toBe('all');
+        expect(result.current.route?.page).toBeNull();
+        expect(result.current.route?.context).toBe('Somewhere in the app.');
     });
 });
 
@@ -86,10 +87,11 @@ describe('the tabs', () => {
         registerAll();
         render(<AgenticoSubagentsSettings />, { wrapper: wrap({ path: '/pages/home', defaults }) });
         const theme = screen.getByText('Theme extractor').closest('tr')!;
-        expect(theme.textContent).toContain('Paths: 1');
+        expect(theme.textContent).toContain('Page editor');
         expect(theme.textContent).toContain('Scrape page');
         const redirects = screen.getByText('Redirects manager').closest('tr')!;
         expect(redirects.textContent).toContain('Read sitemap');
+        expect(redirects.textContent).toContain('all');
         // "Try a path" is gone (a playground of its own will test paths).
         expect(screen.queryByText('Try a path')).toBeNull();
     });
@@ -118,20 +120,17 @@ describe('the tabs', () => {
         expect(within(dialog).getByText('string[]')).toBeTruthy();
         expect(within(dialog).getByText('The redirects found')).toBeTruthy();
         expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
-        // The paths are a Repeat of the framework: its own button adds a row.
+        // CR-050: where = the page rules, a switch each, the final rule last.
         const where = within(dialog).getByRole('region', { name: 'Where the chat offers it' });
-        const before = within(where).getAllByPlaceholderText('^/sites/[^/]+/pages/[^/]+$').length;
-        fireEvent.click(within(where).getAllByRole('button').at(-1)!);
-        const inputs = await waitFor(() => {
-            const found = within(where).getAllByPlaceholderText('^/sites/[^/]+/pages/[^/]+$');
-            if (found.length === before) throw new Error('no row');
-            return found;
-        });
-        fireEvent.change(inputs[inputs.length - 1], { target: { value: '^/moved' } });
+        expect(within(where).getByText('All other pages')).toBeTruthy();
+        fireEvent.click(within(where).getByLabelText('Page editor'));
         fireEvent.click(within(dialog).getByLabelText('Scrape page'));
         await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Save' })); });
         await waitFor(() => expect(store.save).toHaveBeenCalled());
-        expect(store.save.mock.calls[0][0]).toEqual({ subagents: { redirects: { paths: ['^/redirects', '^/moved'], tools: ['read_sitemap', 'scrape_page'] } } });
+        expect(store.save.mock.calls[0][0]).toEqual({
+            pages: [{ ...defaults.pages![0], subagents: ['theme', 'redirects'] }],
+            subagents: { redirects: { tools: ['read_sitemap', 'scrape_page'] } },
+        });
     });
 
     it('Tools as the prototype (CR-049): filtered by effect; a row opens the tool, its parameters, result and help as a CLI; who uses it is saved', async () => {
@@ -164,15 +163,65 @@ describe('the tabs', () => {
         expect(screen.getByText('Theme extractor')).toBeTruthy();
     });
 
-    it('Pages: the rules in order, the one of this page marked', async () => {
+    it('Pages as the prototype (CR-050): the rules in a table with their subagents, the final rule last', async () => {
         registerAll();
         render(<AgenticoPagesSettings />, { wrapper: wrap({ path: '/pages/home', defaults }) });
-        expect(screen.getByText('Page editor')).toBeTruthy();
-        expect(screen.getByText('This page')).toBeTruthy();
+        const editor = screen.getByText('Page editor').closest('tr')!;
+        expect(editor.textContent).toContain('^/pages/(?<pageId>[^/]+)$');
+        expect(editor.textContent).toContain('Editing {pageId}');
+        expect(editor.textContent).toContain('Theme extractor');
+        const last = screen.getByText('All other pages').closest('tr')!;
+        expect(last.textContent).toContain('when no rule matches');
+        expect(last.textContent).toContain('Somewhere in the app.');
+        expect(last.textContent).toContain('none');
+    });
+
+    it('Pages: a rule opens its modal, Save only once something changed', async () => {
+        registerAll();
+        const store = memoryStore();
+        render(<AgenticoPagesSettings />, { wrapper: wrap({ path: '/pages/home', defaults, store }) });
+        await waitFor(() => expect(store.load).toHaveBeenCalled());
+        fireEvent.click(screen.getByText('Page editor'));
+        const dialog = await screen.findByRole('dialog');
+        expect(within(dialog).getByText('Page rule')).toBeTruthy();
+        expect(within(dialog).getByText('Subagents offered in chat')).toBeTruthy();
+        const save = within(dialog).getByRole('button', { name: 'Save' });
+        expect(save).toBeDisabled();
+        fireEvent.change(within(dialog).getByLabelText('Context for the model'), { target: { value: 'Now {pageId}' } });
+        await waitFor(() => expect(save).not.toBeDisabled());
+        await act(async () => { fireEvent.click(save); });
+        await waitFor(() => expect(store.save).toHaveBeenCalled());
+        expect(store.save.mock.calls[0][0]).toEqual({ pages: [{ ...defaults.pages![0], context: 'Now {pageId}' }] });
+    });
+
+    it('Pages: a new rule goes last, its id from its name; the final rule has its own modal', async () => {
+        registerAll();
+        const store = memoryStore();
+        render(<AgenticoPagesSettings />, { wrapper: wrap({ path: '/pages/home', defaults, store }) });
+        await waitFor(() => expect(store.load).toHaveBeenCalled());
+        fireEvent.click(screen.getByRole('button', { name: 'Rule' }));
+        let dialog = await screen.findByRole('dialog');
+        expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+        fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Lead è nuovo' } });
+        fireEvent.change(within(dialog).getByLabelText(/Path \(regular expression\)/), { target: { value: '^/lead' } });
+        await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Save' })); });
+        await waitFor(() => expect(store.save).toHaveBeenCalledTimes(1));
+        expect(store.save.mock.calls[0][0].pages).toEqual([{ id: 'lead-e-nuovo', label: 'Lead è nuovo', pattern: '^/lead' }]);
+        expect(store.save.mock.calls[0][0].pageOrder).toEqual(['pages', 'all', 'lead-e-nuovo']);
+
+        fireEvent.click(screen.getByText('All other pages'));
+        dialog = await screen.findByRole('dialog');
+        expect(within(dialog).getByText('Final rule')).toBeTruthy();
+        expect(within(dialog).queryByLabelText('Name')).toBeNull();
+        fireEvent.change(within(dialog).getByLabelText('Context for the model'), { target: { value: 'Elsewhere.' } });
+        await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Save' })); });
+        await waitFor(() => expect(store.save).toHaveBeenCalledTimes(2));
+        expect(store.save.mock.calls[1][0].fallback).toEqual({ context: 'Elsewhere.' });
     });
 
     it('pageRuleFromForm leaves empty optional fields out; the switch Active off disables the rule', () => {
-        expect(pageRuleFromForm({ id: ' r ', label: '', pattern: ' ^/a$ ', flags: '', context: '', active: 'true' })).toEqual({ id: 'r', pattern: '^/a$' });
+        expect(pageRuleFromForm({ id: ' r ', label: '', pattern: ' ^/a$ ', flags: '', context: '', active: 'true', subagents: [] })).toEqual({ id: 'r', pattern: '^/a$' });
+        expect(pageRuleFromForm({ id: 'r', pattern: '^/a$', active: 'true', subagents: ['theme', 'theme'] })).toEqual({ id: 'r', pattern: '^/a$', subagents: ['theme'] });
         // Switched off: disabled. The flags of a rule written in code are kept, not shown.
         expect(pageRuleFromForm({ id: 'r', label: 'R', pattern: '^/a$', flags: 'i', context: 'C', active: '' }))
             .toEqual({ id: 'r', label: 'R', pattern: '^/a$', flags: 'i', context: 'C', disabled: true });
