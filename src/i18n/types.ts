@@ -210,13 +210,6 @@ export interface AgenticoDict {
     memoryUnreachable: string;
     memoryInvalid: string;
     memoryNone: string;
-    projectsIntro: string;
-    projectsNamespace: string;
-    projectsRunner: string;
-    projectsMemory: string;
-    projectsNoRunner: string;
-    projectsNoMemory: string;
-    projectsReadOnly: string;
     connectionsError: string;
     harnessGroup: string;
     harnessNoCredit: string;
@@ -507,7 +500,6 @@ export interface AgenticoDict {
     projectsRuns: string;
     projectsToReview: string;
     projectsNothingToReview: string;
-    projectsOrganizationDefaults: string;
     projectsChatRow: string;
     projectsOriginPlace: string;
     projectsOriginAgent: string;
@@ -537,6 +529,7 @@ export interface AgenticoDict {
     memoryColUsedBy: string;
     memoryUsedWrites: string;
     memoryUsedReads: string;
+    projectsWhereNone: string;
 }
 
 declare module '@llmnative/react' {

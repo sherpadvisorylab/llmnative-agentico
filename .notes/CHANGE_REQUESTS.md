@@ -99,6 +99,8 @@ escono dall'interfaccia (restano al default).
 - [x] AC4 — Pagina Progetti e modale come il prototipo; niente pagina Budget; "Usato da" in Memoria.
 - [x] AC5 — Test, typecheck e build verdi (53 file, 284 test).
 - [ ] AC6 — Pubblicata e provata nel CMS.
+- [x] AC7 — (0.56.1) La modale elenca anche i sotto agenti dell'app; la scelta del progetto (modello ed effort) arriva
+  al browser in `/me` e il runner la applica alla chat e a ogni sotto agente. Via i default dell'organizzazione.
 
 ---
 

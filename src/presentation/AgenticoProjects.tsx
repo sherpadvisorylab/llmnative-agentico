@@ -41,7 +41,8 @@ import { useAgenticoI18n } from '../i18n';
 import { currencyCode, fromUsd, money, reasonOf, toUsd } from './activityFormat';
 import { nameOfHost } from './hostName';
 import { ModelEffortPicker, useEffortLabel, type ModelEffortGroup, type ModelEffortValue } from './ModelEffortPicker';
-import { AgenticoProjectsTab, runnerProvider } from './AgenticoConnectionsSettings';
+import { runnerProvider } from './AgenticoConnectionsSettings';
+import { getSubagentRegistry } from '../domain/subagentRegistry';
 
 /** Where a project may run: a runner of the organization, or the Cloud. */
 export type AgenticoPlace = {
@@ -146,7 +147,8 @@ export function AgenticoProjects({ backend, me, locale, onStack }: { backend: Ag
     useEffect(() => { onStack?.(editing !== null || currencyOpen); }, [editing, currencyOpen, onStack]);
 
     const currency = view?.budgets.currency;
-    const defaultWhere = organizationRunner && usable.runners.some((runner) => runner.id === organizationRunner) ? organizationRunner : CLOUD_PLACE;
+    // CR-047: a project that chose nowhere follows the runner the organization was put on before, if any; else it has none.
+    const defaultWhere = organizationRunner && usable.runners.some((runner) => runner.id === organizationRunner) ? organizationRunner : '';
     const whereOf = (place: AgenticoProjectPlace) => (place.settings.where && (place.settings.where === CLOUD_PLACE || usable.runners.some((runner) => runner.id === place.settings.where)) ? place.settings.where : defaultWhere);
     const nameOf = (id: string) => projects.find((project) => project.id === id)?.name ?? id;
     const writeOf = (place: AgenticoProjectPlace) => place.settings.memory ?? place.memory;
@@ -192,7 +194,9 @@ export function AgenticoProjects({ backend, me, locale, onStack }: { backend: Ag
                             );
                             case 'where': return (
                                 <div>
-                                    <div className="flex items-center gap-1.5"><Icon name={runsAt?.icon ?? 'server'} size={14} className="text-primary" />{runsAt?.label ?? '…'}</div>
+                                    {!runsAt && !whereOf(place) ? <div className="flex items-center gap-1.5 text-warning"><Icon name="circle-alert" size={14} />{t.projectsWhereNone}</div> : (
+                                        <div className="flex items-center gap-1.5"><Icon name={runsAt?.icon ?? 'server'} size={14} className="text-primary" />{runsAt?.label ?? '…'}</div>
+                                    )}
                                     {runsAt?.default && <div className="text-xs text-muted-foreground">{interpolate(t.projectsDefaultLine, { model: runsAt.default.label ?? runsAt.default.model ?? '', effort: effortLabel(runsAt.default.reasoning) })}</div>}
                                 </div>
                             );
@@ -226,10 +230,7 @@ export function AgenticoProjects({ backend, me, locale, onStack }: { backend: Ag
                     }}
                 />
             )}
-            <section className="mt-4 flex flex-col gap-2">
-                <h4 className="text-sm font-medium">{t.projectsOrganizationDefaults}</h4>
-                <AgenticoProjectsTab backend={backend} me={me} />
-            </section>
+
             {open && (
                 <AgenticoProjectModal
                     backend={backend}
@@ -327,8 +328,13 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
     const whereLabel = at?.label ?? chosen;
     // The agents run with the keys of the Cloud: their models are `provider/model`.
     const agentGroups: ModelEffortGroup[] = (cloud?.groups ?? []).map((group) => ({ ...group, models: group.models.map((model) => ({ value: `${group.id}/${cloudModelName(model.value)}`, label: model.label ?? cloudModelName(model.value) })) }));
+    const placeFallback = at?.default ? { value: at.default, origin: interpolate(t.projectsOriginPlace, { where: whereLabel }) } : null;
+    // The subagents of the app run where the chat runs (the harness of the runner); the agents on the server of
+    // Agentico run with the keys of the Cloud.
+    const subagents = getSubagentRegistry().filter((manifest) => !cards.some((card) => card.id === manifest.id));
     const rows: ModelRow[] = [
-        { id: CHAT, label: t.projectsChatRow, icon: 'message-square', groups: at?.groups ?? [], fallback: at?.default ? { value: at.default, origin: interpolate(t.projectsOriginPlace, { where: whereLabel }) } : null },
+        { id: CHAT, label: t.projectsChatRow, icon: 'message-square', groups: at?.groups ?? [], fallback: placeFallback },
+        ...subagents.map((manifest): ModelRow => ({ id: manifest.id, label: manifest.label, icon: manifest.icon || 'bot', groups: at?.groups ?? [], fallback: placeFallback })),
         ...cards.map((card): ModelRow => ({
             id: card.id,
             label: card.label,
@@ -400,7 +406,8 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
         }
         const defaultWrite = place.memory.memoryId ? placeKey(place.memory as MemoryPlace) : '';
         const settings: ProjectSettings = {
-            ...(chosen !== defaultWhere ? { where: chosen } : {}),
+            // A place chosen is kept; one only followed (the organization's, untouched) is not written.
+            ...(chosen && (place.settings.where || chosen !== current) ? { where: chosen } : {}),
             ...(writeKey && writeKey !== defaultWrite ? { memory: placeOfKey(writeKey) } : {}),
             ...(reads.length ? { reads: reads.filter((key) => key !== writeKey).map(placeOfKey) } : {}),
         };

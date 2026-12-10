@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.56.1] - 2026-12-10
+
+### Added
+- Projects (CR-047): the window of a project lists the subagents of the app too (they run where the chat runs), each
+  with its model and effort; the choices of the project reach the browser in `/me` (`models`) and the harness of the
+  runner applies them: the model of the project for the chat and for each subagent comes before the one the person
+  used last (a pick in the composer still wins), and its effort goes with every turn (`AgenticoHarnessTurn.reasoning`,
+  `AgenticoHarness.choiceFor`, `useAgent({ agent })`).
+
+### Changed
+- Projects: no "Organization defaults" any more (runner and memory are chosen in each project). A project that chose
+  nowhere follows the runner the organization was put on before, else it says "To choose"; with no memory given to
+  the organization, a project writes in the first memory of its own.
+- An admin of an organization puts its projects only on its own runners and memories and on those the platform gave
+  it; the others are the platform's to give (as CR-027 and CR-028).
+
 ## [0.56.0] - 2026-12-10
 
 ### Added

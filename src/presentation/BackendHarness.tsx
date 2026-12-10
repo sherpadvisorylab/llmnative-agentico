@@ -47,9 +47,9 @@ export function BackendHarness({ backend, onChange }: { backend: AgenticoBackend
         get noProvider() { return texts.current.harnessNoProvider; },
         get noRunner() { return texts.current.harnessNoRunner; },
         failed: (code) => interpolate(texts.current.harnessFailed, { code }),
-    }, cachedHarnessModels(backend.id), () => backend.runnerDefaults.get(), () => backend.runnerAccountNames()), [backend]);
+    }, cachedHarnessModels(backend.id), () => backend.runnerDefaults.get(), () => backend.runnerAccountNames(), () => backend.me().then((me) => me.models)), [backend]);
     const offer = useCallback((models: AgentExecutorModel[]) => {
-        onChange(models.length ? { ...harness, models: () => models, defaultModel: harness.defaultModel } : null);
+        onChange(models.length ? { ...harness, models: () => models, defaultModel: harness.defaultModel, choiceFor: harness.choiceFor } : null);
     }, [harness, onChange]);
     const read = useCallback(() => harness.refresh().then(
         (models) => {

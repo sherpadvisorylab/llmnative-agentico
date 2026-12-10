@@ -10,7 +10,6 @@ import {
     ActionButton,
     Alert,
     Badge,
-    Card,
     DangerZone,
     Form,
     Icon,
@@ -19,7 +18,6 @@ import {
     Modal,
     ModalYesNo,
     Password,
-    Select,
     String as TextInput,
     Table,
     interpolate,
@@ -32,7 +30,7 @@ import { RUNNER_KEY_PROVIDERS, type RunnerProvider, type RunnerStatus } from '@l
 /** CR-040: what a person and a workspace connect on a runner: the subscriptions, then the keys by use. */
 const RUNNER_OFFERED: RunnerProvider[] = ['claude-code', 'opencode-go', 'opencode', ...RUNNER_KEY_PROVIDERS];
 import { AddRunner, RunnerAccounts, textsFor, type RunnerEntry } from '@llmnative/runner/ui';
-import type { AgenticoBackend, AgenticoMe, AgenticoMemory, AgenticoMemoryCheck, AgenticoMemoryNamespace, AgenticoNamespaceRow, AgenticoRunnerCoolify, AgenticoRunnerDefault, AgenticoRunnerUpdate } from '../backend/agenticoBackend';
+import type { AgenticoBackend, AgenticoMe, AgenticoMemory, AgenticoMemoryCheck, AgenticoMemoryNamespace, AgenticoRunnerCoolify, AgenticoRunnerDefault, AgenticoRunnerUpdate } from '../backend/agenticoBackend';
 import { useAgenticoI18n } from '../i18n';
 import { nameOfHost } from './hostName';
 import { ModelEffortPicker, ModelEffortPill, type AgenticoEffort, type ModelEffortGroup, type ModelEffortValue } from './ModelEffortPicker';
@@ -962,98 +960,3 @@ function MemoryModal({ backend, memory, onClose }: { backend: AgenticoBackend; m
     );
 }
 
-/** Projects: each namespace of the project as a card, with the runner and the memory it uses. */
-export function AgenticoProjectsTab({ backend, me }: { backend: AgenticoBackend; me: AgenticoMe }) {
-    const t = useAgenticoI18n();
-    const platform = me.role === 'platform';
-    const [rows, setRows] = useState<AgenticoNamespaceRow[] | null>(null);
-    const [runners, setRunners] = useState<RunnerEntry[]>([]);
-    const [memories, setMemories] = useState<AgenticoMemory[]>([]);
-    const [error, setError] = useState<string | null>(null);
-    const load = useCallback(async () => {
-        try {
-            const [projects, runnerList, memoryList] = await Promise.all([
-                backend.projects.list(),
-                backend.fleet.list(),
-                backend.memories.list(),
-            ]);
-            setRows(projects.namespaces);
-            setRunners(runnerList);
-            setMemories(memoryList);
-            setError(null);
-        } catch (failure) {
-            setError(reason(failure));
-        }
-    }, [backend, platform]);
-    useEffect(() => { void load(); }, [load]);
-    const set = async (namespace: string, patch: { runnerId?: string; memoryId?: string | null }) => {
-        try {
-            await backend.projects.set(namespace, patch);
-            await load();
-        } catch (failure) {
-            setError(reason(failure));
-        }
-    };
-    const runnerName = (row: AgenticoNamespaceRow) => {
-        const runner = runners.find((item) => item.id === row.runner?.id);
-        return runner ? nameOfHost(runner.url) : row.runner?.name ?? t.projectsNoRunner;
-    };
-    const memoryName = (row: AgenticoNamespaceRow) => {
-        const memory = memories.find((item) => item.id === row.memory?.id);
-        return memory ? nameOfHost(memory.apiUrl) : row.memory?.name ?? t.projectsNoMemory;
-    };
-    /** One choice of the card: an icon, what it is, and its select (or its value, read only). */
-    const choice = (icon: string, label: string, control: React.ReactNode) => (
-        <div className="flex items-start gap-3">
-            <span className="mt-6 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"><Icon name={icon} /></span>
-            <div className="min-w-0 flex-1">{control ?? <span className="text-sm">{label}</span>}</div>
-        </div>
-    );
-    return (
-        <div className="flex flex-col gap-3">
-            <p className="text-sm text-muted-foreground">{t.projectsIntro}</p>
-            {!platform && <p className="text-xs text-muted-foreground">{t.projectsReadOnly}</p>}
-            {error && <Alert variant="danger">{interpolate(t.connectionsError, { error })}</Alert>}
-            {rows?.map((row) => {
-                const editable = platform || row.namespace === me.namespace;
-                return (
-                    <Card
-                        key={row.namespace}
-                        headerClassName="justify-between"
-                        header={(
-                            <>
-                                <span className="font-medium">{row.name ?? row.tenant ?? row.namespace}</span>
-                                <Badge variant="light"><span className="font-mono">{row.namespace}</span></Badge>
-                            </>
-                        )}
-                    >
-                        <Form appearance="empty" showNotice={false} onSubmit={() => false}>
-                            <div className="grid gap-4 sm:grid-cols-2">
-                                {choice('server', runnerName(row), editable && (platform || runners.length > 0) ? (
-                                    <Select
-                                        name={`runner-${row.namespace}`}
-                                        label={t.projectsRunner}
-                                        defaultValue={row.runner?.id ?? ''}
-                                        placeholderOption={{ label: t.projectsNoRunner, value: '' }}
-                                        options={runners.map((runner) => ({ label: nameOfHost(runner.url), value: runner.id }))}
-                                        onChange={({ value }: { value?: unknown }) => { if (value) void set(row.namespace, { runnerId: String(value) }); }}
-                                    />
-                                ) : null)}
-                                {choice('database', memoryName(row), editable ? (
-                                    <Select
-                                        name={`memory-${row.namespace}`}
-                                        label={t.projectsMemory}
-                                        defaultValue={row.memory?.id ?? ''}
-                                        placeholderOption={{ label: t.projectsNoMemory, value: '' }}
-                                        options={memories.map((memory) => ({ label: nameOfHost(memory.apiUrl), value: memory.id }))}
-                                        onChange={({ value }: { value?: unknown }) => void set(row.namespace, { memoryId: value ? String(value) : null })}
-                                    />
-                                ) : null)}
-                            </div>
-                        </Form>
-                    </Card>
-                );
-            })}
-        </div>
-    );
-}

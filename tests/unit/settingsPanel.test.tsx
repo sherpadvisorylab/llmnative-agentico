@@ -137,7 +137,8 @@ describe('the panel in groups (CR-037)', () => {
         const dialog = await screen.findByRole('dialog');
         const row = (await within(dialog).findByText('acme/crm')).closest('tr')!;
         expect(within(row).getByText('CRM')).toBeInTheDocument();
-        expect(within(row).getByText('Cloud')).toBeInTheDocument();
+        // No runner given to the organization nor chosen by the project: it has to choose one.
+        expect(within(row).getByText('To choose')).toBeInTheDocument();
         expect(within(row).getByText('acme:crm')).toBeInTheDocument();
         expect(within(row).getByText('none read-only')).toBeInTheDocument();
         expect(within(row).getByText('€0.002')).toBeInTheDocument();
@@ -147,8 +148,8 @@ describe('the panel in groups (CR-037)', () => {
 
         fireEvent.click(within(row).getByText('CRM'));
         const editor = await screen.findByRole('dialog', { name: 'CRM' });
-        expect(within(editor).getByRole('button', { name: /Cloud/, pressed: true })).toBeInTheDocument();
-        expect(within(editor).getByText('current')).toBeInTheDocument();
+        expect(within(editor).getByRole('button', { name: /Cloud/, pressed: false })).toBeInTheDocument();
+        expect(within(editor).queryByText('current')).toBeNull();
         fireEvent.change(within(editor).getByLabelText(/Monthly budget \(EUR\)/), { target: { value: '10' } });
         expect(within(editor).getByText('This month €0.002 of €10.00')).toBeInTheDocument();
         await act(async () => { fireEvent.click(within(editor).getByRole('button', { name: 'Save' })); });
@@ -180,6 +181,13 @@ describe('the panel in groups (CR-037)', () => {
         await waitFor(async () => expect(await backend.activity!.models!.get('acme/crm')).toEqual({ agents: { leadClassifier: { threshold: 0.9 } } }));
         // The budget, untouched, is not written.
         expect((await backend.activity!.budgets.get()).budgets.projects?.['acme/crm']).toBeUndefined();
+    });
+
+    it('Projects (CR-047): the models the project chose reach every person of it in /me (the harness applies them)', async () => {
+        const { backend, as } = await setup(ADMIN);
+        await backend.activity!.models!.set('acme/crm', { chat: { model: 'claude-code::opus', effort: 'high' }, agents: { writer: { effort: 'low' } } });
+        as(MEMBER);
+        expect((await backend.me()).models).toEqual({ chat: { model: 'claude-code::opus', effort: 'high' }, agents: { writer: { effort: 'low' } } });
     });
 
     it('Projects (CR-047): a budget that is not an amount saves nothing', async () => {

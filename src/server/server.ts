@@ -280,19 +280,21 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
     /** The namespace of the memory a project of the scope writes when it says none. */
     const defaultNamespaceOf = (scope: AgenticoScope, projectId: string) => (scope.legacy ? scope.key : memoryNamespace(scope.organization, projectId));
     /**
-     * CR-047: the runners and memories an organization may put its projects on: those of the app (no owners), its own,
-     * and the memory it is put on.
+     * CR-047: the runners and memories an organization may put its projects on: its own and those the platform gave
+     * it (CR-027, CR-028: the others are the platform's to give); the platform, all of them.
      */
-    const usableBy = async (app: string, namespace: string) => {
-        const usable = (owners?: string[]) => !owners?.length || owners.includes(namespace);
-        const current = (await namespaceRecord(namespace)).memoryId;
-        const runnerList = (await fleetOf(app).list()).filter((runner) => usable(runner.owners));
-        const memoryList = (await memories.list()).filter((memory) => usable(memory.owners) || memory.id === current);
+    const usableBy = async (app: string, namespace: string, platform = false) => {
+        const record = await namespaceRecord(namespace);
+        const usable = (owners: string[] | undefined, given: boolean) => platform || given || !!owners?.includes(namespace);
+        const runnerList = (await fleetOf(app).list()).filter((runner) => usable(runner.owners, runner.id === record.runnerId));
+        const memoryList = (await memories.list()).filter((memory) => usable(memory.owners, memory.id === record.memoryId));
         return {
             runners: runnerList.map((runner) => ({ id: runner.id, name: runner.name, url: runner.url })),
             memories: memoryList.map((memory) => ({ id: memory.id, name: memory.name, apiUrl: memory.apiUrl })),
         };
     };
+    /** CR-047: with no memory given to the organization, a project writes in the first one of its own. */
+    const firstMemoryOf = async (namespace: string) => (await memories.list()).find((memory) => !!memory.owners?.includes(namespace))?.id;
     const settingsOf = async (key: string): Promise<ProjectSettings> => {
         const { id: _id, updatedAt: _at, updatedBy: _by, ...settings } = (await records.get<ProjectSettingsRecord>(PROJECT_SETTINGS, key)) ?? { id: key };
         return settings;
@@ -303,7 +305,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
      */
     const placeOf = async (scope: AgenticoScope): Promise<{ runnerId?: string; write: { memoryId?: string; namespace: string }; reads: MemoryPlace[] }> => {
         const settings = scope.project ? await settingsOf(projectKeyOf(scope.organization, scope.project)) : {};
-        const organizationMemory = (await namespaceRecord(scope.key)).memoryId;
+        const organizationMemory = (await namespaceRecord(scope.key)).memoryId ?? await firstMemoryOf(scope.key);
         return {
             ...(settings.where && settings.where !== CLOUD_PLACE ? { runnerId: settings.where } : {}),
             write: settings.memory ?? { ...(organizationMemory ? { memoryId: organizationMemory } : {}), namespace: scope.memory },
@@ -587,6 +589,8 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             // Whether the namespace has a runner (the one it is put on, or its own): without, chat and agents answer `no-runner`.
             const place = await placeOf(scope);
             const hasRunner = await fleetOf(project).hasRunnerFor(own, place.runnerId);
+            // CR-047: the models the project chose for its chat and its agents (applied by the harness in the browser).
+            const projectModels = activity && scope.project ? await activity.models.get(projectKeyOf(scope.organization, scope.project)).catch(() => null) : null;
             const may = (kind: 'runners' | 'memories') => RANK[identity.role] >= RANK[administrator(kind)];
             const projects = options.projects ? await options.projects(identity).catch(() => [] as AgenticoKnownProject[]) : undefined;
             return json(200, {
@@ -599,6 +603,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 namespace: own,
                 memoryNamespace: place.write.namespace,
                 hasRunner,
+                ...(projectModels && Object.keys(projectModels).length ? { models: projectModels } : {}),
                 administers: { runners: may('runners'), memories: may('memories') },
             });
         }
@@ -945,18 +950,18 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             }).sort((a, b) => a.namespace.localeCompare(b.namespace));
             const projects = options.projects ? await options.projects(identity).catch(() => [] as AgenticoKnownProject[]) : undefined;
             // CR-047: where each project works, as saved, and the memory it writes when it says none.
-            const organizationMemory = saved.find((item) => item.id === own)?.memoryId;
+            const organizationMemory = saved.find((item) => item.id === own)?.memoryId ?? await firstMemoryOf(own);
             const places = projects ? await Promise.all(projects.map(async (item) => {
                 const key = projectKeyOf(scope.organization, item.id);
                 return { project: item.id, key, settings: await settingsOf(key), memory: { ...(organizationMemory ? { memoryId: organizationMemory } : {}), namespace: defaultNamespaceOf(scope, item.id) } };
             })) : undefined;
-            const usable = places ? await usableBy(project, own) : undefined;
+            const usable = places ? await usableBy(project, own, identity.role === 'platform') : undefined;
             return json(200, { app: project, project, ...(scope.organization ? { organization: scope.organization } : {}), ...(projects ? { projects } : {}), ...(places ? { places } : {}), ...(usable ? { usable } : {}), namespaces: rows });
         }
         // CR-047: what the organization has on a runner it may put a project on: its models and its defaults there.
         if (area === 'projects' && id === 'runners' && sub && !subId && method === 'GET') {
             need(identity, 'admin');
-            if (!(await usableBy(project, own)).runners.some((runner) => runner.id === sub)) throw new HttpError(404, 'runner not found');
+            if (!(await usableBy(project, own, identity.role === 'platform')).runners.some((runner) => runner.id === sub)) throw new HttpError(404, 'runner not found');
             const read = async (path: string, asNamespace: boolean) => {
                 const answer = await toRunner(new Request(request.url, { method: 'GET' }), identity, path, asNamespace, sub);
                 return answer.ok ? await answer.json().catch(() => null) as Record<string, unknown> | null : null;
@@ -979,7 +984,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             } catch (failure) {
                 throw new HttpError(400, failure instanceof Error ? failure.message : String(failure));
             }
-            const usable = await usableBy(project, own);
+            const usable = await usableBy(project, own, identity.role === 'platform');
             if (settings.where && settings.where !== CLOUD_PLACE && !usable.runners.some((runner) => runner.id === settings.where)) throw new HttpError(404, 'runner not found');
             const used = [...(settings.memory ? [settings.memory] : []), ...(settings.reads ?? [])];
             if (used.some((item) => !usable.memories.some((memory) => memory.id === item.memoryId))) throw new HttpError(404, 'memory not found');

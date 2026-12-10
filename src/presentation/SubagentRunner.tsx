@@ -71,7 +71,7 @@ export function SubagentRunner({
     onStepEnd?: (step: { activity: AgentActivityEntry[]; entityId?: string; href?: string }) => void;
 }) {
     const sidebar = useAgentico();
-    const agent = useAgent(manifest.definition, { defaultEnabled: true, ...(sidebar.person ? { author: sidebar.person } : {}) });
+    const agent = useAgent(manifest.definition, { defaultEnabled: true, agent: manifest.id, ...(sidebar.person ? { author: sidebar.person } : {}) });
     // CR-018: the chat this one is a session of, and who answers in it.
     const thread = manifest.thread?.(params) || undefined;
     const speaker = manifest.speaker?.(params);

@@ -238,6 +238,11 @@ export interface AgentExecutor<TParams, TContext, TResult> {
     /** The model picked at first, e.g. the one the remote session runs with. */
     defaultModel?(params: TParams): string | undefined;
     /**
+     * CR-047: the model the project chose for this agent: it wins over the one the person used last (a pick in the
+     * composer of this chat still wins over it).
+     */
+    projectModel?(params: TParams): string | undefined;
+    /**
      * CR-009: the agent stays an agent of the AI catalog of the app (its prompts, its tools, its approvals)
      * and the executor answers only the turns whose model is one of its own; the composer offers both.
      * `first` of a turn of the executor: its first turn in the chat.

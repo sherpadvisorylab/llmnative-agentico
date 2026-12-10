@@ -38,6 +38,8 @@ export interface AgenticoHarnessTurn {
     prompt: string;
     /** One of `AgenticoHarness.models()`. */
     model: string;
+    /** CR-047: how much the model reasons on this turn (the project's choice); absent: the default of the harness. */
+    reasoning?: 'low' | 'medium' | 'high' | 'max';
     /** CR-034: the instructions of the agent that stay the same (the system prompt of the harness); absent: none. */
     system?: string;
     /** The tools of the agent: the harness calls them back with `callTool`. */
@@ -59,6 +61,11 @@ export interface AgenticoHarness {
     models(): AgentExecutorModel[];
     /** CR-030: the model a chat starts with on the harness, one of `models()`; none: the chat starts on the catalog. */
     defaultModel?(): string | undefined;
+    /**
+     * CR-047: what the project chose for an agent (`chat`: the chat of Agentico; else the id of a subagent): its model
+     * (one of `models()`) and how much it reasons. The model wins over the one a chat starts with.
+     */
+    choiceFor?(agent: string): { model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max' } | undefined;
     /** A turn; rejects with the words for the person when it cannot run (no credit, no subscription…). */
     turn(turn: AgenticoHarnessTurn): Promise<{ text: string; outcome?: AgentRunOutcome }>;
     /** A chat on the harness that is over (the person started again, or left). */
@@ -176,6 +183,8 @@ export type HarnessExecutorOptions = {
     earlier?: () => readonly EntityChatActivityEntry[];
     /** How the chat so far is introduced to the model. */
     chatSoFar?: string;
+    /** CR-047: the agent this executor runs (`chat`, or the id of a subagent), for the choice of its project. */
+    agent?: string;
 };
 
 /**
@@ -188,12 +197,15 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
     options: HarnessExecutorOptions,
 ): AgentExecutor<TParams, TContext, TResult> {
     let chatId = '';
+    const chosen = () => (options.agent ? harness.choiceFor?.(options.agent) : undefined);
     return {
         alongside: true,
         canRewind: true,
         attachments: true,
         models: () => harness.models(),
-        ...(harness.defaultModel ? { defaultModel: () => harness.defaultModel?.() } : {}),
+        // CR-047: the model the project chose for this agent, else the one a chat starts with on the harness.
+        ...(harness.defaultModel || harness.choiceFor ? { defaultModel: () => chosen()?.model ?? harness.defaultModel?.() } : {}),
+        ...(harness.choiceFor ? { projectModel: () => chosen()?.model } : {}),
         async turn(turn: AgentExecutorTurn<TParams, TContext>) {
             const attachmentsRef: LatestAttachmentsRef = { current: undefined };
             const tools = definition.getTools?.(turn.params, turn.context, attachmentsRef) ?? [];
@@ -225,6 +237,7 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
                 prompt: promptOf(starting, fresh),
                 ...(system ? { system } : {}),
                 model: turn.model ?? '',
+                ...(chosen()?.reasoning ? { reasoning: chosen()!.reasoning } : {}),
                 tools: tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: toJsonSchema(tool.inputSchema) })),
                 callTool: (name, input) => runHostTool(tools, name, input, turn, options.labels),
                 ...(turn.attachments?.length ? { attachments: turn.attachments } : {}),
@@ -251,6 +264,7 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
                     prompt: definition.reloadTools.continuePrompt,
                     ...(system ? { system } : {}),
                     model: turn.model ?? '',
+                    ...(chosen()?.reasoning ? { reasoning: chosen()!.reasoning } : {}),
                     tools: more.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: toJsonSchema(tool.inputSchema) })),
                     callTool: (name, input) => runHostTool(more, name, input, turn, options.labels),
                     signal: turn.signal,

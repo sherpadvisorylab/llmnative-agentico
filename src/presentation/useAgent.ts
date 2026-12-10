@@ -260,6 +260,8 @@ export function useAgent<TParams, TContext, TResult>(
         defaultEnabled?: boolean;
         /** CR-018: who writes the messages of the person (AgenticoProvider `person`), kept on each of them. */
         author?: ChatAuthor;
+        /** CR-047: the agent it runs (`chat`, or the id of a subagent), for the model and effort its project chose. */
+        agent?: string;
     } = {},
 ): UseAgentResult<TParams, TResult> {
     const { defaultEnabled = false } = options;
@@ -375,7 +377,8 @@ export function useAgent<TParams, TContext, TResult>(
             const at = log.findIndex((entry) => entry.id === sendingRef.current);
             return (at >= 0 ? log.slice(0, at) : log).filter((entry) => entry.status !== 'running');
         },
-    }) : undefined), [definition, harness]); // eslint-disable-line react-hooks/exhaustive-deps
+        ...(options.agent ? { agent: options.agent } : {}),
+    }) : undefined), [definition, harness, options.agent]); // eslint-disable-line react-hooks/exhaustive-deps
     // An agent with an executor of its own alongside the AI catalog offers the models of the harness too (the
     // subscriptions on the runner): a turn on one of them goes to the harness, with the brief, tools and parsing of
     // the agent; the turns of its own models to its executor, as before.
@@ -391,6 +394,7 @@ export function useAgent<TParams, TContext, TResult>(
                 return [...mine, ...(harnessExecutor.models?.(params) ?? []).filter((option) => !mine.some((item) => item.value === option.value))];
             },
             turn: (turn) => (onHarness(turn.model) ? harnessExecutor.turn(turn) : own.turn(turn)),
+            ...(harnessExecutor.projectModel ? { projectModel: harnessExecutor.projectModel } : {}),
         };
     }, [definition, harnessExecutor]);
     // An executor alongside the AI catalog (CR-009) answers only the turns of its own models.
@@ -427,7 +431,9 @@ export function useAgent<TParams, TContext, TResult>(
         // A model of the catalog the chat does not allow is not the one it starts with: the executor's first.
         const fallback = alongside && !allowedIn(allowed, selectedModel) ? offered[0]?.value : undefined;
         // The model the person picked stays, while it is still offered: a new chat does not take it back to the default.
-        const kept = [chosen, remoteModelRef.current, rememberedModel()].find((model) => !!model && offered.some((item) => item.value === model));
+        // CR-047: the project's choice for this agent comes before the one the person used last.
+        const project = executor?.projectModel?.(params);
+        const kept = [chosen, project, remoteModelRef.current, rememberedModel()].find((model) => !!model && offered.some((item) => item.value === model));
         if (kept && kept === chosen) rememberModel(kept);
         setRemoteModel(kept ?? executor?.defaultModel?.(params) ?? fallback ?? '');
     };

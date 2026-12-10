@@ -358,7 +358,8 @@ describe('the server of Agentico', () => {
         await call(admin, 'PUT', '/namespaces/cms-acme', { memoryId: 'shared' });
         expect((await call(admin, 'DELETE', '/memories/shared')).status).toBe(200);
         expect((await stores.records.get<{ id: string; owners?: string[] }>('agentico_memories', 'shared'))?.owners).toEqual(['cms-beta']);
-        expect((await call(ana, 'GET', '/memory')).json).toEqual({ configured: false });
+        // CR-047: no memory given any more, it writes in the first one of its own.
+        expect((await call(ana, 'GET', '/memory')).json).toMatchObject({ configured: true, namespace: 'cms-acme' });
         // The last owner removes it, unless a namespace uses it.
         expect((await call(admin, 'DELETE', `/memories/${own.json.memory.id}`)).status).toBe(200);
         expect(await stores.records.get('agentico_memories', own.json.memory.id)).toBeNull();
@@ -502,7 +503,9 @@ describe('CR-047: where each project works', () => {
         expect((await call(ana2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: { where: second } })).status).toBe(403);
         expect((await call(admin2, 'PUT', '/projects/settings', { project: 'beta/example.com', settings: { where: second } })).status).toBe(400);
         expect((await call(admin2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: { where: 'nope' } })).status).toBe(404);
-        const saved = await call(admin2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: { where: second } });
+        // A runner of the app not given to the organization is the platform's to give (CR-028).
+        expect((await call(admin2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: { where: second } })).status).toBe(404);
+        const saved = await call(boss2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: { where: second } });
         expect(saved.json).toEqual({ project: 'acme/example.com', settings: { where: second } });
 
         expect((await call(ana2, 'POST', '/runner/v1/chats', { id: 'abcdef12' })).status).toBe(200);

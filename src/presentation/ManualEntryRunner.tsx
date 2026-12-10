@@ -33,7 +33,7 @@ export function ManualEntryRunner({
     extraDestinations?: ResultDestination[];
 }) {
     const sidebar = useAgentico();
-    const agent = useAgent(manifest.definition, { defaultEnabled: false, ...(sidebar.person ? { author: sidebar.person } : {}) });
+    const agent = useAgent(manifest.definition, { defaultEnabled: false, agent: manifest.id, ...(sidebar.person ? { author: sidebar.person } : {}) });
     const t = useAgenticoI18n();
     const taskId = useRef(`manual-${manifest.id}-${crypto.randomUUID()}`).current;
     const [result, setResult] = useState<unknown>(null);

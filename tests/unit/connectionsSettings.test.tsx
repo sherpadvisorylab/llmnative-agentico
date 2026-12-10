@@ -58,8 +58,8 @@ describe('the settings on the server of Agentico', () => {
         fireEvent.click(within(dialog).getByText('Memory'));
         expect(await within(dialog).findByText('Add a memory')).toBeInTheDocument();
         fireEvent.click(within(dialog).getByText('Projects'));
-        expect(await within(dialog).findByText('cms-acme')).toBeInTheDocument();
-        expect(within(dialog).getByText('Acme')).toBeInTheDocument();
+        // CR-047: the projects of the app (none here); no cards of the namespaces any more.
+        expect(await within(dialog).findByText('No projects in this organization.')).toBeInTheDocument();
     });
 
     it('a member sees only Connections: Cloud read only, and their own subscriptions on the runner', async () => {

@@ -7,7 +7,7 @@ import { AgenticoProvider, agenticoTranslations, createAgenticoBackend, type Age
 import { BackendHarness, cachedHarnessModels } from '../../src/presentation/BackendHarness';
 import { AgenticoSettingsProvider, useAgenticoSettings } from '../../src/presentation/AgenticoSettingsContext';
 import type { AgenticoHarness } from '../../src/domain/harness';
-import { defaultHarnessModel, withReasoning } from '../../src/backend/runnerHarness';
+import { defaultHarnessModel, projectChoice, withReasoning } from '../../src/backend/runnerHarness';
 
 // CR-026: the harness of the runner of the namespace reads its models once per backend, however often the host
 // renders — with the strings of Agentico of the host too (a new object each render looped on /v1/models).
@@ -63,6 +63,16 @@ describe('the defaults of the subscriptions (CR-030)', () => {
         // A model the subscription does not run now is passed over.
         expect(defaultHarnessModel(models, { 'claude-code': { model: 'gone' }, 'opencode-go': { model: 'kimi-k3' } })).toBe('runner:opencode-go/kimi-k3');
         expect(defaultHarnessModel(models, { 'claude-code': { reasoning: 'high' } })).toBeUndefined();
+    });
+
+    it('CR-047: the choice of the project for an agent, as the harness names its models (only one it runs now)', () => {
+        const models = [{ value: 'runner:claude-code/opus', label: 'opus' }, { value: 'runner:opencode-go/kimi-k3', label: 'kimi' }];
+        const project = { chat: { model: 'claude-code::opus', effort: 'high' as const }, agents: { writer: { effort: 'low' as const }, gone: { model: 'claude-code::nope' }, cloud: { model: 'openai/gpt-x', threshold: 0.9 } } };
+        expect(projectChoice(project, 'chat', models)).toEqual({ model: 'runner:claude-code/opus', reasoning: 'high' });
+        expect(projectChoice(project, 'writer', models)).toEqual({ reasoning: 'low' });
+        expect(projectChoice(project, 'gone', models)).toBeUndefined();
+        expect(projectChoice(project, 'cloud', models)).toBeUndefined();
+        expect(projectChoice(project, 'other', models)).toBeUndefined();
     });
 
     it('how much it reasons: Claude Code by its effort, opencode by the variant (medium: its own default)', () => {

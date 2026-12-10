@@ -38,6 +38,8 @@ export type AgenticoMe = {
     hasRunner?: boolean;
     /** What this person administers (CR-027, CR-028). */
     administers?: { runners: boolean; memories: boolean };
+    /** CR-047: the models the project chose for its chat (`chat`) and its agents (by id); absent: none chosen. */
+    models?: AgentProjectModels;
 };
 /** A project of an organization, as the app gives it (CR-031). */
 export type AgenticoProject = { id: string; name?: string };

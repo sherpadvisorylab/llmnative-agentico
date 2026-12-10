@@ -43,7 +43,7 @@ export function OrchestratorRunner({ userGoal, resume }: {
         ...loaded.toolNames.map((name) => ({ name, label: name })),
     ], [loaded]);
     const sidebar = useAgentico();
-    const agent = useAgent(definition, { defaultEnabled: true, ...(sidebar.person ? { author: sidebar.person } : {}) });
+    const agent = useAgent(definition, { defaultEnabled: true, agent: 'chat', ...(sidebar.person ? { author: sidebar.person } : {}) });
     const [handoff, setHandoff] = useState<OrchestratorHandoff | null>(null);
     // Bumped when a follow-up changes the scoped subagent, so the task is registered again with it.
     const [scopeRevision, setScopeRevision] = useState(0);

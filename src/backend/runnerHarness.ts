@@ -6,6 +6,7 @@ import { noCreditUntil, RunnerError, type RunnerChatModel, type RunnerClient, ty
 import type { AgentExecutorModel, AgentRunOutcome } from '../domain/agentDefinition';
 import { HarnessChatGone, type AgenticoHarness, type AgenticoHarnessTurn } from '../domain/harness';
 import type { AgenticoRunnerDefault } from './agenticoBackend';
+import type { AgentProjectModels } from '../domain/projectModels';
 
 export type RunnerHarnessTexts = {
     /** The group of the models in the composer, e.g. "Claude Code · your subscription". */
@@ -65,6 +66,19 @@ export function withReasoning(model: RunnerChatModel, reasoning: AgenticoRunnerD
 }
 
 /**
+ * CR-047: what the project chose for an agent (`chat`, or the id of a subagent), as the harness names its models: a
+ * model saved as `provider::model` that the runner runs now, and the effort. Nothing chosen: undefined.
+ */
+export function projectChoice(project: AgentProjectModels, agent: string, models: AgentExecutorModel[]): { model?: string; reasoning?: AgenticoRunnerDefault['reasoning'] } | undefined {
+    const row = agent === 'chat' ? project.chat : project.agents?.[agent];
+    if (!row) return undefined;
+    const [provider, name] = row.model?.includes('::') ? row.model.split('::') : [undefined, undefined];
+    const value = provider && name ? `${PREFIX}${provider}/${name}` : undefined;
+    const model = value && models.some((item) => item.value === value) ? value : undefined;
+    return model || row.effort ? { ...(model ? { model } : {}), ...(row.effort ? { reasoning: row.effort } : {}) } : undefined;
+}
+
+/**
  * The model a chat starts with on the runner (CR-030): the default model of the first subscription, in the order of
  * the models offered, that the admin gave one and that runs it now; none otherwise (the chat starts on the catalog).
  */
@@ -90,9 +104,12 @@ export function createRunnerHarness(
     loadDefaults?: () => Promise<Record<string, AgenticoRunnerDefault>>,
     // CR-034: the names of the accounts of the namespace (an account of the organization is not in the list of the person).
     loadAccountNames?: () => Promise<Array<{ id: string; label?: string }>>,
+    // CR-047: the models the project chose for its chat and its agents (`provider::model`, as the panel saves them).
+    loadProjectModels?: () => Promise<AgentProjectModels | undefined>,
 ): AgenticoHarness & { refresh(): Promise<AgentExecutorModel[]>; models(): AgentExecutorModel[] } {
     let models = initial;
     let defaults: Record<string, AgenticoRunnerDefault> = {};
+    let project: AgentProjectModels = {};
     // CR-034: the names of the accounts on the runner (the person's and the tenant's), read when an outcome names one
     // not known yet: the runner says only the id of the account that paid (D2), the name is the app's to show.
     let accountNames: Map<string, string> | null = null;
@@ -124,16 +141,23 @@ export function createRunnerHarness(
     return {
         models: () => models,
         defaultModel: () => defaultHarnessModel(models, defaults),
+        choiceFor: (agent: string) => projectChoice(project, agent, models),
         async refresh() {
-            const [read, given] = await Promise.all([client.models(), loadDefaults ? loadDefaults().catch(() => ({})) : Promise.resolve({})]);
+            const [read, given, chosen] = await Promise.all([
+                client.models(),
+                loadDefaults ? loadDefaults().catch(() => ({})) : Promise.resolve({}),
+                loadProjectModels ? Promise.resolve().then(loadProjectModels).catch(() => undefined) : Promise.resolve(undefined),
+            ]);
             models = harnessModels(read, texts);
             defaults = given;
+            project = chosen ?? {};
             return models;
         },
         async turn(turn: AgenticoHarnessTurn) {
             const picked = modelOf(turn.model);
             if (!picked) throw new Error(texts.noProvider);
-            const model = withReasoning(picked, defaults[picked.provider]?.reasoning);
+            // CR-047: the effort the project chose for the agent, else the default of the subscription.
+            const model = withReasoning(picked, turn.reasoning ?? defaults[picked.provider]?.reasoning);
             let text = '';
             let reasoning = '';
             let outcome: RunnerOutcome | undefined;
