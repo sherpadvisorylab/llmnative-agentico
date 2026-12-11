@@ -14,6 +14,7 @@ import type { EntityChatBackend, EntityChatSnapshot } from '../domain/entityChat
 import type { AgenticoRoutingChanges, AgenticoRoutingStore } from '../domain/routing';
 import type { McpAccessView, McpKeyInput, McpKeyView, McpPublicAccess } from '../domain/mcpAccess';
 import type { AgentDefaults } from '../domain/agentSpec';
+import type { PackageKind, PackagesState, PackageSyncReport } from '../domain/runnerPackages';
 
 export type AgenticoRole = 'platform' | 'admin' | 'member';
 /**
@@ -64,12 +65,15 @@ export type AgenticoMemoryHit = { id?: string; title?: string; content: string; 
 export class AgenticoBackendError extends Error {
     readonly status: number;
     readonly code: string;
+    /** The rest of the answer (e.g. the fields a package asks for: CR-054). */
+    readonly details: Record<string, unknown>;
 
-    constructor(status: number, code: string) {
+    constructor(status: number, code: string, details: Record<string, unknown> = {}) {
         super(code);
         this.name = 'AgenticoBackendError';
         this.status = status;
         this.code = code;
+        this.details = details;
     }
 }
 
@@ -98,6 +102,22 @@ export interface AgenticoMcpAccessClient {
     revokeKey(id: string): Promise<void>;
 }
 
+/** CR-054: the packages of the app and of the runner for the organization (the pages Sub agents and Tools). */
+export interface AgenticoPackagesClient {
+    get(): Promise<PackagesState>;
+    /** Refused with `needs-config` (`details.fields`) or `needs-confirmation` (`details.agents`: confirm to go on). */
+    setActive(kind: PackageKind, name: string, active: boolean, confirm?: boolean): Promise<PackagesState>;
+    /** Which fields of a tool are given (never their values). */
+    toolConfig(name: string): Promise<AgenticoToolConfig>;
+    /** A value per field; null removes it, a missing field is kept. */
+    setToolConfig(name: string, values: Record<string, string | null>): Promise<AgenticoToolConfig>;
+    run(kind: PackageKind, name: string, input: Record<string, unknown>, command?: string): Promise<AgentRun>;
+    /** The platform sends the packages of the app to its runners again. */
+    sync(): Promise<PackageSyncReport[]>;
+}
+
+export type AgenticoToolConfig = { fields: Array<{ name: string; label?: string; secret: boolean; required: boolean; given: boolean }>; missing: string[] };
+
 export interface AgenticoBackend {
     /** What tells this backend apart in the browser (`AgenticoBackendOptions.id`). */
     id?: string;
@@ -123,6 +143,8 @@ export interface AgenticoBackend {
     chats?(): EntityChatBackend;
     /** CR-052: who reaches the MCP server of the app (the page MCP); the platform changes it. */
     mcpAccess?: AgenticoMcpAccessClient;
+    /** CR-054: the packages on the runner (runner 2.7). */
+    packages?: AgenticoPackagesClient;
     /** The runners of the project: the store of the screens of @llmnative/runner/ui. */
     fleet: RunnerFleet;
     /** CR-040: a new address of a runner (refused when no runner answers there with its key: RUNNER_UNREACHABLE). */
@@ -256,7 +278,8 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
             const code = parsed && typeof parsed === 'object' && 'error' in parsed ? String((parsed as { error: unknown }).error) : `http-${response.status}`;
             // A refused key is an outcome, not a failure: the caller reads it.
             if (response.status === 422 && parsed && typeof parsed === 'object' && 'ok' in parsed) return parsed as T;
-            throw new AgenticoBackendError(response.status, code);
+            const { error: _error, ...details } = (parsed && typeof parsed === 'object' ? parsed : {}) as Record<string, unknown>;
+            throw new AgenticoBackendError(response.status, code, details);
         }
         return parsed as T;
     }
@@ -343,6 +366,14 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
             createKey: (key) => call<{ key: McpKeyView; secret: string }>('POST', '/mcp-access/keys', { key }),
             updateKey: async (id, key) => (await call<{ key: McpKeyView }>('PUT', `/mcp-access/keys/${encodeURIComponent(id)}`, { key })).key,
             revokeKey: async (id) => { await call('DELETE', `/mcp-access/keys/${encodeURIComponent(id)}`); },
+        },
+        packages: {
+            get: () => call<PackagesState>('GET', '/packages'),
+            setActive: (kind, name, active, confirm) => call<PackagesState>('PUT', '/packages/active', { kind, name, active, ...(confirm ? { confirm: true } : {}) }),
+            toolConfig: (name) => call<AgenticoToolConfig>('GET', `/packages/config/${name.split('/').map(encodeURIComponent).join('/')}`),
+            setToolConfig: (name, values) => call<AgenticoToolConfig>('PUT', `/packages/config/${name.split('/').map(encodeURIComponent).join('/')}`, { values }),
+            run: async (kind, name, input, command) => (await call<{ run: AgentRun }>('POST', '/packages/run', { kind, name, input, ...(command ? { command } : {}) })).run,
+            sync: async () => (await call<{ reports: PackageSyncReport[] }>('POST', '/packages/sync')).reports,
         },
         chats: () => ({
             load: async (scopeId) => (await call<{ chats: EntityChatSnapshot[] }>('GET', `/chats?scope=${encodeURIComponent(scopeId)}`)).chats,

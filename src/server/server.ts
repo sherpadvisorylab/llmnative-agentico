@@ -22,6 +22,8 @@ import { checkAgentSchema } from '../domain/agentSchema';
 import { AgentActivityError, createActivity, REVIEWER_AGENT, type AgentActivityFilter, type AgentActivityOptions, type AgentActivityViewer } from './activity';
 import { createFleet, FleetError, NAMESPACES, type NamespaceRecord, type RunnerConnection, type RunnerDefault, type RunnerEntry, type RunnerViewer } from './runners';
 import { CLOUD_PLACE, cleanProjectSettings, type MemoryPlace, type ProjectSettings } from '../domain/projectSettings';
+import { agentPackageOf, packageName, type AppPackage, type PackageKind } from '../domain/runnerPackages';
+import { createPackages, PackagesError, type AgenticoPackages } from './packages';
 
 /** CR-047: where each project works (its key `organization/project`, as its budget and its models). */
 export const PROJECT_SETTINGS = 'agentico_project_settings';
@@ -94,6 +96,13 @@ export type AgenticoServerOptions = {
         /** CR-038: the connections that pay for a run without an organization (an app without organizations: the app). */
         namespace?: string;
         tools?: AgentServerTool[];
+        /**
+         * CR-054: the packages of the app for its runners (runner 2.7): tools as programs (`defineToolPackage`) and agents
+         * written as packages (`defineAgentPackage`). The declarative agents of `code` registered for the app become
+         * packages too, when they can (no tools, no memory). They go to every runner of the app when it connects and
+         * once per start of the server.
+         */
+        packages?: AppPackage[];
         hooks?: AgentRunHooks;
         /**
          * CR-036: the activity log of the agents (on by default, in the records of Agentico): the price list of the app,
@@ -179,6 +188,29 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
     const memories = createMemories({ records, secrets, fetch: fetchImpl, ...(options.now ? { now: options.now } : {}) });
     const fleets = new Map<string, ReturnType<typeof createFleet>>();
     const naming = options.naming ?? 'legacy';
+    // CR-054: the packages of the app on its runners, one service per app (as its fleet).
+    const packageServices = new Map<string, AgenticoPackages>();
+    const declaredPackages = () => {
+        const skipped: Array<{ name: string; reason: string }> = [];
+        const fromCode: AppPackage[] = [];
+        for (const code of options.agents?.code ?? []) {
+            const made = agentPackageOf(code.spec);
+            if ('package' in made) fromCode.push(made.package);
+            else skipped.push({ name: code.spec.id, reason: made.skipped });
+        }
+        const written = options.agents?.packages ?? [];
+        return { packages: [...written, ...fromCode.filter((pkg) => !written.some((item) => item.kind === pkg.kind && item.name === pkg.name))], skipped };
+    };
+    /** The key of the records (and the tenant on the runner) of an organization of an app. */
+    const organizationKey = (app: string, organization: string) => (naming === 'legacy' ? namespaceOf(app, organization) : organizationId(organization));
+    const packagesOf = (app: string): AgenticoPackages => {
+        let service = packageServices.get(app);
+        if (!service) {
+            service = createPackages({ app, declared: declaredPackages, fleet: fleetOf(app), records, activity, ...(options.now ? { now: () => new Date(options.now!()) } : {}), log });
+            packageServices.set(app, service);
+        }
+        return service;
+    };
     const fleetOf = (project: string) => {
         let fleet = fleets.get(project);
         if (!fleet) {
@@ -188,6 +220,8 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 platformName: options.platformName,
                 records,
                 secrets,
+                onConnected: (runnerId) => packagesOf(project).connected(runnerId),
+                onRemoving: (runnerId, runner) => packagesOf(project).removing(runnerId, runner),
                 ...(options.connectRunner ? { connect: options.connectRunner } : {}),
                 ...(options.install ? { install: options.install } : {}),
                 ...(options.now ? { now: options.now } : {}),
@@ -252,6 +286,17 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         runner: agentRunner,
         activity,
         tools: options.agents?.tools ?? [],
+        // CR-054: the packages of other apps on the runners of the app (a key of an organization reaches those it has on).
+        ...(options.mcpApp ? {
+            remote: {
+                catalog: async (organization?: string) => {
+                    const service = packagesOf(options.mcpApp!);
+                    await service.ensureSynced();
+                    return organization ? (await service.state(organizationKey(options.mcpApp!, organization), false)).packages : service.everywhere();
+                },
+                run: (organization: string, kind: PackageKind, name: string, request: AgentRunRequest) => packagesOf(options.mcpApp!).run(organizationKey(options.mcpApp!, organization), { kind, name, request }),
+            },
+        } : {}),
         now: () => (options.now ? new Date(options.now()) : new Date()),
         log,
     });
@@ -618,7 +663,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             const editable = identity.role === 'platform';
             if (!id && method === 'GET') {
                 const mcpUrl = options.mcpUrl ?? `${url.origin}${(options.basePath ?? '').replace(/\/+$/, '')}/mcp`;
-                const { specs: _specs, ...catalog } = await mcpEndpoint.catalog({});
+                const { specs: _specs, remote: _remote, ...catalog } = await mcpEndpoint.catalog({});
                 const organizations = options.tenants && editable ? (await options.tenants(identity)).map((tenant) => ({ id: tenant.id, name: tenant.name ?? tenant.id })) : [];
                 return json(200, { ...(await mcpAccess.get(scope.app)), url: mcpUrl, catalog, organizations, editable });
             }
@@ -1125,6 +1170,60 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         }
 
         // ── Agents (CR-035): the cards where the person is, the one contract, the registrations of agents made from data ──
+        // CR-054: the packages of the app and of its runner for the organization, what it switched on, and their runs.
+        if (area === 'packages') {
+            const service = packagesOf(scope.app);
+            if (id !== 'sync') await service.ensureSynced();
+            const admin = RANK[identity.role] >= RANK.admin;
+            const kindOf = (value: unknown): PackageKind => {
+                if (value !== 'agent' && value !== 'tool') throw new HttpError(400, 'kind: agent or tool');
+                return value;
+            };
+            const nameOf = (value: unknown) => {
+                if (typeof value !== 'string' || !/^[a-z0-9][a-z0-9-]{0,62}\/[a-z][a-z0-9_-]{0,62}$/.test(value)) throw new HttpError(400, 'name: <owner>/<name>');
+                return value;
+            };
+            if (!id && method === 'GET') return json(200, await service.state(own, admin));
+            if (id === 'sync' && !sub && method === 'POST') {
+                need(identity, 'platform');
+                return json(200, { reports: await service.syncAll() });
+            }
+            if (id === 'active' && !sub && method === 'PUT') {
+                need(identity, 'admin');
+                const given = await body(request);
+                if (typeof given.active !== 'boolean') throw new HttpError(400, 'active: true or false');
+                return json(200, await service.setActive(own, kindOf(given.kind), nameOf(given.name), given.active, { confirm: given.confirm === true, by: identity.user.id }));
+            }
+            if (id === 'config' && sub && subId && !parts[4]) {
+                need(identity, 'admin');
+                const name = nameOf(`${sub}/${subId}`);
+                if (method === 'GET') return json(200, await service.toolConfig(own, name));
+                if (method === 'PUT') {
+                    const given = (await body(request)).values;
+                    if (!given || typeof given !== 'object' || Array.isArray(given)) throw new HttpError(400, 'values');
+                    const values = Object.fromEntries(Object.entries(given as Record<string, unknown>).filter(([, value]) => value === null || typeof value === 'string')) as Record<string, string | null>;
+                    return json(200, await service.setToolConfig(own, name, values));
+                }
+            }
+            if (id === 'run' && !sub && method === 'POST') {
+                const given = await body(request);
+                const kind = kindOf(given.kind);
+                const name = nameOf(given.name);
+                const contextGiven = (given.context ?? {}) as { page?: unknown };
+                const runRequest: AgentRunRequest = {
+                    agent: name,
+                    ...(typeof given.command === 'string' ? { command: given.command } : {}),
+                    input: given.input && typeof given.input === 'object' && !Array.isArray(given.input) ? given.input as Record<string, unknown> : {},
+                    context: { ...(scope.organization ? { organization: scope.organization } : {}), ...(scope.project ? { project: scope.project } : {}), ...(typeof contextGiven.page === 'string' ? { page: contextGiven.page.slice(0, 300) } : {}) },
+                    caller: { kind: 'user', id: identity.user.id },
+                    ...(typeof given.runId === 'string' ? { runId: given.runId } : {}),
+                };
+                const run = await service.run(own, { kind, name, request: runRequest });
+                log('package run', { package: name, kind, status: run.status, ...(run.error ? { error: run.error } : {}) });
+                return json(200, { run });
+            }
+            return json(404, { error: 'not found' });
+        }
         if (area === 'agents') {
             if (!agentRegistry || !agentRunner) return json(404, { error: 'not found' });
             const viewer = { organization: scope.organization, project: scope.project };
@@ -1163,10 +1262,16 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                         ...(asked.confirmOverBudget === true ? { confirmOverBudget: true } : {}),
                         ...(platform && asked.trial === true ? { trial: true } : {}),
                         ...(platform && Array.isArray(asked.guidelines) ? { guidelines: (asked.guidelines as unknown[]).filter((line): line is string => typeof line === 'string') } : {}),
+                        ...(typeof asked.where === 'string' && asked.where ? { where: asked.where.slice(0, 64) } : {}),
                     },
                     ...(typeof given.runId === 'string' ? { runId: given.runId } : {}),
                 };
-                const run = await agentRunner.run(runRequest);
+                // CR-054: this run on a runner (a long job, one to finish in the background): the agent as a package of the app.
+                const where = runRequest.options?.where;
+                if (where) await packagesOf(scope.app).ensureSynced();
+                const run = where
+                    ? await packagesOf(scope.app).run(own, { kind: 'agent', name: `${scope.app}/${packageName(id)}`, request: runRequest, ...(where !== 'runner' ? { runnerId: where } : {}) })
+                    : await agentRunner.run(runRequest);
                 log('agent run', { agent: id, command: sub, caller: caller.kind, status: run.status, ...(run.error ? { error: run.error } : {}), ...(run.replayed ? { replayed: true } : {}) });
                 return json(run.error === 'unknown-agent' || run.error === 'unknown-command' ? 404 : 200, { run });
             }
@@ -1211,6 +1316,11 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         /** CR-035: the one contract, for the triggers of the app on the same server. */
         agents: agentRunner,
         /**
+         * CR-054: the packages of an app on its runners — `syncAll()` after a deploy (the server does it once per start
+         * by itself, at its first request), `run(namespace, …)` for a job of the app in the background.
+         */
+        packages: (app: string) => packagesOf(app),
+        /**
          * CR-038: what the app had in its own stores (keys, models of its projects, settings of the chats, Pages,
          * currency), moved here; it may run at every start: a value already here is never overwritten.
          */
@@ -1249,6 +1359,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 if (error instanceof RunnerError) return json(502, { error: error.code });
                 if (error instanceof PersonalError) return json(400, { error: error.message });
                 if (error instanceof McpAccessError) return json(error.message === 'key not found' ? 404 : 400, { error: error.message });
+                if (error instanceof PackagesError) return json(error.code === 'invalid' ? 400 : error.code === 'not-found' ? 404 : 409, { error: error.message, ...error.extra });
                 if (error instanceof AgentActivityError) return json(error.code === 'invalid' ? 400 : error.code === 'not-found' ? 404 : 409, { error: error.message });
                 if (error instanceof AgentRegistryError) return json(error.code === 'invalid' ? 400 : error.code === 'not-found' ? 404 : 409, { error: error.message, ...(error.problems.length ? { problems: error.problems } : {}) });
                 log('agentico server error', { path, error: error instanceof Error ? error.name : 'error' });

@@ -3,7 +3,7 @@
 // state. CR-031: with the names of the organization the platform key is paired for the app (runner 2.0) and the
 // tenant is the organization, shared with the other apps of the suite; before, it was paired with the project and
 // owned `<project>` and `<project>-…` (runner 1.2).
-import { RunnerClient, RunnerError, type RunnerKey, type RunnerPairingPoll, type RunnerPairingRequest, type RunnerPermission, type RunnerStatus, type RunnerTenant } from '@llmnative/runner/client';
+import { RunnerClient, RunnerError, type RunnerActivePackages, type RunnerKey, type RunnerPackage, type RunnerPackageKind, type RunnerPairingPoll, type RunnerPairingRequest, type RunnerPermission, type RunnerRun, type RunnerRunRequest, type RunnerStatus, type RunnerTenant, type RunnerToolConfigView } from '@llmnative/runner/client';
 import { checkCoolify, CoolifyError, installOverSsh, updateOnCoolify, type InstallProgress, type SshTarget } from '@llmnative/runner/setup';
 import type { AgenticoRecords, AgenticoSecrets } from './ports';
 
@@ -97,6 +97,17 @@ export interface RunnerConnection {
         update?(version: string): Promise<RunnerSelfUpdate>;
         updateState?(): Promise<RunnerSelfUpdate | null>;
     };
+    // CR-054 (runner 2.7): the packages — with the platform key of the app (register, remove, the catalog), and with
+    // the key of a namespace (what it switched on, the configuration of a tool, a run). Absent on a client before 2.7.
+    packages?(): Promise<RunnerPackage[]>;
+    registerPackage?(kind: RunnerPackageKind, name: string, archive: Uint8Array, digest?: string): Promise<{ result: 'created' | 'replaced' | 'unchanged'; package: RunnerPackage }>;
+    removePackage?(kind: RunnerPackageKind, name: string): Promise<boolean>;
+    removeAllPackages?(): Promise<Array<{ kind: RunnerPackageKind; name: string }>>;
+    tenantPackages?(): Promise<RunnerActivePackages>;
+    setTenantPackages?(active: RunnerActivePackages): Promise<RunnerActivePackages>;
+    toolConfig?(name: string): Promise<RunnerToolConfigView>;
+    setToolConfig?(name: string, values: Record<string, string | null>): Promise<RunnerToolConfigView>;
+    run?(request: RunnerRunRequest): Promise<RunnerRun>;
 }
 
 /** CR-034: an update of a runner by itself (runner 2.5): running, done, or failed with why (the previous version back). */
@@ -119,8 +130,11 @@ export class FleetError extends Error {
 
 /** What the backend of the host does for the people of a namespace: always as one of them (act-as-user). */
 export const NAMESPACE_KEY_PERMISSIONS: RunnerPermission[] = ['complete', 'chat', 'chat:tools', 'accounts', 'act-as-user'];
-/** The same plus the accounts of the namespace itself, for who administers it. */
-const ADMIN_KEY_PERMISSIONS: RunnerPermission[] = [...NAMESPACE_KEY_PERMISSIONS, 'accounts:tenant'];
+/**
+ * The same plus the accounts of the namespace itself, for who administers it; CR-054 (runner 2.7): its packages
+ * (what it switched on, the configuration of its tools) and their runs.
+ */
+export const ADMIN_KEY_PERMISSIONS: RunnerPermission[] = [...NAMESPACE_KEY_PERMISSIONS, 'accounts:tenant', 'packages:tenant', 'run'];
 
 const platformSecret = (runnerId: string) => `runner/${runnerId}/platform`;
 const pairingSecret = (pairingId: string) => `runner-pairing/${pairingId}`;
@@ -185,6 +199,10 @@ export type FleetDeps = {
     coolifyFetch?: typeof fetch;
     newId?: () => string;
     now?: () => number;
+    /** CR-054: a runner just connected (the packages of the app go to it). A failure is logged, the runner stays. */
+    onConnected?: (runnerId: string) => Promise<void>;
+    /** CR-054: a runner about to be disconnected, its platform key still valid (the packages of the app leave it). */
+    onRemoving?: (runnerId: string, runner: RunnerConnection) => Promise<void>;
 };
 
 /** Where a request of a person goes. */
@@ -252,6 +270,7 @@ export function createFleet(deps: FleetDeps) {
             updatedAt: at,
         };
         await records.put(RUNNERS, record);
+        if (deps.onConnected) await deps.onConnected(id).catch(() => undefined);
         return entryOf(record);
     };
     const namespaceRecord = async (namespace: string) => (await records.get<NamespaceRecord>(NAMESPACES, namespace)) ?? { id: namespace };
@@ -394,6 +413,7 @@ export function createFleet(deps: FleetDeps) {
             }
             for (const namespace of await records.list<NamespaceRecord>(NAMESPACES)) if (uses(namespace)) await release(namespace);
             for (const chat of await records.list<ChatRecord>(RUNNER_CHATS)) if (chat.runnerId === id) await records.delete(RUNNER_CHATS, chat.id);
+            if (deps.onRemoving) await connectTo(record).then((runner) => deps.onRemoving!(id, runner)).catch(() => undefined);
             if (record.keyId) await connectTo(record).then((runner) => runner.platform.revokePlatformKey(record.keyId!)).catch(() => false);
             await secrets.delete(platformSecret(id));
             await secrets.delete(coolifySecret(id));
@@ -540,6 +560,47 @@ export function createFleet(deps: FleetDeps) {
             const record = current.runnerId ? await records.get<RunnerRecord>(RUNNERS, current.runnerId) : null;
             const key = record ? await secrets.get(namespaceSecret(namespace, record.id)) : null;
             return record && key ? { runnerId: record.id, url: record.url, key } : null;
+        },
+
+        /** CR-054: the runners of the app, each with its platform key (the packages of the app go to all of them). */
+        async platforms(): Promise<Array<{ runner: RunnerEntry; connection: RunnerConnection }>> {
+            const all = await records.list<RunnerRecord>(RUNNERS);
+            const out: Array<{ runner: RunnerEntry; connection: RunnerConnection }> = [];
+            for (const record of all) {
+                const key = await secrets.get(platformSecret(record.id));
+                if (key) out.push({ runner: entryOf(record), connection: connect(record.url, key) });
+            }
+            return out;
+        },
+
+        /** CR-054: one runner with its platform key. */
+        async platform(id: string): Promise<{ runner: RunnerEntry; connection: RunnerConnection }> {
+            const record = await runnerOf(id);
+            return { runner: entryOf(record), connection: await connectTo(record) };
+        },
+
+        /** CR-054: the runner of a namespace with the key of the namespace there (null: none). */
+        async tenant(namespace: string, runnerId?: string): Promise<{ runner: RunnerEntry; connection: RunnerConnection } | null> {
+            const target = await fleet.route(namespace, runnerId ? { runnerId } : {});
+            if (!target) return null;
+            const record = await records.get<RunnerRecord>(RUNNERS, target.runnerId);
+            return record ? { runner: entryOf(record), connection: connect(target.url, target.key) } : null;
+        },
+
+        /**
+         * CR-054: a new key of the namespace on a runner, with the permissions of now (a key made before runner 2.7 has
+         * neither `packages:tenant` nor `run`); the one before revoked once the new one is kept.
+         */
+        async refreshKey(namespace: string, runnerId: string): Promise<void> {
+            const record = await runnerOf(runnerId);
+            const current = await namespaceRecord(namespace);
+            const before = current.runnerId === runnerId ? current.runnerKeyId : current.keys?.[runnerId];
+            const made = await makeKey(namespace, record);
+            const next: NamespaceRecord = current.runnerId === runnerId
+                ? { ...current, runnerKeyId: made.keyId }
+                : { ...current, keys: { ...(current.keys ?? {}), [runnerId]: made.keyId } };
+            await records.put<NamespaceRecord>(NAMESPACES, next);
+            if (before) await connectTo(record).then((runner) => runner.platform.revokeKey(namespace, before)).catch(() => false);
         },
 
         /** A chat started: where, so that its next messages go there too. */

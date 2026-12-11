@@ -36,6 +36,11 @@ export interface AgentRunRequest {
         holdWrites?: boolean;
         /** CR-036: run even though the project is over its monthly budget (a person who confirmed it). */
         confirmOverBudget?: boolean;
+        /**
+         * CR-054: this run on a runner instead of where the project says — `runner` (the one of the organization) or the
+         * id of a runner: a long job, or one to finish in the background. The agent runs there as a package of the app.
+         */
+        where?: string;
     };
     /** The same `runId` does not run twice: the outcome saved for it is given back. */
     runId?: string;

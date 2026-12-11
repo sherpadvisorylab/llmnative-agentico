@@ -65,7 +65,7 @@
 
 ## CR-054 — Pacchetti sul runner: registrazione, catalogo con lo switch Attivo, lancio sul runner
 
-**Stato:** ⬜ todo
+**Stato:** 🔄 in progress (implementata in locale il 11/12/2026, da rilasciare)
 **Priorità:** Alta
 **Dipende da:** runner 2.7.0 (issue #4 del runner, fase R1), CR-053
 
@@ -148,15 +148,30 @@ runner, mostra il catalogo con lo switch Attivo, decide dove gira un lancio e ti
 
 ### Criteri di accettazione
 
-- [ ] AC1 — Collegando un runner, i pacchetti dell'app arrivano sul runner; un nuovo deploy manda solo quelli cambiati e
+- [x] AC1 — Collegando un runner, i pacchetti dell'app arrivano sul runner; un nuovo deploy manda solo quelli cambiati e
   toglie quelli non più dichiarati; scollegando, spariscono tutti quelli dell'app.
-- [ ] AC2 — Sotto agenti e Tools mostrano i pacchetti dell'app e di altre app con il proprietario; quelli dell'app sono
+- [x] AC2 — Sotto agenti e Tools mostrano i pacchetti dell'app e di altre app con il proprietario; quelli dell'app sono
   attivi per default, gli altri no; lo switch nel dettaglio li cambia per l'organizzazione e il runner lo rispetta.
-- [ ] AC3 — Un tool con configurazione si attiva solo dopo averla data; i valori non sono mai in Agentico né nella pagina.
+- [x] AC3 — Un tool con configurazione si attiva solo dopo averla data; i valori non sono mai in Agentico né nella pagina.
 - [ ] AC4 — Un agente di un'altra app, attivo, gira sul runner da chat o da un lancio, e la destinazione dell'app applica
   l'uscita; un agente dell'app gira dove dice il progetto, e un lancio con `where` va sul runner indicato.
-- [ ] AC5 — Via MCP, una chiave di un'organizzazione vede e chiama i pacchetti attivi per lei, non gli altri.
-- [ ] AC6 — Un'app senza runner funziona come prima.
+- [x] AC5 — Via MCP, una chiave di un'organizzazione vede e chiama i pacchetti attivi per lei, non gli altri.
+- [x] AC6 — Un'app senza runner funziona come prima.
+
+### Stato dell'implementazione (11/12/2026)
+
+- Dominio `runnerPackages.ts` (`defineToolPackage`, `defineAgentPackage`, `agentPackageOf`, `isActive`); server
+  `packing.ts` (tar in gzip, impronta del runner) e `packages.ts` (sincronizzazione alla connessione, al primo uso dopo
+  l'avvio e con `POST packages/sync`; rimozione allo scollegamento; Attivo per organizzazione; configurazione passata
+  al runner; lancio come `AgentRun`); chiavi dei namespace con `packages:tenant` e `run`, quelle vecchie rifatte al
+  primo 403; `where` sul lancio; MCP con i pacchetti attivi di altre app (`<app>.<nome>`).
+- Pagine Sotto agenti e Tools: sezione *Sul runner* con app, versione, stato; dettaglio con lo switch Attivo, la
+  configurazione (campi password per i segreti, solo quali sono dati) e la conferma per i tools usati da agenti attivi.
+- Test: `tests/server/packages.test.ts` (runner finto condiviso da due app), `tests/unit/packagesSection.test.tsx`.
+- AC4 in parte: un agente di un'altra app gira sul runner da un lancio (`POST packages/run`, MCP) e un agente
+  dell'app con `where`; **manca la chat** (i pacchetti di altre app non sono ancora offerti come sotto agenti nella
+  chat). I sotto agenti del browser del CMS sono codice e non diventano pacchetti (P1). Il container dei tools va
+  provato su un runner vero con Docker.
 
 ---
 

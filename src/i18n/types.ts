@@ -662,6 +662,31 @@ export interface AgenticoDict {
     mcpOrganizationApp: string;
     mcpOrganizationHelp: string;
     mcpListEmpty: string;
+    packagesTitle: string;
+    packagesIntroAgents: string;
+    packagesIntroTools: string;
+    packagesColPackage: string;
+    packagesColApp: string;
+    packagesColState: string;
+    packagesOwn: string;
+    packagesActive: string;
+    packagesInactive: string;
+    packagesBroken: string;
+    packagesNotRegistered: string;
+    packagesNeedsRunner: string;
+    packagesNoRunner: string;
+    packagesLoadError: string;
+    packagesActiveHelp: string;
+    packagesConfig: string;
+    packagesConfigHelp: string;
+    packagesGiven: string;
+    packagesMissing: string;
+    packagesKeep: string;
+    packagesNeedsConfig: string;
+    packagesNeedsConfirmation: string;
+    packagesConfirm: string;
+    packagesInput: string;
+    packagesOutput: string;
 }
 
 declare module '@llmnative/react' {

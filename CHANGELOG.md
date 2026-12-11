@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-11
+
+### Added (CR-054)
+- Packages on the runner (`@llmnative/runner` ^2.7.0): `defineToolPackage` (a Node or Python program run by the runner
+  in its own container) and `defineAgentPackage`; the declarative agents of the registry become packages when they
+  can (no tools, no memory). Option `agents.packages` of the server.
+- The server sends the packages of the app to a runner when it connects and once after each start (only the changed
+  ones, those no longer declared removed), and removes them all when the runner is disconnected;
+  `server.packages(app).syncAll()`, route `POST packages/sync` (platform).
+- Active per organization: those of the app on, those of other apps off until its admin switches them on; switching
+  an agent on switches its tools on; a tool used by active agents asks for a confirmation; a tool with a configuration
+  needs it first. The values go to the runner and are never kept by Agentico. Routes `GET packages`,
+  `PUT packages/active`, `GET|PUT packages/config/<owner>/<name>`, `POST packages/run`.
+- `AgentRunRequest.options.where` (`'runner'` or a runner id): one run of an agent of the app on the runner.
+- MCP: the active packages of other apps, as `<app>.<name>`, for a key of an organization.
+- Pages Sub agents and Tools: the section *On the runner* (app, version, state) and its detail (Active, configuration).
+- `backend.packages` (`AgenticoPackagesClient`); `AgenticoBackendError.details`.
+
+### Changed (CR-054)
+- The keys Agentico makes for the namespaces on a runner also have `packages:tenant` and `run`; an older key is
+  replaced the first time the runner refuses it.
+
 ## [0.63.0] - 2026-12-11
 
 ### Added (CR-053)
