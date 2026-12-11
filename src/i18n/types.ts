@@ -687,6 +687,12 @@ export interface AgenticoDict {
     packagesConfirm: string;
     packagesInput: string;
     packagesOutput: string;
+    packagesChatRunning: string;
+    packagesChatFailed: string;
+    packagesChatOnce: string;
+    packagesChatBelowThreshold: string;
+    packagesChatConfidence: string;
+    packagesChatDone: string;
 }
 
 declare module '@llmnative/react' {

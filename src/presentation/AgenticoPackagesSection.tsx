@@ -10,6 +10,7 @@ import { useAgenticoI18n, type AgenticoDict } from '../i18n';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import { SaveFooter, useDirty } from './saveState';
 import { FieldTable, fieldsOf } from './schemaFieldTable';
+import { reloadChatPackages } from '../domain/chatPackages';
 
 const errorOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -127,6 +128,8 @@ function PackageModal({ t, pkg, editable, onSaved, onClose }: {
             if (Object.keys(typed).length) await client.setToolConfig(pkg.name, typed);
             const next = active !== pkg.active ? await client.setActive(pkg.kind, pkg.name, active, confirm) : undefined;
             onSaved(next);
+            // CR-055: the chat offers what is on now.
+            void reloadChatPackages();
             onClose();
         } catch (error) {
             if (error instanceof AgenticoBackendError && error.code === 'needs-confirmation') {

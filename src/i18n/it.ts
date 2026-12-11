@@ -621,4 +621,10 @@ export const agenticoIt: AgenticoDict = {
     packagesConfirm: "Disattiva comunque",
     packagesInput: "Ingresso",
     packagesOutput: "Uscita",
+    packagesChatRunning: "{label} ({app}) sul runner",
+    packagesChatFailed: "Il runner non ha risposto: {error}",
+    packagesChatOnce: "Questo agente risponde una volta per lancio: chiedi alla chat di rilanciarlo con i nuovi dati.",
+    packagesChatBelowThreshold: "Sotto la soglia",
+    packagesChatConfidence: "Sicurezza {percent}%",
+    packagesChatDone: "Fatto.",
 };

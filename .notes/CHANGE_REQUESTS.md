@@ -60,13 +60,13 @@
 | [CR-052](#cr-052--pagina-mcp-accesso-pubblico-e-chiavi-del-server-mcp-dellapp) | Pagina MCP: accesso pubblico e chiavi del server MCP dell'app | Alta | CR-049, CR-050 | ✅ |
 | [CR-053](#cr-053--endpoint-mcp-dellapp) | Endpoint MCP dell'app | Alta | CR-052 | 🔄 |
 | [CR-054](#cr-054--pacchetti-sul-runner-registrazione-catalogo-con-lo-switch-attivo-lancio-sul-runner) | Pacchetti sul runner: registrazione, catalogo con lo switch Attivo, lancio sul runner | Alta | runner 2.7.0, CR-053 | 🔄 |
-| [CR-055](#cr-055--i-pacchetti-di-altre-app-nella-chat) | I pacchetti di altre app nella chat | Alta | CR-054 | ⬜ |
+| [CR-055](#cr-055--i-pacchetti-di-altre-app-nella-chat) | I pacchetti di altre app nella chat | Alta | CR-054 | 🔄 |
 
 ---
 
 ## CR-055 — I pacchetti di altre app nella chat
 
-**Stato:** ⬜ todo
+**Stato:** 🔄 in progress (implementata in locale il 11/12/2026, da rilasciare)
 **Priorità:** Alta
 **Dipende da:** CR-054 (0.64.0), runner 2.7.0
 
@@ -124,13 +124,27 @@ da chat").
 
 ### Criteri di accettazione
 
-- [ ] AC1 — Un agente di un'altra app, attivo per l'organizzazione, compare in chat (sulle pagine che lo offrono o con
+- [x] AC1 — Un agente di un'altra app, attivo per l'organizzazione, compare in chat (sulle pagine che lo offrono o con
   `load_tools`), gira sul runner e l'esito è un passo con la card del risultato e il lancio nel registro.
-- [ ] AC2 — Un tool di un'altra app attivo è usabile dalla chat; se scrive chiede prima l'approvazione.
-- [ ] AC3 — Un pacchetto non attivo, rotto o di un'organizzazione senza runner non compare in chat; i pacchetti
+- [x] AC2 — Un tool di un'altra app attivo è usabile dalla chat; se scrive chiede prima l'approvazione.
+- [x] AC3 — Un pacchetto non attivo, rotto o di un'organizzazione senza runner non compare in chat; i pacchetti
   dell'app non compaiono due volte.
-- [ ] AC4 — Con una destinazione registrata per il pacchetto, la card applica l'uscita con la destinazione dell'app.
-- [ ] AC5 — Un'app senza runner o senza `backend.packages` ha la chat di prima.
+- [x] AC4 — Con una destinazione registrata per il pacchetto, la card applica l'uscita con la destinazione dell'app.
+- [x] AC5 — Un'app senza runner o senza `backend.packages` ha la chat di prima.
+
+### Stato dell'implementazione (11/12/2026)
+
+- `domain/chatPackages.ts`: i pacchetti attivi e funzionanti di altre app diventano sotto agenti remoti (un
+  `executor` che fa un lancio sul runner: passo, card del risultato con la sicurezza, chi ha pagato; un messaggio dopo
+  il primo dice di rilanciarlo) e tools della chat (sul runner, con l'approvazione se scrivono). Nome in chat
+  `<app>__<nome>` (i nomi dei tools dei modelli non accettano `/`).
+- Registro: `getChatSubagents()` (app + pacchetti), `findSubagentManifest` trova anche i pacchetti,
+  `registerPackageDestination(nome, id)`; `SubagentManifest.commandInParams` per passare il comando.
+- Orchestratore: i pacchetti come i sotto agenti (Pagine, `load_tools`); i tools di altre app attivi offerti nelle chat
+  generiche. Provider: `ChatPackagesLoader` li legge con `backend.packages`, di nuovo al cambio di Attivo e al ritorno
+  sulla scheda; le Pagine li possono offrire.
+- Test: `tests/unit/chatPackages.test.ts`, `tests/unit/packagesSection.test.tsx` (Pagine). Non provata in un'app vera
+  con un runner che abbia pacchetti di un'altra app.
 
 ---
 
@@ -224,7 +238,7 @@ runner, mostra il catalogo con lo switch Attivo, decide dove gira un lancio e ti
 - [x] AC2 — Sotto agenti e Tools mostrano i pacchetti dell'app e di altre app con il proprietario; quelli dell'app sono
   attivi per default, gli altri no; lo switch nel dettaglio li cambia per l'organizzazione e il runner lo rispetta.
 - [x] AC3 — Un tool con configurazione si attiva solo dopo averla data; i valori non sono mai in Agentico né nella pagina.
-- [ ] AC4 — Un agente di un'altra app, attivo, gira sul runner da chat o da un lancio, e la destinazione dell'app applica
+- [x] AC4 — Un agente di un'altra app, attivo, gira sul runner da chat o da un lancio, e la destinazione dell'app applica
   l'uscita; un agente dell'app gira dove dice il progetto, e un lancio con `where` va sul runner indicato.
 - [x] AC5 — Via MCP, una chiave di un'organizzazione vede e chiama i pacchetti attivi per lei, non gli altri.
 - [x] AC6 — Un'app senza runner funziona come prima.

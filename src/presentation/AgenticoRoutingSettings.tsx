@@ -785,7 +785,9 @@ function PageModal({ t, editing, pages, routing, defaults, known, editable, onSa
  * last the final rule "All other pages"; a click opens its modal.
  */
 export function AgenticoPagesSettings({ onStack }: RoutingTabProps) {
-    const { t, state, known, persist, notices } = useRoutingEditor();
+    const { t, state, known: ownKnown, persist, notices } = useRoutingEditor();
+    // CR-055: the Pages may offer the agents of other apps on the runner the organization switched on too.
+    const known = useMemo(() => ({ ...ownKnown, subagents: [...ownKnown.subagents, ...ownKnown.packages] }), [ownKnown]);
     const { chatAgentsOff } = useAgentico();
     const pages = state.pages;
     const issues = useMemo(() => validateAgenticoRouting({ pages, ...(state.routing.fallback ? { fallback: state.routing.fallback } : {}) }, known), [pages, state.routing.fallback, known]);

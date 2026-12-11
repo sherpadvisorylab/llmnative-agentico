@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { DataProvider, I18nProvider, MockDataProvider } from '@llmnative/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AgenticoBackendError, AgenticoProvider, createAgenticoBackend, type AgenticoBackend, type AgenticoRouting } from '../../src';
-import { AgenticoSubagentsSettings, AgenticoToolsSettings } from '../../src/presentation/AgenticoRoutingSettings';
+import { AgenticoPagesSettings, AgenticoSubagentsSettings, AgenticoToolsSettings } from '../../src/presentation/AgenticoRoutingSettings';
 import type { PackagesState, PackageView } from '../../src/domain/runnerPackages';
 import type { AgentSchema } from '../../src/domain/agentSchema';
 
@@ -110,5 +110,26 @@ describe('the packages on the runner', () => {
         const dialog = await screen.findByRole('dialog', { name: 'fetch' });
         expect(within(dialog).queryByRole('button', { name: 'Save' })).toBeNull();
         expect((within(dialog).getByLabelText('Active') as HTMLInputElement).disabled).toBe(true);
+    });
+});
+
+describe('the packages in the Pages (CR-055)', () => {
+    it('a rule offers an agent of another app the organization switched on, by its name in the chat', async () => {
+        const { backend } = fakeBackend();
+        const offering: AgenticoRouting = { pages: [{ id: 'leads', label: 'Leads', patterns: ['^/leads'], subagents: ['crm__classifier'] }] };
+        const wrapOffering = ({ children }: { children: React.ReactNode }) => (
+            <MemoryRouter>
+                <DataProvider registry={{ default: new MockDataProvider() }} defaultKey="default">
+                    <I18nProvider><AgenticoProvider settings={{ backend }} route={{ path: '/', defaults: offering }}>{children}</AgenticoProvider></I18nProvider>
+                </DataProvider>
+            </MemoryRouter>
+        );
+        render(<AgenticoPagesSettings />, { wrapper: wrapOffering });
+        // Not active yet: the rule names an agent the chat does not have.
+        expect(await screen.findByText('crm__classifier')).toBeTruthy();
+        cleanup();
+        await backend.packages!.setActive('agent', 'crm/classifier', true);
+        render(<AgenticoPagesSettings />, { wrapper: wrapOffering });
+        expect(await screen.findByText('Classifier · crm')).toBeTruthy();
     });
 });

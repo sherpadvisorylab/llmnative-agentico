@@ -8,7 +8,8 @@
 import { interpolate, proxyFetch } from '@llmnative/react';
 import { z } from 'zod';
 import type { AgentDefinition, AgentTool } from '../agentDefinition';
-import { getSubagentRegistry, findSubagentManifest } from '../subagentRegistry';
+import { getChatSubagents, findSubagentManifest } from '../subagentRegistry';
+import { getChatPackageTools } from '../chatPackages';
 import { renderRegistryCli } from '../cli/renderManifestCli';
 import { createCrossAgentTools } from '../crossAgentTools';
 import { getAgenticoPrompts } from '../prompts';
@@ -103,7 +104,7 @@ export interface OrchestratorLabels {
  * CR-003) only when the conversation is scoped to it. The scoped subagent is always offered. */
 function offeredSubagents(params: Pick<OrchestratorAgentParams, 'scopedSubagentId' | 'route' | 'off'>, loaded: readonly string[] = []) {
     const allowed = params.route?.subagentIds ?? null;
-    return getSubagentRegistry().filter((manifest) => {
+    return getChatSubagents().filter((manifest) => {
         if (params.scopedSubagentId === manifest.id) return true;
         if (manifest.onlyWhenAnchored || params.off?.includes(manifest.id)) return false;
         return allowed === null || allowed.includes(manifest.id) || loaded.includes(manifest.id);
@@ -113,7 +114,7 @@ function offeredSubagents(params: Pick<OrchestratorAgentParams, 'scopedSubagentI
 /** CR-033: the subagents `load_tools` can load: registered, not offered on the page, not only for an anchored page. */
 function loadableSubagents(params: Pick<OrchestratorAgentParams, 'scopedSubagentId' | 'route' | 'off'>, loaded: readonly string[]) {
     const offered = offeredSubagents(params, loaded);
-    return getSubagentRegistry().filter((manifest) => !manifest.onlyWhenAnchored && !params.off?.includes(manifest.id) && !offered.includes(manifest));
+    return getChatSubagents().filter((manifest) => !manifest.onlyWhenAnchored && !params.off?.includes(manifest.id) && !offered.includes(manifest));
 }
 
 /** CR-033: the section of the prompt with what `load_tools` can load; empty when there is nothing. */
@@ -192,7 +193,10 @@ export function createOrchestratorAgentDefinition(
         // subagent makes it invocable here. execute() does NOT run the subagent (that would nest a
         // multi-turn AI conversation in a tool call): it only stores the parameters for parseResponse.
         getTools(params, context, attachmentsRef): AgentTool[] {
-            const allCrossAgentTools = createCrossAgentTools({ attachmentsRef, collected: context.collected, proxyFetch });
+            const ownTools = createCrossAgentTools({ attachmentsRef, collected: context.collected, proxyFetch });
+            // CR-055: the tools of other apps on the runner the organization switched on (never one named as a tool of the app).
+            const packageTools = getChatPackageTools().filter((tool) => !ownTools.some((own) => own.name === tool.name));
+            const allCrossAgentTools = [...ownTools, ...packageTools];
 
             // A conversation pinned to a subagent only sees the cross-agent tools it uses (its routing,
             // CR-023, else its manifest); a generic chat (not yet scoped) sees the ones the subagents
@@ -201,9 +205,10 @@ export function createOrchestratorAgentDefinition(
             const allowedTools = params.route?.toolNames ?? null;
             const scopedTools = scopedManifest ? (params.route?.toolsOf?.[scopedManifest.id] ?? scopedManifest.crossAgentToolIds ?? []) : [];
             const loaded = loadedNow();
+            // CR-055: a generic chat offers the tools of other apps the organization switched on (its switch decides).
             const crossAgentTools = scopedManifest
                 ? allCrossAgentTools.filter((tool) => scopedTools.includes(tool.name) || loaded.toolNames.includes(tool.name))
-                : allowedTools === null ? allCrossAgentTools : allCrossAgentTools.filter((tool) => allowedTools.includes(tool.name) || loaded.toolNames.includes(tool.name));
+                : allowedTools === null ? allCrossAgentTools : allCrossAgentTools.filter((tool) => allowedTools.includes(tool.name) || loaded.toolNames.includes(tool.name) || packageTools.includes(tool));
 
             const offered = offeredSubagents(params, loaded.subagentIds);
             // CR-033: what is not offered here, loadable on an explicit request (D2: for the rest of the session).
@@ -246,7 +251,9 @@ export function createOrchestratorAgentDefinition(
                     describeIntent: interpolate(labels.collecting, { label: manifest.label }),
                     async execute(input) {
                         // What the cross-agent tools collected always wins over what the model copied.
-                        const handoffParams = manifest.withCollected ? manifest.withCollected({ ...input }, context.collected) : input;
+                        const collected = manifest.withCollected ? manifest.withCollected({ ...input }, context.collected) : input;
+                        // CR-055: an agent that runs elsewhere with several commands gets the command too.
+                        const handoffParams = manifest.commandInParams ? { command: command.name, input: collected } : collected;
                         context.handoff.current = { subagentId: manifest.id, command: command.name, params: handoffParams };
                         // NEVER `{ ready: true }`-like: a model seeing "ready" narrates a finished
                         // result in this same turn, before the real work (mounted after this turn)

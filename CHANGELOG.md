@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-11
+
+### Added (CR-055)
+- The packages of other apps on the runner in the chat: an agent switched on for the organization is a subagent of the
+  chat (`<app>__<name>`, label `<label> · <app>`) that runs once on the runner — a step, then a card with its result and
+  confidence, its run in the activity log — and a tool switched on is a tool of the chat, run on the runner after the
+  approval of the person when it writes. Offered by the Pages like the subagents of the app, else loaded with
+  `load_tools`; tools in generic chats. Read again when a package is switched on or off.
+- `registerPackageDestination(name, destinationIds)`: destinations of the app for the output of a package of another
+  app (without one, the output stays in the chat as a card).
+- `getChatSubagents()`, `chatPackageId`, `reloadChatPackages`, `zodOfAgentSchema`; `SubagentManifest.commandInParams`.
+
 ## [0.64.0] - 2026-12-11
 
 ### Added (CR-054)

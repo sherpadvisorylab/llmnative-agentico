@@ -202,6 +202,11 @@ export interface SubagentManifest<TParams = any, TContext = any, TResult = any> 
      * i.e. a component anchored to it is on the page (CR-003): a subagent that makes sense on
      * one page only (e.g. the design of the project open there). Absent = offered everywhere. */
     onlyWhenAnchored?: boolean;
+    /**
+     * CR-055: the handoff gives `toParams` the command too, as `{ command, input }` (an agent with several commands that
+     * runs elsewhere, e.g. a package on the runner). Absent: the input of the command, as before.
+     */
+    commandInParams?: boolean;
     /** Archiving a chat of this subagent from the history (CR-003): what the host does besides
      * taking it off the history, e.g. close the remote session. A rejection keeps the chat. */
     onArchive?(entityId: string, params: Record<string, unknown>): Promise<void> | void;

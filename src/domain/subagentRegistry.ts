@@ -22,6 +22,12 @@ export interface SubagentAppOptions {
 
 let registry: ReadonlyArray<SubagentManifest<any, any, any>> = [];
 let appOptions: Readonly<Record<string, SubagentAppOptions>> = {};
+/** CR-055: the agents of other apps on the runner, active for the organization, as the chat offers them. */
+let packageSubagents: ReadonlyArray<SubagentManifest<any, any, any>> = [];
+/** CR-055: the destinations of the app for a package of another app, by its name `<app>/<name>`. */
+let packageDestinations: Readonly<Record<string, string[]>> = {};
+/** CR-055: the name of the package of each subagent of `packageSubagents`, by its id. */
+let packageNames: Readonly<Record<string, string>> = {};
 const warned = new Set<string>();
 
 /** Chiamata dall'host UNA VOLTA, a livello di modulo (non dentro un componente React) — un
@@ -38,6 +44,8 @@ export function registerSubagents(manifests: ReadonlyArray<SubagentManifest<any,
  * (read for a minor, with a warning once per subagent).
  */
 export function subagentAppOptions(manifest: SubagentManifest<any, any, any>): SubagentAppOptions {
+    const packageName = packageNames[manifest.id];
+    if (packageName && packageSubagents.includes(manifest)) return { destinationIds: packageDestinations[packageName] ?? [] };
     const given = appOptions[manifest.id] ?? {};
     const old: SubagentAppOptions = {
         ...(manifest.indexPath !== undefined ? { indexPath: manifest.indexPath } : {}),
@@ -64,5 +72,28 @@ export function getSubagentRegistry(): ReadonlyArray<SubagentManifest<any, any, 
 }
 
 export function findSubagentManifest(id: string): SubagentManifest<any, any, any> | undefined {
-    return registry.find((m) => m.id === id);
+    return registry.find((m) => m.id === id) ?? packageSubagents.find((m) => m.id === id);
+}
+
+/**
+ * CR-055: the subagents the chat offers: those of the app, then the agents of other apps on the runner that the
+ * organization switched on (never one with the id of a subagent of the app).
+ */
+export function getChatSubagents(): ReadonlyArray<SubagentManifest<any, any, any>> {
+    return packageSubagents.length ? [...registry, ...packageSubagents.filter((m) => !registry.some((own) => own.id === m.id))] : registry;
+}
+
+/** CR-055: set by Agentico from the packages of the organization (`names`: the package of each, by id). */
+export function setPackageSubagents(manifests: ReadonlyArray<SubagentManifest<any, any, any>>, names: Readonly<Record<string, string>>): void {
+    packageSubagents = manifests;
+    packageNames = names;
+}
+
+/**
+ * CR-055: the destinations of the app (`registerDestinations`) that take the output of an agent of another app on the
+ * runner, by its name (`crm/classifier`): its card in the chat then offers to apply it. Without: the output stays in the
+ * chat. A second call for the same package replaces the first.
+ */
+export function registerPackageDestination(name: string, destinationIds: string | readonly string[]): void {
+    packageDestinations = { ...packageDestinations, [name]: typeof destinationIds === 'string' ? [destinationIds] : [...destinationIds] };
 }

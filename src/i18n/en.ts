@@ -621,4 +621,10 @@ export const agenticoEn: AgenticoDict = {
     packagesConfirm: "Switch off anyway",
     packagesInput: "Input",
     packagesOutput: "Output",
+    packagesChatRunning: "{label} ({app}) on the runner",
+    packagesChatFailed: "The runner did not answer: {error}",
+    packagesChatOnce: "This agent answers once per run: ask the chat to run it again with the new data.",
+    packagesChatBelowThreshold: "Below the threshold",
+    packagesChatConfidence: "Confidence {percent}%",
+    packagesChatDone: "Done.",
 };

@@ -3,7 +3,9 @@ import type { AIModelDescriptor, ChatbotAction, DataProviderAdapter, EditorComma
 import type { AgentActivityEntry, AgentConversation } from './useAgent';
 import type { ResultDestination } from '../domain/resultDestination';
 import type { SubagentUsageCard } from '../domain/subagentUsageCard';
-import { findSubagentManifest, getSubagentRegistry } from '../domain/subagentRegistry';
+import { findSubagentManifest, getChatSubagents } from '../domain/subagentRegistry';
+import { chatPackagesVersion, subscribeChatPackages } from '../domain/chatPackages';
+import { ChatPackagesLoader } from './ChatPackagesLoader';
 import { saveEntityChat, syncEntityChats, type ChatAuthor, type EntityChatSnapshot } from '../domain/entityChatStore';
 import type { ThreadEventsSource } from '../domain/threadEvents';
 import { getAgenticoPrompts } from '../domain/prompts';
@@ -613,9 +615,13 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
         save: routeStore && !routeReadOnly ? saveRouting : null,
         error: routeError,
     }), [routePath, routeDefaults, mergedRouting, routeChanges, routeStore, routeReadOnly, saveRouting, routeError]);
+    // CR-055: the agents of other apps on the runner may be offered by the Pages too: the route is read again when they change.
+    const [packagesVersion, setPackagesVersion] = useState(chatPackagesVersion);
+    useEffect(() => subscribeChatPackages(() => setPackagesVersion(chatPackagesVersion())), []);
     const route = useMemo(
-        () => (routePath !== null ? resolveAgenticoRoute(mergedRouting, routePath, getSubagentRegistry()) : null),
-        [routePath, mergedRouting],
+        () => (routePath !== null ? resolveAgenticoRoute(mergedRouting, routePath, getChatSubagents()) : null),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [routePath, mergedRouting, packagesVersion],
     );
     const pagesContext = anchoredPageContextText ?? lastPageContextEntry?.text ?? null;
     const pageContext = [route?.context, pagesContext].filter((text): text is string => !!text).join('\n\n') || null;
@@ -758,6 +764,7 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
             <AgenticoSettingsProvider config={settings}>
                 <AgenticoHarnessContext.Provider value={harness ?? fromBackend}>
                 {settings?.backend && !harness && <BackendHarness backend={settings.backend} onChange={setFromBackend} />}
+                {settings?.backend?.packages && <ChatPackagesLoader backend={settings.backend} />}
                     {children}
                 </AgenticoHarnessContext.Provider>
             </AgenticoSettingsProvider>
