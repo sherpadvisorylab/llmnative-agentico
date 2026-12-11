@@ -21,6 +21,8 @@ export interface McpKeyView extends McpAccessItems {
     id: string;
     name: string;
     kind: McpClientKind;
+    /** CR-053: the organization its runs work in (data, budget, model keys, activity); absent: the app. */
+    organization?: string;
     /** ISO date-time; null: it never expires. */
     expiresAt: string | null;
     createdAt: string;
@@ -28,10 +30,20 @@ export interface McpKeyView extends McpAccessItems {
     lastUsedAt?: string;
 }
 
+/** CR-053: what the MCP server of the app exposes — the agents and tools on the server — with those that write. */
+export interface McpCatalog {
+    subagents: Array<{ id: string; label: string; writes: boolean }>;
+    tools: Array<{ id: string; label: string; writes: boolean }>;
+}
+
 /** The MCP page of an app. */
 export interface McpAccessView {
     /** The address of the MCP server of the app. */
     url: string;
+    /** CR-053: what the server exposes (absent: the server has no agents). */
+    catalog: McpCatalog;
+    /** CR-053: the organizations a key may work in. */
+    organizations: Array<{ id: string; name: string }>;
     public: McpPublicAccess;
     keys: McpKeyView[];
     /** Whether who reads it may change it (the admin of Agentico: the platform). */
@@ -42,6 +54,7 @@ export interface McpAccessView {
 export interface McpKeyInput extends McpAccessItems {
     name: string;
     kind: McpClientKind;
+    organization?: string;
     expiresAt: string | null;
 }
 
@@ -91,7 +104,12 @@ export function cleanMcpKeyInput(given: unknown, now: Date): McpKeyInput {
         if (when.getTime() <= now.getTime()) throw new McpAccessError('expiresAt: in the future');
         expiresAt = when.toISOString();
     }
-    return { name, kind, expiresAt, ...cleanMcpItems(value) };
+    let organization: string | undefined;
+    if (value.organization !== undefined && value.organization !== null && value.organization !== '') {
+        if (typeof value.organization !== 'string' || !ID.test(value.organization)) throw new McpAccessError('organization: an id');
+        organization = value.organization;
+    }
+    return { name, kind, ...(organization ? { organization } : {}), expiresAt, ...cleanMcpItems(value) };
 }
 
 /** The writers cannot be public (§6.6.2): what is left of the public access once they are taken out. */

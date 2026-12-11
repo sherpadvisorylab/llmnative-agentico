@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-11
+
+### Added (CR-053)
+- The MCP endpoint of an app at `<basePath>/mcp` (option `mcpApp`; `mcpUrl` is the address the page shows): JSON-RPC 2.0
+  over HTTP — `initialize`, `ping`, `tools/list`, `tools/call`. It exposes the agents of the registry (one MCP tool per
+  command, `<agent>__<command>`) and the tools of the app on the server: a key (`Authorization: Bearer agx_…`) sees and
+  calls its own set, without a key the public access its readers. A write, by a tool or by an agent, never runs at once:
+  it waits in the queue To review as `needs-approval` and runs when approved.
+- A key may work in an organization (one the app knows): its runs use its data, budget, model keys and log.
+- `AgentRunRequest.options.holdWrites` (set by the server): the writes of the run wait for a person.
+
+### Changed (CR-053)
+- The page MCP lists what the server exposes (`McpAccessView.catalog`, with who writes) instead of the subagents and
+  tools registered in the browser; the server takes who writes out of the public access.
+
 ## [0.62.0] - 2026-12-11
 
 ### Added (CR-052)

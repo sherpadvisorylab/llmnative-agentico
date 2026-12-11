@@ -1,4 +1,5 @@
-// CR-052: the page MCP (prototype `mcp`): the MCP server of the app — its address, what it exposes — and who reaches it:
+// CR-052: the page MCP (prototype `mcp`): the MCP server of the app — its address, what it exposes (CR-053: the agents
+// and tools on the server, those the endpoint serves) — and who reaches it:
 // the public access (anyone, without a key, only what reads), the chat of Agentico (internal) and the keys, each with
 // its own set of subagents and tools. A key is shown once, when it is made; the platform (the admin of Agentico)
 // changes the page, everyone else reads it.
@@ -19,37 +20,14 @@ import {
 } from '@llmnative/react';
 import { SaveFooter, useDirty } from './saveState';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
-import { useAgentico } from './AgenticoContext';
-import { useKnown, type Known } from './knownCatalog';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
-import { subagentToolsOf, type AgenticoRouting } from '../domain/routing';
-import { mcpKeyExpired, mcpReach, type McpAccessItems, type McpAccessView, type McpKeyView } from '../domain/mcpAccess';
+import { mcpKeyExpired, mcpReach, type McpAccessItems, type McpAccessView, type McpCatalog, type McpKeyView } from '../domain/mcpAccess';
 import type { AgenticoMcpAccessClient } from '../backend/agenticoBackend';
 
 const errorOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const DAY_MS = 86_400_000;
 const KINDS = ['runner', 'ide', 'app'] as const;
 const KIND_ICONS: Record<string, string> = { runner: 'server', ide: 'code', app: 'app-window' };
-
-/** The subagents and tools of the app as the MCP page lists them, with those that write. */
-export interface McpCatalog {
-    subagents: Array<{ id: string; label: string; writes: boolean }>;
-    tools: Array<{ id: string; label: string; writes: boolean }>;
-}
-
-export function mcpCatalog(known: Known, routing: AgenticoRouting): McpCatalog {
-    const writers = known.tools.filter((tool) => tool.effect === 'write').map((tool) => tool.name);
-    return {
-        subagents: known.subagents.map((subagent) => ({ id: subagent.id, label: subagent.label, writes: subagentToolsOf(routing, subagent).some((name) => writers.includes(name)) })),
-        tools: known.tools.map((tool) => ({ id: tool.name, label: tool.name, writes: tool.effect === 'write' })),
-    };
-}
-
-function useMcpCatalog(): McpCatalog {
-    const known = useKnown();
-    const { routing } = useAgentico();
-    return useMemo(() => mcpCatalog(known, routing.routing), [known, routing.routing]);
-}
 
 /** The accesses of the MCP server as the server of Agentico keeps them; `reload` reads them again. */
 export function useMcpAccess(): { client?: AgenticoMcpAccessClient; access?: McpAccessView; error?: string; reload: () => void } {
@@ -139,6 +117,7 @@ function AccessLists({ t, catalog, items, onChange, readersOnly = false, disable
                     </span>
                 </div>
                 <div className="max-h-64 divide-y divide-border overflow-auto">
+                    {list.length === 0 && <p className="px-3 py-2 text-xs text-muted-foreground">{t.mcpListEmpty}</p>}
                     {list.map((item) => {
                         const locked = readersOnly && item.writes;
                         return (
@@ -231,8 +210,9 @@ function PublicModal({ t, access, catalog, client, onDone, onClose }: {
 
 type Expiry = 'keep' | '30' | '90' | '365' | 'never';
 
-function KeyModal({ t, keyView, catalog, client, onMade, onDone, onClose }: {
+function KeyModal({ t, keyView, catalog, organizations, client, onMade, onDone, onClose }: {
     t: AgenticoDict;
+    organizations: McpAccessView['organizations'];
     /** null: a new key. */
     keyView: McpKeyView | null;
     catalog: McpCatalog;
@@ -244,10 +224,11 @@ function KeyModal({ t, keyView, catalog, client, onMade, onDone, onClose }: {
     const isNew = keyView === null;
     const [name, setName] = useState(keyView?.name ?? '');
     const [kind, setKind] = useState<string>(keyView?.kind ?? 'ide');
+    const [organization, setOrganization] = useState<string>(keyView?.organization ?? '');
     const [items, setItems] = useState<McpAccessItems>(() => (keyView ? itemsWithin(keyView, catalog, false) : { subagents: [], tools: [] }));
     const [expiry, setExpiry] = useState<Expiry>(isNew ? '90' : 'keep');
     const [error, setError] = useState<string>();
-    const dirty = useDirty({ name: name.trim(), kind, expiry, items: { subagents: [...items.subagents].sort(), tools: [...items.tools].sort() } });
+    const dirty = useDirty({ name: name.trim(), kind, organization, expiry, items: { subagents: [...items.subagents].sort(), tools: [...items.tools].sort() } });
     const expiresAt = (): string | null => {
         if (expiry === 'keep') return keyView?.expiresAt ?? null;
         if (expiry === 'never') return null;
@@ -255,7 +236,7 @@ function KeyModal({ t, keyView, catalog, client, onMade, onDone, onClose }: {
     };
     const save = async () => {
         setError(undefined);
-        const input = { name: name.trim(), kind, expiresAt: expiresAt(), ...itemsWithin(items, catalog, false) };
+        const input = { name: name.trim(), kind, ...(organization ? { organization } : {}), expiresAt: expiresAt(), ...itemsWithin(items, catalog, false) };
         try {
             if (keyView) {
                 await client.updateKey(keyView.id, input);
@@ -296,11 +277,23 @@ function KeyModal({ t, keyView, catalog, client, onMade, onDone, onClose }: {
             footer={<SaveFooter dirty={dirty} disabled={!name.trim()} label={isNew ? t.mcpCreateKey : t.settingsSave} onSave={save} onCancel={onClose} />}
         >
             <div className="grid gap-4">
-                <Form appearance="empty" showNotice={false} defaultValues={{ name, kind }} onSubmit={() => false}>
+                <Form appearance="empty" showNotice={false} defaultValues={{ name, kind, organization }} onSubmit={() => false}>
                     <div className="grid gap-3 sm:grid-cols-2">
                         <Input name="name" label={t.mcpFieldName} placeholder={t.mcpFieldNamePlaceholder} maxLength={120} required onChange={({ value }) => setName(String(value ?? ''))} />
                         <Select name="kind" label={t.mcpFieldKind} options={kinds.map((value) => ({ label: kindLabel(t, value), value }))} onChange={({ value }) => value && setKind(String(value))} />
                     </div>
+                    {(organizations.length > 0 || organization) && (
+                        <div className="mt-3">
+                            <Select
+                                name="organization"
+                                label={t.mcpFieldOrganization}
+                                placeholderOption={{ label: t.mcpOrganizationApp, value: '' }}
+                                options={[...organizations, ...(organization && !organizations.some((item) => item.id === organization) ? [{ id: organization, name: organization }] : [])].map((item) => ({ label: item.name, value: item.id }))}
+                                onChange={({ value }) => setOrganization(value ? String(value) : '')}
+                            />
+                            <p className="mt-1 text-xs text-muted-foreground">{t.mcpOrganizationHelp}</p>
+                        </div>
+                    )}
                 </Form>
                 <div>
                     <div className="mb-1.5 text-sm font-medium">{t.mcpKeySees}</div>
@@ -356,7 +349,6 @@ export interface AgenticoMcpSettingsProps {
 
 export function AgenticoMcpSettings({ onStack }: AgenticoMcpSettingsProps) {
     const t = useAgenticoI18n();
-    const catalog = useMcpCatalog();
     const { client, access, error, reload } = useMcpAccess();
     const [editing, setEditing] = useState<Editing | null>(null);
     const open = (next: Editing | null) => { setEditing(next); onStack?.(next !== null); };
@@ -366,6 +358,7 @@ export function AgenticoMcpSettings({ onStack }: AgenticoMcpSettingsProps) {
     if (error && !access) return <Alert variant="warning">{interpolate(t.mcpLoadError, { error })}</Alert>;
     if (!access) return <p className="text-sm text-muted-foreground">…</p>;
     const editable = access.editable;
+    const catalog = access.catalog;
     const writers = catalog.tools.filter((tool) => tool.writes).length;
     const now = new Date();
     const PUBLIC = '-public';
@@ -442,7 +435,7 @@ export function AgenticoMcpSettings({ onStack }: AgenticoMcpSettingsProps) {
                         case 'who': return (
                             <div data-mcp-access={key.id}>
                                 <div className="flex flex-wrap items-center gap-2 font-medium"><Icon name={KIND_ICONS[key.kind] ?? 'key-round'} size={16} className="text-primary" />{key.name}{expired && <Badge variant="danger">{t.mcpExpired}</Badge>}</div>
-                                <div className="text-xs text-muted-foreground">{kindLabel(t, key.kind)}</div>
+                                <div className="text-xs text-muted-foreground">{kindLabel(t, key.kind)}{key.organization ? ` · ${access.organizations.find((item) => item.id === key.organization)?.name ?? key.organization}` : ''}</div>
                             </div>
                         );
                         case 'sees': return <span className="text-xs">{scopeText(t, key, catalog)}</span>;
@@ -460,6 +453,7 @@ export function AgenticoMcpSettings({ onStack }: AgenticoMcpSettingsProps) {
                     t={t}
                     keyView={editing.key}
                     catalog={catalog}
+                    organizations={access.organizations}
                     client={client}
                     onMade={(made) => { reload(); open({ kind: 'secret', made }); }}
                     onDone={done}

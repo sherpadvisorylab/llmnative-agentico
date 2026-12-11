@@ -12,7 +12,8 @@ import { createAgentRunner, type AgentModelPort, type AgentRunHooks, type AgentS
 import { createConnectionsModelPort } from './modelPort';
 import { PersonalError, createPersonal } from './personal';
 import { createMcpAccess } from './mcpAccess';
-import { McpAccessError } from '../domain/mcpAccess';
+import { McpAccessError, cleanMcpPublic, publicReaders } from '../domain/mcpAccess';
+import { createMcpEndpoint } from './mcpEndpoint';
 import { importFromHost, type AgenticoHostImport } from './importFromHost';
 import { AgentRegistryError, createAgentRegistry, type AgentCode, type AgentEntry, type AgentScope } from './agentRegistry';
 import type { AgentRunRequest } from '../domain/agentRun';
@@ -61,6 +62,11 @@ export type AgenticoServerOptions = {
      * may not be it). Absent: `<origin of the request><basePath>/mcp`.
      */
     mcpUrl?: string;
+    /**
+     * CR-053: the app whose MCP endpoint this server answers at `<basePath>/mcp` (its agents and tools, the keys and the
+     * public access of its page MCP). Absent: no endpoint.
+     */
+    mcpApp?: string;
     adapter?: AdapterFactory;
     fetch?: typeof fetch;
     connectRunner?: (url: string, key?: string) => RunnerConnection;
@@ -132,6 +138,8 @@ export function scopeOf(identity: AgenticoIdentity, naming: 'legacy' | 'organiza
     const memory = organization || project ? memoryNamespace(organization, project) : app;
     return { app, ...(organization ? { organization } : {}), ...(project ? { project } : {}), key, memory, legacy: false };
 }
+/** CR-053: the version the MCP endpoint gives of itself. */
+const MCP_SERVER_VERSION = '1.0.0';
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 
 /** The routes of a person on the runner (as forwardToRunner of the runner allows them). */
@@ -235,6 +243,18 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             ...(options.now ? { now: () => new Date(options.now!()) } : {}),
         })
         : null;
+    // CR-053: the MCP endpoint of the app, and what it exposes (the page MCP lists it).
+    const mcpEndpoint = createMcpEndpoint({
+        app: options.mcpApp ?? '',
+        version: MCP_SERVER_VERSION,
+        access: mcpAccess,
+        registry: agentRegistry,
+        runner: agentRunner,
+        activity,
+        tools: options.agents?.tools ?? [],
+        now: () => (options.now ? new Date(options.now()) : new Date()),
+        log,
+    });
     /** What a page sees of an agent: its card without its instructions (the app's prompt), unless it administers. */
     const agentView = (entry: AgentEntry, full: boolean) => ({
         id: entry.spec.id,
@@ -253,6 +273,15 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         ...(entry.spec.pages ? { pages: entry.spec.pages } : {}),
     });
 
+    /** CR-053: the organization of a key is one the app knows (when it lists them). */
+    const knownOrganization = async (identity: AgenticoIdentity, given: unknown) => {
+        const organization = (given as { organization?: unknown } | undefined)?.organization;
+        if (typeof organization === 'string' && organization) {
+            organizationId(organization);
+            if (options.tenants && !(await options.tenants(identity)).some((tenant) => tenant.id === organization)) throw new McpAccessError('organization: unknown');
+        }
+        return given;
+    };
     /** Who may administer runners (or memories): the platform, and the admins of a namespace when the host lets them. */
     const administrator = (kind: 'runners' | 'memories'): AgenticoRole => (options.tenantOwned?.[kind] ? 'admin' : 'platform');
     const need = (identity: AgenticoIdentity, role: AgenticoRole) => {
@@ -589,24 +618,29 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             const editable = identity.role === 'platform';
             if (!id && method === 'GET') {
                 const mcpUrl = options.mcpUrl ?? `${url.origin}${(options.basePath ?? '').replace(/\/+$/, '')}/mcp`;
-                return json(200, { ...(await mcpAccess.get(scope.app)), url: mcpUrl, editable });
+                const { specs: _specs, ...catalog } = await mcpEndpoint.catalog({});
+                const organizations = options.tenants && editable ? (await options.tenants(identity)).map((tenant) => ({ id: tenant.id, name: tenant.name ?? tenant.id })) : [];
+                return json(200, { ...(await mcpAccess.get(scope.app)), url: mcpUrl, catalog, organizations, editable });
             }
             if (id === 'public' && !sub && method === 'PUT') {
                 need(identity, 'platform');
-                const value = await mcpAccess.setPublic(scope.app, (await body(request)).public, identity.user.id);
+                // Who writes cannot be public: those the server knows are taken out.
+                const { subagents, tools: toolList } = await mcpEndpoint.catalog({});
+                const given = cleanMcpPublic((await body(request)).public);
+                const value = await mcpAccess.setPublic(scope.app, publicReaders(given, { subagents: subagents.filter((item) => item.writes).map((item) => item.id), tools: toolList.filter((item) => item.writes).map((item) => item.id) }), identity.user.id);
                 log('mcp public set', { app: scope.app, enabled: value.enabled, by: identity.user.id });
                 return json(200, { public: value });
             }
             if (id === 'keys' && !sub && method === 'POST') {
                 need(identity, 'platform');
-                const made = await mcpAccess.createKey(scope.app, (await body(request)).key, identity.user.id);
+                const made = await mcpAccess.createKey(scope.app, await knownOrganization(identity, (await body(request)).key), identity.user.id);
                 // The key is given here only, never kept nor logged.
                 log('mcp key created', { app: scope.app, key: made.key.id, by: identity.user.id });
                 return new Response(JSON.stringify(made), { status: 201, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
             }
             if (id === 'keys' && sub && !subId && method === 'PUT') {
                 need(identity, 'platform');
-                const key = await mcpAccess.updateKey(scope.app, sub, (await body(request)).key, identity.user.id);
+                const key = await mcpAccess.updateKey(scope.app, sub, await knownOrganization(identity, (await body(request)).key), identity.user.id);
                 log('mcp key set', { app: scope.app, key: sub, by: identity.user.id });
                 return json(200, { key });
             }
@@ -1191,6 +1225,15 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             const base = (options.basePath ?? '').replace(/\/+$/, '');
             if (base && url.pathname !== base && !url.pathname.startsWith(`${base}/`)) return json(404, { error: 'not found' });
             const path = url.pathname.slice(base.length) || '/';
+            // CR-053: the MCP endpoint: its callers are no people of the app, a key (or nothing) says who they are.
+            if (path === '/mcp' && options.mcpApp) {
+                try {
+                    return await mcpEndpoint.handle(request);
+                } catch (error) {
+                    log('agentico mcp error', { error: error instanceof Error ? error.name : 'error' });
+                    return json(500, { jsonrpc: '2.0', id: null, error: { code: -32603, message: 'failed' } });
+                }
+            }
             try {
                 const identity = await options.identity(request);
                 if (!identity) return json(401, { error: 'unauthenticated' });

@@ -592,4 +592,8 @@ export const agenticoDe: AgenticoDict = {
     mcpNotPublic: "Nicht öffentlich.",
     mcpReachKeys: "Mit den Schlüsseln: {names}.",
     mcpNoKeys: "Kein Schlüssel öffnet es.",
+    mcpFieldOrganization: "Organisation",
+    mcpOrganizationApp: "Die App (keine Organisation)",
+    mcpOrganizationHelp: "Die Läufe dieses Schlüssels arbeiten in der Organisation: ihre Daten, ihr Budget, ihre Modellschlüssel und ihr Protokoll.",
+    mcpListEmpty: "Der Server hat noch keine.",
 };

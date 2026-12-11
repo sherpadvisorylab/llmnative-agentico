@@ -33,7 +33,12 @@ function registerAll() {
 const runner: McpKeyView = { id: 'k1', name: 'runner-a', kind: 'runner', subagents: ['theme', 'redirects'], tools: ['read_sitemap', 'write_redirects'], expiresAt: null, createdAt: '2026-12-01T00:00:00.000Z', createdBy: 'bea', lastUsedAt: '2026-12-11T09:58:00.000Z' };
 
 function fakeBackend(editable = true) {
-    let view: McpAccessView = { url: 'https://cms.example/mcp', public: { enabled: false, subagents: [], tools: [] }, keys: [runner], editable };
+    // CR-053: what the server exposes (its agents and tools), and the organizations a key may work in.
+    const catalog = {
+        subagents: [{ id: 'theme', label: 'Theme extractor', writes: false }, { id: 'redirects', label: 'Redirects manager', writes: true }],
+        tools: [{ id: 'read_sitemap', label: 'read_sitemap', writes: false }, { id: 'write_redirects', label: 'write_redirects', writes: true }],
+    };
+    let view: McpAccessView = { url: 'https://cms.example/mcp', public: { enabled: false, subagents: [], tools: [] }, keys: [runner], catalog, organizations: [{ id: 'acme', name: 'Acme' }], editable };
     const client = {
         get: vi.fn(async () => view),
         setPublic: vi.fn(async (access: McpPublicAccess) => { view = { ...view, public: access }; return access; }),
@@ -108,10 +113,11 @@ describe('the page MCP', () => {
         expect(create).toBeDisabled();
         fireEvent.change(within(dialog).getByLabelText(/Name/), { target: { value: "Anna's IDE" } });
         fireEvent.click(switchOf(dialog, 'All: Subagents'));
+        fireEvent.change(within(dialog).getByLabelText('Organization'), { target: { value: 'acme' } });
         fireEvent.click(create);
         await waitFor(() => expect(client.createKey).toHaveBeenCalled());
         const input = client.createKey.mock.calls[0]![0];
-        expect(input).toMatchObject({ name: "Anna's IDE", kind: 'ide', subagents: ['theme', 'redirects'], tools: [] });
+        expect(input).toMatchObject({ name: "Anna's IDE", kind: 'ide', organization: 'acme', subagents: ['theme', 'redirects'], tools: [] });
         expect(Date.parse(input.expiresAt!) - Date.now()).toBeGreaterThan(89 * 86_400_000);
         const shown = await screen.findByRole('dialog', { name: "Key of Anna's IDE" });
         expect(shown.querySelector('[data-mcp-secret]')!.textContent).toBe('agx_once_only');

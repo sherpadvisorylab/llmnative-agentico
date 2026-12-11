@@ -33,7 +33,7 @@ describe('the MCP page of an app', () => {
     it('everyone reads it, with the address and nothing open; only the platform changes it', async () => {
         const { call } = setup();
         const read = await call(ana, 'GET', '/mcp-access');
-        expect(read.json).toEqual({ url: 'https://host.test/api/agentico/mcp', public: { enabled: false, subagents: [], tools: [] }, keys: [], editable: false });
+        expect(read.json).toEqual({ url: 'https://host.test/api/agentico/mcp', public: { enabled: false, subagents: [], tools: [] }, keys: [], catalog: { subagents: [], tools: [] }, organizations: [], editable: false });
         expect((await call(boss, 'GET', '/mcp-access')).json.editable).toBe(true);
         expect((await call(ana, 'PUT', '/mcp-access/public', { public: { enabled: true, subagents: [], tools: ['read_page'] } })).status).toBe(403);
         expect((await call(ana, 'POST', '/mcp-access/keys', { key: { name: 'x', kind: 'ide', expiresAt: null } })).status).toBe(403);

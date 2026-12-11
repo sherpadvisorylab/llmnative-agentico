@@ -35,3 +35,6 @@ export { importFromHost, type AgenticoHostImport, type AgenticoHostImportReport 
 export { MCP_ACCESS, MCP_KEY_PREFIX, createMcpAccess, mcpKeyHash, type McpAccess } from './mcpAccess';
 export { McpAccessError, cleanMcpKeyInput, cleanMcpPublic, mcpKeyExpired, mcpReach, publicReaders } from '../domain/mcpAccess';
 export type { McpAccessItems, McpAccessView, McpClientKind, McpKeyInput, McpKeyView, McpPublicAccess } from '../domain/mcpAccess';
+// CR-053: the MCP endpoint of an app (JSON-RPC over HTTP), at `<basePath>/mcp` with the option `mcpApp`.
+export { MCP_COMMAND_SEPARATOR, MCP_PROTOCOL_VERSIONS, agentWrites, createMcpEndpoint, type McpEndpoint } from './mcpEndpoint';
+export type { McpCatalog } from '../domain/mcpAccess';

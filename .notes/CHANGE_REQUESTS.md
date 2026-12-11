@@ -57,13 +57,56 @@
 | [CR-049](#cr-049--un-tool-è-una-cli-ingresso-uscita-ed-effetto-dichiarati) | Un tool è una CLI: ingresso, uscita ed effetto dichiarati | Alta | CR-048 | ✅ |
 | [CR-050](#cr-050--le-regole-di-pagina-offrono-i-sotto-agenti-e-tutte-le-altre-pagine) | Le regole di pagina offrono i sotto agenti, e "Tutte le altre pagine" | Alta | CR-023 | ✅ |
 | [CR-051](#cr-051--una-pagina-ha-più-percorsi) | Una pagina ha più percorsi | Alta | CR-050 | ✅ |
-| [CR-052](#cr-052--pagina-mcp-accesso-pubblico-e-chiavi-del-server-mcp-dellapp) | Pagina MCP: accesso pubblico e chiavi del server MCP dell'app | Alta | CR-049, CR-050 | 🔄 |
+| [CR-052](#cr-052--pagina-mcp-accesso-pubblico-e-chiavi-del-server-mcp-dellapp) | Pagina MCP: accesso pubblico e chiavi del server MCP dell'app | Alta | CR-049, CR-050 | ✅ |
+| [CR-053](#cr-053--endpoint-mcp-dellapp) | Endpoint MCP dell'app | Alta | CR-052 | 🔄 |
+
+---
+
+## CR-053 — Endpoint MCP dell'app
+
+**Stato:** 🔄 in progress
+**Priorità:** Alta
+**Dipende da:** CR-052
+
+### Motivazione
+
+La pagina MCP (CR-052) decide chi vede e chiama cosa; serve il server MCP che risponde a quell'indirizzo.
+
+### Decisioni dell'utente (11/12/2026)
+
+- **Catalogo del server**: l'endpoint espone, e la pagina MCP elenca, solo ciò che gira sul server di Agentico: gli
+  agenti del registro (un tool MCP per comando, `<agente>__<comando>`) e i tools dell'app in `agents.tools`. Un'app i
+  cui sotto agenti girano nel browser (il CMS) non espone nulla finché non porta qualcosa sul server.
+- **Organizzazione sulla chiave**: una chiave può nascere con un'organizzazione (i suoi lanci lavorano lì: dati, budget,
+  chiavi dei modelli, registro); senza, e per l'accesso pubblico, a livello di app.
+- **Scritture in coda Da rivedere**: un tool che scrive, chiamato direttamente o da un agente, non parte: entra nella coda
+  come `needs-approval` (la risposta MCP lo dice, con l'id); approvato, si applica come per i trigger.
+
+### Scope
+
+1. `createMcpEndpoint`: JSON-RPC 2.0 su HTTP (Streamable HTTP, risposta JSON, nessuno stream) a `<basePath>/mcp` con
+   l'opzione `mcpApp`; `initialize` (versioni 2025-06-18, 2025-03-26, 2024-11-05), `ping`, `tools/list`,
+   `tools/call`; una notifica → 202; GET → 405. `Authorization: Bearer agx_…` (chiave ignota, scaduta, revocata → 401);
+   senza chiave l'accesso pubblico se attivo, altrimenti 401.
+2. Il catalogo del server nella pagina (`GET mcp-access` dà `catalog` e `organizations`); il server toglie chi scrive
+   dall'accesso pubblico e l'endpoint non lo apre comunque. Un agente scrive se ha la memoria in scrittura o un tool che
+   scrive.
+3. Chiave: `organization` facoltativa, tra quelle che l'app conosce (`tenants`). `AgentRunRequest.options.holdWrites`
+   (solo dal server): le scritture aspettano una persona qualunque sia la regola del progetto.
+4. CMS: `mcpApp` e `mcpUrl` (l'indirizzo pubblico della funzione).
+
+### Criteri di accettazione
+
+- [x] AC1 — Una chiave vede e chiama solo il suo insieme; senza chiave solo i lettori pubblici.
+- [x] AC2 — Una scrittura via MCP aspetta nella coda Da rivedere dell'organizzazione della chiave e si applica all'approvazione.
+- [ ] AC3 — Pubblicata, CMS con `mcpApp` e `mcpUrl` in produzione.
+- [ ] AC4 — La chiave del runner limitata ai tools dell'agente del lancio (dopo che un lancio interno usa l'endpoint).
 
 ---
 
 ## CR-052 — Pagina MCP: accesso pubblico e chiavi del server MCP dell'app
 
-**Stato:** 🔄 in progress
+**Stato:** ✅ done
 **Priorità:** Alta
 **Dipende da:** CR-049, CR-050
 
@@ -99,7 +142,7 @@ successiva.
 
 - [x] AC1 — Accessi sul server: chiave data una volta, tenuta per impronta, scadenza e revoca; solo la piattaforma modifica.
 - [x] AC2 — Pagina MCP come il prototipo, Salva solo con modifiche; "Su MCP" in Sotto agenti e Tools.
-- [ ] AC3 — Pubblicata e in produzione sul CMS.
+- [x] AC3 — Pubblicata e in produzione sul CMS (0.62.0).
 
 ---
 

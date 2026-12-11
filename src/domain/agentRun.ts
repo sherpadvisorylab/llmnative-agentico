@@ -32,6 +32,8 @@ export interface AgentRunRequest {
         trial?: boolean;
         /** Instead of the guidelines the app keeps (a trial of new ones). */
         guidelines?: string[];
+        /** CR-053: the writes of its tools wait for a person, whatever the rule of the project (a call through MCP). Set by the server only. */
+        holdWrites?: boolean;
         /** CR-036: run even though the project is over its monthly budget (a person who confirmed it). */
         confirmOverBudget?: boolean;
     };

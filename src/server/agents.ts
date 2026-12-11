@@ -204,7 +204,7 @@ export function createAgentRunner(deps: AgentRunnerDeps) {
 
     /** An agent written in code: its answer in the contract, its result checked, the writes held back. */
     async function runCode(card: AgentSpec, command: AgentSpecCommand, input: Record<string, unknown>, execute: AgentCodeExecutor, fingerprint: string, request: AgentRunRequest, started: number): Promise<AgentRun> {
-        const rule = deps.hooks?.writeRule ? await safely('writeRule', card.id, async () => deps.hooks!.writeRule!(request), 'apply' as const) : 'apply';
+        const rule = request.options?.holdWrites ? 'queue' as const : deps.hooks?.writeRule ? await safely('writeRule', card.id, async () => deps.hooks!.writeRule!(request), 'apply' as const) : 'apply';
         const tools = createToolGate({ spec: card, tools: deps.tools ?? [], request, rule });
         const base = { agent: card.id, command: command.name, fallback: false, attempts: [] as AgentAttempt[], at: now().toISOString(), ...(request.runId && !request.options?.trial ? { runId: request.runId } : {}) };
         const usage = (given?: AgentCodeOutcome['usage']): AgentRunUsage => ({ inputTokens: 0, outputTokens: 0, ...given, durationMs: Date.now() - started, fingerprint });

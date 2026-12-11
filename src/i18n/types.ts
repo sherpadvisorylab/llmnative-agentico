@@ -658,6 +658,10 @@ export interface AgenticoDict {
     mcpNotPublic: string;
     mcpReachKeys: string;
     mcpNoKeys: string;
+    mcpFieldOrganization: string;
+    mcpOrganizationApp: string;
+    mcpOrganizationHelp: string;
+    mcpListEmpty: string;
 }
 
 declare module '@llmnative/react' {

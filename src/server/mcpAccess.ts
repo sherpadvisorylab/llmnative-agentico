@@ -83,6 +83,7 @@ export function createMcpAccess(deps: {
             const before = key.expiresAt;
             const kept = !!given && typeof given === 'object' && (given as { expiresAt?: unknown }).expiresAt === before;
             const input = cleanMcpKeyInput(kept ? { ...(given as object), expiresAt: null } : given, now());
+            delete key.organization;
             Object.assign(key, input, { expiresAt: kept ? before : input.expiresAt });
             await store(record, by);
             return view(key);
