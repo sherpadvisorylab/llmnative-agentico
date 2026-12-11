@@ -31,3 +31,7 @@ export { agenticoLearningPromptsEn, agenticoLearningPromptsIt, type AgenticoLear
 export { createConnectionsModelPort, splitModelReference, type ConnectionsModelPortOptions } from './modelPort';
 export { CHATS, ROUTING, SETTINGS, PersonalError, cleanSettings, createPersonal, type Personal } from './personal';
 export { importFromHost, type AgenticoHostImport, type AgenticoHostImportReport } from './importFromHost';
+// CR-052: the accesses of the MCP server of an app (public, keys kept by their fingerprint).
+export { MCP_ACCESS, MCP_KEY_PREFIX, createMcpAccess, mcpKeyHash, type McpAccess } from './mcpAccess';
+export { McpAccessError, cleanMcpKeyInput, cleanMcpPublic, mcpKeyExpired, mcpReach, publicReaders } from '../domain/mcpAccess';
+export type { McpAccessItems, McpAccessView, McpClientKind, McpKeyInput, McpKeyView, McpPublicAccess } from '../domain/mcpAccess';

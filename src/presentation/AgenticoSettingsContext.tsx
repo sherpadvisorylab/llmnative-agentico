@@ -60,7 +60,7 @@ interface AgenticoSettingsContextValue {
     isOpen: boolean;
     /**
      * Opens the modal; CR-037: on a tab (`overview`, `activity`, `reviews`, `connections`, `memory`, `projects`,
-     * `budgets`, `chats`, `subagents`, `tools`, `pages`, or `host-<id>` for a tab of the host).
+     * `budgets`, `chats`, `subagents`, `tools`, `pages`, `mcp`, or `host-<id>` for a tab of the host).
      */
     open: (tab?: AgenticoPanelTab | React.SyntheticEvent) => void;
     /** CR-037: the tab the modal opened on (absent: the first). */
@@ -69,7 +69,7 @@ interface AgenticoSettingsContextValue {
 }
 
 /** CR-037: a tab of the panel, by id. */
-export type AgenticoPanelTab = 'overview' | 'activity' | 'reviews' | 'connections' | 'memory' | 'projects' | 'chats' | 'subagents' | 'tools' | 'pages' | `host-${string}`;
+export type AgenticoPanelTab = 'overview' | 'activity' | 'reviews' | 'connections' | 'memory' | 'projects' | 'chats' | 'subagents' | 'tools' | 'pages' | 'mcp' | `host-${string}`;
 
 /** CR-037: the hash of a link that opens the panel, on a tab with `#agentico/<tab>`. */
 export const AGENTICO_HASH = '#agentico';

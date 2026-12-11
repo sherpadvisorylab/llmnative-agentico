@@ -11,6 +11,8 @@ import type { AgenticoIdentity, AgenticoKnownProject, AgenticoKnownTenant, Agent
 import { createAgentRunner, type AgentModelPort, type AgentRunHooks, type AgentServerTool } from './agents';
 import { createConnectionsModelPort } from './modelPort';
 import { PersonalError, createPersonal } from './personal';
+import { createMcpAccess } from './mcpAccess';
+import { McpAccessError } from '../domain/mcpAccess';
 import { importFromHost, type AgenticoHostImport } from './importFromHost';
 import { AgentRegistryError, createAgentRegistry, type AgentCode, type AgentEntry, type AgentScope } from './agentRegistry';
 import type { AgentRunRequest } from '../domain/agentRun';
@@ -54,6 +56,11 @@ export type AgenticoServerOptions = {
     tenantOwned?: { runners?: boolean; memories?: boolean };
     /** The path the handler is mounted on (e.g. `/api/agentico`): stripped from every request. */
     basePath?: string;
+    /**
+     * CR-052: the address of the MCP server of the app, as its callers reach it (behind a proxy the address of a request
+     * may not be it). Absent: `<origin of the request><basePath>/mcp`.
+     */
+    mcpUrl?: string;
     adapter?: AdapterFactory;
     fetch?: typeof fetch;
     connectRunner?: (url: string, key?: string) => RunnerConnection;
@@ -158,6 +165,8 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
     const fetchImpl = options.fetch ?? fetch;
     // CR-038: the settings of the chats of each person and the chats, kept here.
     const personal = createPersonal({ records, ...(options.now ? { now: () => new Date(options.now!()) } : {}) });
+    // CR-052: who reaches the MCP server of the app (the public access and the keys).
+    const mcpAccess = createMcpAccess({ records, ...(options.now ? { now: () => new Date(options.now!()) } : {}) });
     const connections = createConnections({ records, secrets, ...(options.adapter ? { adapter: options.adapter } : {}) });
     const memories = createMemories({ records, secrets, fetch: fetchImpl, ...(options.now ? { now: options.now } : {}) });
     const fleets = new Map<string, ReturnType<typeof createFleet>>();
@@ -574,6 +583,40 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 log('routing set', { app: scope.app, by: identity.user.id });
                 return json(200, { changes, editable });
             }
+        }
+        // CR-052: the MCP page of the app (§6.6.2): everyone reads it, the platform (the admin of Agentico) changes it.
+        if (area === 'mcp-access') {
+            const editable = identity.role === 'platform';
+            if (!id && method === 'GET') {
+                const mcpUrl = options.mcpUrl ?? `${url.origin}${(options.basePath ?? '').replace(/\/+$/, '')}/mcp`;
+                return json(200, { ...(await mcpAccess.get(scope.app)), url: mcpUrl, editable });
+            }
+            if (id === 'public' && !sub && method === 'PUT') {
+                need(identity, 'platform');
+                const value = await mcpAccess.setPublic(scope.app, (await body(request)).public, identity.user.id);
+                log('mcp public set', { app: scope.app, enabled: value.enabled, by: identity.user.id });
+                return json(200, { public: value });
+            }
+            if (id === 'keys' && !sub && method === 'POST') {
+                need(identity, 'platform');
+                const made = await mcpAccess.createKey(scope.app, (await body(request)).key, identity.user.id);
+                // The key is given here only, never kept nor logged.
+                log('mcp key created', { app: scope.app, key: made.key.id, by: identity.user.id });
+                return new Response(JSON.stringify(made), { status: 201, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+            }
+            if (id === 'keys' && sub && !subId && method === 'PUT') {
+                need(identity, 'platform');
+                const key = await mcpAccess.updateKey(scope.app, sub, (await body(request)).key, identity.user.id);
+                log('mcp key set', { app: scope.app, key: sub, by: identity.user.id });
+                return json(200, { key });
+            }
+            if (id === 'keys' && sub && !subId && method === 'DELETE') {
+                need(identity, 'platform');
+                await mcpAccess.revokeKey(scope.app, sub, identity.user.id);
+                log('mcp key revoked', { app: scope.app, key: sub, by: identity.user.id });
+                return json(200, { ok: true });
+            }
+            return json(404, { error: 'not found' });
         }
         if (area === 'chats' && !id) {
             const scopeId = url.searchParams.get('scope') ?? '';
@@ -1137,6 +1180,11 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
          * CR-038: what the app had in its own stores (keys, models of its projects, settings of the chats, Pages,
          * currency), moved here; it may run at every start: a value already here is never overwritten.
          */
+        /**
+         * CR-052: the key a caller of the MCP server of `app` gives: what it opens, or null (unknown, revoked, expired).
+         * For the MCP endpoint; its last use is noted.
+         */
+        verifyMcpKey: (app: string, secret: string) => mcpAccess.verify(app, secret),
         importFromHost: (given: AgenticoHostImport) => importFromHost({ connections, personal, activity }, given),
         async handle(request: Request): Promise<Response> {
             const url = new URL(request.url);
@@ -1157,6 +1205,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 }
                 if (error instanceof RunnerError) return json(502, { error: error.code });
                 if (error instanceof PersonalError) return json(400, { error: error.message });
+                if (error instanceof McpAccessError) return json(error.message === 'key not found' ? 404 : 400, { error: error.message });
                 if (error instanceof AgentActivityError) return json(error.code === 'invalid' ? 400 : error.code === 'not-found' ? 404 : 409, { error: error.message });
                 if (error instanceof AgentRegistryError) return json(error.code === 'invalid' ? 400 : error.code === 'not-found' ? 404 : 409, { error: error.message, ...(error.problems.length ? { problems: error.problems } : {}) });
                 log('agentico server error', { path, error: error instanceof Error ? error.name : 'error' });

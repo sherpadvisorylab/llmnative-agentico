@@ -55,14 +55,57 @@
 | [CR-047](#cr-047--progetti-come-il-prototipo-dove-gira-memorie-budget-e-soglie-per-progetto-via-la-pagina-budget) | Progetti come il prototipo: dove gira, memorie, budget e soglie per progetto; via la pagina Budget | Alta | CR-041, CR-043, CR-046 | 🔄 |
 | [CR-048](#cr-048--il-contratto-di-un-comando-è-ingresso-e-uscita-outputschema-obbligatorio) | Il contratto di un comando è ingresso e uscita: `outputSchema` obbligatorio | Alta | CR-035 | ✅ |
 | [CR-049](#cr-049--un-tool-è-una-cli-ingresso-uscita-ed-effetto-dichiarati) | Un tool è una CLI: ingresso, uscita ed effetto dichiarati | Alta | CR-048 | ✅ |
-| [CR-050](#cr-050--le-regole-di-pagina-offrono-i-sotto-agenti-e-tutte-le-altre-pagine) | Le regole di pagina offrono i sotto agenti, e "Tutte le altre pagine" | Alta | CR-023 | 🔄 |
-| [CR-051](#cr-051--una-pagina-ha-più-percorsi) | Una pagina ha più percorsi | Alta | CR-050 | 🔄 |
+| [CR-050](#cr-050--le-regole-di-pagina-offrono-i-sotto-agenti-e-tutte-le-altre-pagine) | Le regole di pagina offrono i sotto agenti, e "Tutte le altre pagine" | Alta | CR-023 | ✅ |
+| [CR-051](#cr-051--una-pagina-ha-più-percorsi) | Una pagina ha più percorsi | Alta | CR-050 | ✅ |
+| [CR-052](#cr-052--pagina-mcp-accesso-pubblico-e-chiavi-del-server-mcp-dellapp) | Pagina MCP: accesso pubblico e chiavi del server MCP dell'app | Alta | CR-049, CR-050 | 🔄 |
+
+---
+
+## CR-052 — Pagina MCP: accesso pubblico e chiavi del server MCP dell'app
+
+**Stato:** 🔄 in progress
+**Priorità:** Alta
+**Dipende da:** CR-049, CR-050
+
+### Motivazione
+
+Il prototipo ha nel gruppo App la pagina MCP: il server MCP dell'app (uno solo, per tutte le sue organizzazioni,
+§6.6.2) e chi lo raggiunge. Agentico decide chi vede e chiama cosa; le chiamate arrivano al codice dell'app.
+
+### Scope
+
+1. Modello (`domain/mcpAccess`): l'accesso pubblico `{ enabled, subagents, tools }` e le chiavi `{ id, name, kind
+   (runner | ide | app | altro), subagents, tools, expiresAt | null, createdAt, createdBy, lastUsedAt? }`.
+2. Server: un documento per app (`agentico_mcp_access`); `GET mcp-access` per tutti (con l'indirizzo, `mcpUrl`
+   dell'host o `<origine><basePath>/mcp`, ed `editable`); `PUT mcp-access/public`, `POST|PUT|DELETE
+   mcp-access/keys[/id]` solo la piattaforma (l'admin di Agentico). La chiave (`agx_…`, 32 byte casuali) è data una
+   volta sola nella risposta della creazione (`no-store`, mai nei log); si tiene solo l'impronta sha256. La revoca
+   toglie il record. `server.verifyMcpKey(app, key)` per l'endpoint: la chiave scaduta, revocata o di un'altra app non
+   apre nulla; l'ultimo uso si scrive al più una volta al minuto.
+3. Pagina MCP (gruppo App, con il backend): scheda del server (indirizzo, Copia, quanti sotto agenti e tools, quanti
+   scrivono), tabella Accessi (Chiunque senza chiave, Chat di Agentico interna, le chiavi), "+ Chiave"; modale
+   dell'accesso pubblico (Attivo, due elenchi con "Tutti", chi scrive è spento e bloccato), modale della chiave (nome,
+   che cos'è, i due elenchi, scadenza, revoca nella zona pericolosa), la chiave mostrata una volta con "Copia la chiave".
+   Salva solo con modifiche. Sotto agenti e Tools: colonna e sezione "Su MCP".
+4. Un sotto agente scrive se usa un tool che scrive.
+
+Decisioni: la chiave è casuale e si tiene la sua impronta (non un JWT): la revoca è togliere il record, e la pagina dice
+"Agentico ne tiene solo l'impronta". Il catalogo (sotto agenti e tools) è quello registrato nel browser; il server non
+lo conosce, per cui il divieto di rendere pubblico chi scrive lo fa la pagina e lo ripete l'endpoint alla chiamata.
+L'endpoint MCP (`initialize`, `tools/list`, `tools/call`) e la chiave del runner limitata al lancio sono una CR
+successiva.
+
+### Criteri di accettazione
+
+- [x] AC1 — Accessi sul server: chiave data una volta, tenuta per impronta, scadenza e revoca; solo la piattaforma modifica.
+- [x] AC2 — Pagina MCP come il prototipo, Salva solo con modifiche; "Su MCP" in Sotto agenti e Tools.
+- [ ] AC3 — Pubblicata e in produzione sul CMS.
 
 ---
 
 ## CR-051 — Una pagina ha più percorsi
 
-**Stato:** 🔄 in progress
+**Stato:** ✅ done
 **Priorità:** Alta
 **Dipende da:** CR-050
 
@@ -84,13 +127,13 @@ vale su tutti, senza ripetere la regola. Decisione dell'utente (11/12/2026): pi�
 
 - [x] AC1 — Una pagina con più percorsi vale su ognuno, con il contesto dai gruppi del percorso che corrisponde.
 - [x] AC2 — Modale con i percorsi in un `Repeat`, Salva solo con modifiche.
-- [ ] AC3 — CMS migrato e in produzione; playbook e CRM sulla nuova versione.
+- [x] AC3 — CMS migrato e in produzione; playbook e CRM sulla nuova versione.
 
 ---
 
 ## CR-050 — Le regole di pagina offrono i sotto agenti, e "Tutte le altre pagine"
 
-**Stato:** 🔄 in progress
+**Stato:** ✅ done
 **Priorità:** Alta
 **Dipende da:** CR-023
 
@@ -126,7 +169,7 @@ playground a parte).
 
 - [x] AC1 — Su un percorso sono offerti i sotto agenti della sua regola, o della regola finale; `paths` non esiste più.
 - [x] AC2 — Pagina Pagine e "Dove" dei sotto agenti come il prototipo, Salva solo con modifiche.
-- [ ] AC3 — CMS migrato e in produzione; playbook e CRM sulla nuova versione.
+- [x] AC3 — CMS migrato e in produzione; playbook e CRM sulla nuova versione.
 
 ---
 

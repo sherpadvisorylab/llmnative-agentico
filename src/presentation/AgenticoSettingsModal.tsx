@@ -8,6 +8,7 @@
 import React, { useEffect, useState } from 'react';
 import { AIConnections, Badge, Icon, LoadingButton, ActionButton, Modal, Tab, TabGroup, TabItem, interpolate, useI18n } from '@llmnative/react';
 import { AgenticoPagesSettings, AgenticoSubagentsSettings, AgenticoToolsSettings } from './AgenticoRoutingSettings';
+import { AgenticoMcpSettings } from './AgenticoMcpSettings';
 import { getSubagentRegistry } from '../domain/subagentRegistry';
 import { useAgenticoI18n } from '../i18n';
 import { useAgenticoSettings, type AgenticoPanelTab } from './AgenticoSettingsContext';
@@ -38,6 +39,7 @@ const TAB_ICONS: Record<string, string> = {
     subagents: 'bot',
     tools: 'wrench',
     pages: 'map',
+    mcp: 'network',
 };
 
 export function AgenticoSettingsModal() {
@@ -116,6 +118,8 @@ export function AgenticoSettingsModal() {
         { id: 'subagents', label: t.settingsSubagents, node: <AgenticoSubagentsSettings onStack={setStacked} /> },
         { id: 'tools', label: t.settingsTools, node: <AgenticoToolsSettings onStack={setStacked} /> },
         { id: 'pages', label: t.settingsPages, node: <AgenticoPagesSettings onStack={setStacked} /> },
+        // CR-052: the MCP server of the app and who reaches it.
+        ...(backend?.mcpAccess ? [{ id: 'mcp' as const, label: t.settingsMcp, node: <AgenticoMcpSettings onStack={setStacked} /> }] : []),
     ] : [];
     // CR-024: the host's tabs, drawn by the host.
     const host: Entry[] = (tabs ?? []).map((extra) => ({ id: `host-${extra.id}` as const, label: extra.label, node: extra.render() }));

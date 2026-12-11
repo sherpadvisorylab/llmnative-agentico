@@ -22,7 +22,6 @@ import {
     Table,
     TextArea,
     interpolate,
-    proxyFetch,
     useFormController,
 } from '@llmnative/react';
 import { SaveFooter, useDirty } from './saveState';
@@ -32,10 +31,8 @@ import type { AgenticoAgentCard } from '../backend/agenticoBackend';
 import { toJsonSchema } from '../domain/mcpTool';
 import { schemaFields, type SchemaField } from '../domain/schemaFields';
 import { renderToolCli } from '../domain/cli/renderToolCli';
-import type { AgentTool } from '../domain/agentDefinition';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
-import { findSubagentManifest, getSubagentRegistry } from '../domain/subagentRegistry';
-import { createCrossAgentTools } from '../domain/crossAgentTools';
+import { findSubagentManifest } from '../domain/subagentRegistry';
 import {
     FALLBACK_RULE_ID,
     offerSubagentOn,
@@ -49,22 +46,10 @@ import {
     type AgenticoRoutingIssueCode,
 } from '../domain/routing';
 import { useAgentico } from './AgenticoContext';
+import { McpReachBadges, McpReachSection, useMcpAccess } from './AgenticoMcpSettings';
+import type { McpAccessView } from '../domain/mcpAccess';
 
-interface KnownSubagent { id: string; label: string; description: string; icon?: string; version?: string; onlyWhenAnchored?: boolean; crossAgentToolIds?: string[] }
-interface Known {
-    subagents: KnownSubagent[];
-    tools: Array<Pick<AgentTool, 'name' | 'description' | 'inputSchema' | 'outputSchema' | 'effect'>>;
-    toolNames: string[];
-}
-
-/** The subagents and the data-collection tools the host registers. The tools are only listed, never run. */
-function useKnown(): Known {
-    return useMemo(() => {
-        const subagents = getSubagentRegistry().map((m) => ({ id: m.id, label: m.label, description: m.description, icon: m.icon, ...(m.version ? { version: m.version } : {}), onlyWhenAnchored: m.onlyWhenAnchored, crossAgentToolIds: m.crossAgentToolIds }));
-        const tools = createCrossAgentTools({ attachmentsRef: undefined, collected: {}, proxyFetch }).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, outputSchema: tool.outputSchema, effect: tool.effect }));
-        return { subagents, tools, toolNames: tools.map((tool) => tool.name) };
-    }, []);
-}
+import { useKnown, type Known, type KnownSubagent } from './knownCatalog';
 
 const ISSUE_KEYS: Record<AgenticoRoutingIssueCode, keyof AgenticoDict> = {
     'invalid-pattern': 'routingIssueInvalidPattern',
@@ -162,7 +147,7 @@ function FieldTable({ t, fields }: { t: AgenticoDict; fields: SchemaField[] }) {
  * its settings — where the chat offers it and the tools it uses (switches) — saved with Save, on only once something
  * changed; "Reset" goes back to the routing of the app.
  */
-function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, modified, known, editable, onSave, onClose }: {
+function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, modified, known, editable, mcp, onSave, onClose }: {
     t: AgenticoDict;
     subagent: KnownSubagent;
     /** Its card on the server of Agentico, when there is one (its recommended model and threshold). */
@@ -173,6 +158,8 @@ function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, mod
     modified: boolean;
     known: Known;
     editable: boolean;
+    /** CR-052: who reaches it through MCP (absent: no MCP page). */
+    mcp?: McpAccessView;
     onSave: (next: AgenticoRouting) => Promise<void>;
     onClose: () => void;
 }) {
@@ -316,6 +303,7 @@ function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, mod
                         </section>
                     </div>
                 </Form>
+                <McpReachSection t={t} access={mcp} what="subagents" id={subagent.id} />
                 {errors.map((error, i) => <p key={i} className="text-sm text-destructive">{error}</p>)}
                 {editable && modified && (
                     <DangerZone actions={[{
@@ -350,6 +338,7 @@ export function AgenticoSubagentsSettings({ onStack }: RoutingTabProps) {
     const effortLabel = useEffortLabel();
     const { backend } = useAgenticoSettings();
     const [cards, setCards] = useState<AgenticoAgentCard[]>([]);
+    const { access: mcp } = useMcpAccess();
     useEffect(() => {
         let live = true;
         backend?.activity?.cards?.().then((read) => { if (live) setCards(read); }, () => undefined);
@@ -377,6 +366,7 @@ export function AgenticoSubagentsSettings({ onStack }: RoutingTabProps) {
                         { key: 'model', label: t.subagentsColModel },
                         { key: 'where', label: t.subagentsColWhere },
                         { key: 'tools', label: t.subagentsColTools },
+                        ...(mcp ? [{ key: 'mcp', label: t.mcpOnMcp }] : []),
                         { key: 'open', label: '' },
                     ]}
                     records={known.subagents.map((subagent) => ({ _key: subagent.id }))}
@@ -403,6 +393,7 @@ export function AgenticoSubagentsSettings({ onStack }: RoutingTabProps) {
                             );
                             case 'model': return <span className="text-xs">{card?.defaults?.model ? `${card.defaults.model} · ${effortLabel(card.defaults.effort)}` : '—'}</span>;
                             case 'where': return <span className="text-xs">{whereOf(subagent)}</span>;
+                            case 'mcp': return <McpReachBadges t={t} access={mcp} what="subagents" id={subagent.id} />;
                             case 'tools': return <span className="text-xs">{tools.length ? tools.map(toolLabel).join(', ') : <span className="text-muted-foreground">{t.routingNoTools}</span>}</span>;
                             case 'open': return <Icon name="chevron-right" size={16} className="text-muted-foreground" />;
                             default: return null;
@@ -420,6 +411,7 @@ export function AgenticoSubagentsSettings({ onStack }: RoutingTabProps) {
                     modified={!!state.changes.subagents?.[editing.id] || rulesOfferingSubagent(state.routing, editing.id).join() !== rulesOfferingSubagent(state.defaults, editing.id).join()}
                     known={known}
                     editable={Boolean(state.save)}
+                    {...(mcp ? { mcp } : {})}
                     onSave={persist}
                     onClose={() => open(null)}
                 />
@@ -438,12 +430,13 @@ type KnownTool = Known['tools'][number];
  * as a CLI; then its setting — the subagents that use it (all of them, or one switch each) — saved with Save, on only
  * once something changed.
  */
-function ToolModal({ t, tool, routing, known, editable, onSave, onClose }: {
+function ToolModal({ t, tool, routing, known, editable, mcp, onSave, onClose }: {
     t: AgenticoDict;
     tool: KnownTool;
     routing: AgenticoRouting;
     known: Known;
     editable: boolean;
+    mcp?: McpAccessView;
     onSave: (next: AgenticoRouting) => Promise<void>;
     onClose: () => void;
 }) {
@@ -528,6 +521,7 @@ function ToolModal({ t, tool, routing, known, editable, onSave, onClose }: {
                     {section(t.toolsCli)}
                     <pre className="whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-3 font-mono text-xs">{renderToolCli(tool)}</pre>
                 </section>
+                <McpReachSection t={t} access={mcp} what="tools" id={tool.name} />
                 {errors.map((error, i) => <p key={i} className="text-sm text-destructive">{error}</p>)}
             </div>
         </Modal>
@@ -544,6 +538,7 @@ function EffectBadge({ t, effect }: { t: AgenticoDict; effect: 'read' | 'write' 
  */
 export function AgenticoToolsSettings({ onStack }: RoutingTabProps) {
     const { t, state, known, persist, notices } = useRoutingEditor();
+    const { access: mcp } = useMcpAccess();
     const [query, setQuery] = useState('');
     const [effect, setEffect] = useState<'all' | 'read' | 'write'>('all');
     const [editing, setEditing] = useState<KnownTool | null>(null);
@@ -578,6 +573,7 @@ export function AgenticoToolsSettings({ onStack }: RoutingTabProps) {
                         { key: 'tool', label: t.toolsTool },
                         { key: 'effect', label: t.toolsEffect },
                         { key: 'users', label: t.toolsUsedBy },
+                        ...(mcp ? [{ key: 'mcp', label: t.mcpOnMcp }] : []),
                         { key: 'open', label: '' },
                     ]}
                     records={shown.map((tool) => ({ _key: tool.name }))}
@@ -597,6 +593,7 @@ export function AgenticoToolsSettings({ onStack }: RoutingTabProps) {
                                 </div>
                             );
                             case 'effect': return <EffectBadge t={t} effect={tool.effect} />;
+                            case 'mcp': return <McpReachBadges t={t} access={mcp} what="tools" id={tool.name} />;
                             case 'users': return everywhere
                                 ? <span className="text-xs text-muted-foreground">{t.routingAllSubagents}</span>
                                 : <span className="text-xs">{users.length ? users.map((s) => s.label).join(', ') : <span className="text-muted-foreground">{t.routingNoSubagents}</span>}</span>;
@@ -606,7 +603,7 @@ export function AgenticoToolsSettings({ onStack }: RoutingTabProps) {
                     }}
                 />
             )}
-            {editing && <ToolModal t={t} tool={editing} routing={state.routing} known={known} editable={Boolean(state.save)} onSave={persist} onClose={() => open(null)} />}
+            {editing && <ToolModal t={t} tool={editing} routing={state.routing} known={known} editable={Boolean(state.save)} {...(mcp ? { mcp } : {})} onSave={persist} onClose={() => open(null)} />}
         </div>
     );
 }

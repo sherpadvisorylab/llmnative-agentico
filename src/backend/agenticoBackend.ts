@@ -12,6 +12,7 @@ import type { ProjectSettings } from '../domain/projectSettings';
 import type { AgenticoSettings, AgenticoSettingsStore } from '../domain/settings';
 import type { EntityChatBackend, EntityChatSnapshot } from '../domain/entityChatStore';
 import type { AgenticoRoutingChanges, AgenticoRoutingStore } from '../domain/routing';
+import type { McpAccessView, McpKeyInput, McpKeyView, McpPublicAccess } from '../domain/mcpAccess';
 import type { AgentDefaults } from '../domain/agentSpec';
 
 export type AgenticoRole = 'platform' | 'admin' | 'member';
@@ -87,6 +88,16 @@ export type AgenticoBackendOptions = {
     id?: string;
 };
 
+/** CR-052: the accesses of the MCP server of the app, on the server of Agentico. */
+export interface AgenticoMcpAccessClient {
+    get(): Promise<McpAccessView>;
+    setPublic(access: McpPublicAccess): Promise<McpPublicAccess>;
+    /** A new key: the key itself is in `secret`, given only here (shown once). */
+    createKey(key: McpKeyInput): Promise<{ key: McpKeyView; secret: string }>;
+    updateKey(id: string, key: McpKeyInput): Promise<McpKeyView>;
+    revokeKey(id: string): Promise<void>;
+}
+
 export interface AgenticoBackend {
     /** What tells this backend apart in the browser (`AgenticoBackendOptions.id`). */
     id?: string;
@@ -110,6 +121,8 @@ export interface AgenticoBackend {
     routingStore?(): AgenticoRoutingStore;
     /** CR-038: the chats of the scopes of the organization, kept on the server (`configureEntityChatStore`). */
     chats?(): EntityChatBackend;
+    /** CR-052: who reaches the MCP server of the app (the page MCP); the platform changes it. */
+    mcpAccess?: AgenticoMcpAccessClient;
     /** The runners of the project: the store of the screens of @llmnative/runner/ui. */
     fleet: RunnerFleet;
     /** CR-040: a new address of a runner (refused when no runner answers there with its key: RUNNER_UNREACHABLE). */
@@ -323,6 +336,13 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
                 save: async (changes) => { await call('PUT', '/routing', { changes }); },
                 canSave: async () => editable ?? (await call<{ editable: boolean }>('GET', '/routing')).editable,
             };
+        },
+        mcpAccess: {
+            get: () => call<McpAccessView>('GET', '/mcp-access'),
+            setPublic: async (access) => (await call<{ public: McpPublicAccess }>('PUT', '/mcp-access/public', { public: access })).public,
+            createKey: (key) => call<{ key: McpKeyView; secret: string }>('POST', '/mcp-access/keys', { key }),
+            updateKey: async (id, key) => (await call<{ key: McpKeyView }>('PUT', `/mcp-access/keys/${encodeURIComponent(id)}`, { key })).key,
+            revokeKey: async (id) => { await call('DELETE', `/mcp-access/keys/${encodeURIComponent(id)}`); },
         },
         chats: () => ({
             load: async (scopeId) => (await call<{ chats: EntityChatSnapshot[] }>('GET', `/chats?scope=${encodeURIComponent(scopeId)}`)).chats,

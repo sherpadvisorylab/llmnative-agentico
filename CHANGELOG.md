@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-11
+
+### Added (CR-052)
+- The page MCP in the App group (with a backend): the MCP server of the app — its address, what it exposes, how many
+  tools write — and who reaches it: the public access (only what reads; a subagent that uses a tool that writes writes
+  too), the chat of Agentico (internal) and the keys, each with its own subagents and tools, a kind and an expiry. A key
+  is shown once, when it is made; Agentico keeps only its fingerprint (sha256); revoking removes it. Subagents and Tools
+  have a column and a section "On MCP".
+- Server: `GET mcp-access` (everyone), `PUT mcp-access/public`, `POST|PUT|DELETE mcp-access/keys[/id]` (the platform),
+  `server.verifyMcpKey(app, key)`, option `mcpUrl`; backend `mcpAccess`; `createMcpAccess`, `mcpReach`, `mcpKeyExpired`.
+
 ## [0.61.1] - 2026-12-11
 
 ### Changed

@@ -181,6 +181,7 @@ export {
     createAgenticoBackend,
     AgenticoBackendError,
     type AgenticoBackend,
+    type AgenticoMcpAccessClient,
     type AgenticoActivityClient,
     type AgenticoActivityFilter,
     type AgenticoActivityOverview,
@@ -199,3 +200,6 @@ export {
     type AgenticoRunnerDefault,
     type AgenticoRole,
 } from './backend/agenticoBackend';
+// CR-052: who reaches the MCP server of the app (the page MCP).
+export { mcpKeyExpired, mcpReach } from './domain/mcpAccess';
+export type { McpAccessItems, McpAccessView, McpClientKind, McpKeyInput, McpKeyView, McpPublicAccess } from './domain/mcpAccess';
