@@ -8,7 +8,7 @@ import type { AgentSpec, AgentSpecCommand } from './agentSpec';
 import { DEFAULT_ENVELOPE } from './agentSpec';
 import type { AgentSchema } from './agentSchema';
 
-export type PackageKind = 'agent' | 'tool';
+export type PackageKind = 'agent' | 'tool' | 'workflow';
 export type ToolRuntime = 'node24' | 'python3';
 
 /** A field of the configuration a tool asks each organization for (an address, a password). */
@@ -65,7 +65,58 @@ export interface AgentPackage {
 /** CR-056: the tools an agent of the runner may use at most. */
 export const MAX_AGENT_TOOLS = 20;
 
-export type AppPackage = ToolPackage | AgentPackage;
+/** CR-057: what starts a workflow (runner 2.9). */
+export type WorkflowTrigger =
+    | { id: string; type: 'webhook'; description?: string }
+    | { id: string; type: 'schedule'; cron: string; timezone?: string; description?: string }
+    | { id: string; type: 'run'; description?: string };
+
+/**
+ * CR-057: a workflow as a package (runner 2.9): work in the background that starts by itself — from a webhook of its
+ * source, a time of the organization or a run asked. Its hooks are the only code that reads and writes the source,
+ * each in a container on the runner: `verify` (the signature of a webhook), `select` (the objects of an event, each
+ * with its key, state, input and — when the source says it — its route) and `apply` (the writes on the source from the
+ * output of the agent). The engine of the runner routes, claims, launches and applies: no model decides a step.
+ */
+export interface WorkflowPackage {
+    kind: 'workflow';
+    name: string;
+    version: string;
+    label: string;
+    description: string;
+    runtime: ToolRuntime;
+    /** The commands of the hooks, in the folder of the package (e.g. `['node', 'hooks/select.mjs']`). */
+    hooks: { verify?: string[]; select: string[]; apply?: string[] };
+    triggers: WorkflowTrigger[];
+    /** From the state of an object to the agent and command (the first whose state the object has). */
+    routing?: Array<{ state: string; agent: string; command?: string }>;
+    /** The fields of the output of an agent that say the next agent and the state of the object. */
+    handoff?: { to: string; status?: string };
+    rules?: {
+        claimMinutes?: number;
+        maxObjects?: number;
+        onError?: string;
+        chain?: boolean;
+        maxSteps?: number;
+        /** The writes of the tools of its agents wait for a person: all (`true`) or those of the tools named. */
+        holdWrites?: boolean | string[];
+        /** `apply` waits for a person. */
+        approveApply?: boolean;
+    };
+    /** The agent packages it launches: `<name>` of the app or `<app>/<name>` of another (1 to 20). */
+    agents: string[];
+    /** The tool packages it needs besides those of its agents. */
+    tools?: string[];
+    /** The hosts its hooks reach. */
+    network?: string[];
+    /** What each organization gives it (the secret of its webhook, the access to its source). */
+    config?: ToolConfigField[];
+    timeoutSeconds?: number;
+    /** The files of its hooks (the bundle the build of the app made), by path. */
+    files: Record<string, string | Uint8Array>;
+}
+
+export type AppPackage = ToolPackage | AgentPackage | WorkflowPackage;
 
 const NAME = /^[a-z][a-z0-9_-]{0,62}$/;
 const SEMVER = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
@@ -73,6 +124,11 @@ const SEMVER = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 /** Declares a tool of the app as a package (checked when Agentico starts, as the tools of CR-049). */
 export function defineToolPackage(tool: Omit<ToolPackage, 'kind'>): ToolPackage {
     return { kind: 'tool', ...tool };
+}
+
+/** CR-057: declares a workflow of the app as a package (runner 2.9). */
+export function defineWorkflowPackage(workflow: Omit<WorkflowPackage, 'kind'>): WorkflowPackage {
+    return { kind: 'workflow', ...workflow };
 }
 
 /** Declares an agent of the app as a package, written for it. */
@@ -150,6 +206,15 @@ export function packageFiles(pkg: AppPackage): Array<{ path: string; data: strin
         const manifest = { kind, ...rest, network: rest.network ?? [], config: rest.config ?? [], timeoutSeconds: rest.timeoutSeconds ?? 60 };
         return [{ path: 'agentico.json', data: JSON.stringify(manifest, null, 2) }, ...Object.entries(files).map(([path, data]) => ({ path, data }))];
     }
+    if (pkg.kind === 'workflow') {
+        const { files, kind, ...rest } = pkg;
+        const manifest = {
+            kind, ...rest, routing: rest.routing ?? [], rules: rest.rules ?? {}, tools: rest.tools ?? [],
+            network: rest.network ?? [], config: rest.config ?? [], timeoutSeconds: rest.timeoutSeconds ?? 60,
+            triggers: rest.triggers.map(({ description: _description, ...trigger }) => trigger),
+        };
+        return [{ path: 'agentico.json', data: JSON.stringify(manifest, null, 2) }, ...Object.entries(files).map(([path, data]) => ({ path, data }))];
+    }
     const commands = pkg.commands.map(({ instruction, ...command }) => ({ ...command, instruction: `prompts/${command.name}.md` }));
     const manifest = { kind: 'agent', name: pkg.name, version: pkg.version, label: pkg.label, description: pkg.description, execution: pkg.execution ?? 'model', defaults: pkg.defaults ?? {}, commands, tools: pkg.tools ?? [] };
     return [
@@ -167,6 +232,8 @@ export function checkPackage(pkg: AppPackage): string[] {
     if (pkg.kind === 'tool') {
         if (!pkg.command.length) problems.push(`${pkg.name}: command`);
         if (!['node24', 'python3'].includes(pkg.runtime)) problems.push(`${pkg.name}: runtime node24 or python3`);
+    } else if (pkg.kind === 'workflow') {
+        problems.push(...checkWorkflow(pkg));
     } else {
         if (!pkg.commands.length) problems.push(`${pkg.name}: at least one command`);
         const tools = pkg.tools ?? [];
@@ -176,6 +243,49 @@ export function checkPackage(pkg: AppPackage): string[] {
         for (const tool of tools) if (!/^([a-z0-9][a-z0-9-]{0,62}\/)?[a-z][a-z0-9_-]{0,62}$/.test(tool)) problems.push(`${pkg.name}: tool ${tool}: <name> or <app>/<name>`);
         for (const skill of Object.keys(pkg.skills ?? {})) if (!NAME.test(skill)) problems.push(`${pkg.name}: skill ${skill}: a-z, 0-9, _ and -`);
     }
+    return problems;
+}
+
+const PACKAGE_REF = /^([a-z0-9][a-z0-9-]{0,62}\/)?[a-z][a-z0-9_-]{0,62}$/;
+const CRON_FIELD = /^(\*|\d{1,2}(-\d{1,2})?)(\/\d{1,2})?(,(\*|\d{1,2}(-\d{1,2})?)(\/\d{1,2})?)*$/;
+
+/** The values of each field of a cron: minute, hour, day of the month, month, day of the week (0 and 7 are Sunday). */
+const CRON_RANGES: Array<[number, number]> = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]];
+
+/** CR-057: a cron of five fields, each value within its range (as the runner takes it). */
+export const isCron = (value: string) => {
+    const parts = value.trim().split(/\s+/);
+    return parts.length === 5 && parts.every((part, index) => {
+        if (!CRON_FIELD.test(part)) return false;
+        const [low, high] = CRON_RANGES[index];
+        return part.split(',').every((item) => {
+            const [range, step] = item.split('/');
+            if (step !== undefined && Number(step) < 1) return false;
+            return range === '*' || range.split('-').every((bound) => Number(bound) >= low && Number(bound) <= high);
+        });
+    });
+};
+
+/** CR-057: what is wrong with a workflow, as the runner would say it. */
+function checkWorkflow(pkg: WorkflowPackage): string[] {
+    const problems: string[] = [];
+    const at = (text: string) => problems.push(`${pkg.name}: ${text}`);
+    if (!['node24', 'python3'].includes(pkg.runtime)) at('runtime node24 or python3');
+    if (!pkg.label?.trim()) at('label');
+    if (!pkg.hooks?.select?.length) at('hooks.select');
+    if (!pkg.agents?.length || pkg.agents.length > 20) at('agents: 1 to 20');
+    for (const ref of [...(pkg.agents ?? []), ...(pkg.tools ?? [])]) if (!PACKAGE_REF.test(ref)) at(`${ref}: <name> or <app>/<name>`);
+    if (!pkg.triggers?.length || pkg.triggers.length > 10) at('triggers: 1 to 10');
+    const ids = new Set<string>();
+    for (const trigger of pkg.triggers ?? []) {
+        if (!/^[a-z][a-z0-9_-]{0,39}$/.test(trigger.id) || ids.has(trigger.id)) at(`trigger ${trigger.id}: a name, once`);
+        ids.add(trigger.id);
+        if (trigger.type === 'webhook' && !pkg.hooks?.verify?.length) at(`trigger ${trigger.id}: a webhook needs hooks.verify`);
+        if (trigger.type === 'schedule' && !isCron(trigger.cron)) at(`trigger ${trigger.id}: cron of 5 fields`);
+    }
+    const knows = (agent: string) => pkg.agents.some((item) => item === agent || item.endsWith(`/${agent}`) || agent.endsWith(`/${item}`));
+    for (const route of pkg.routing ?? []) if (!knows(route.agent)) at(`routing ${route.state}: ${route.agent} is not one of agents`);
+    if (pkg.rules?.chain && !pkg.handoff) at('rules.chain needs handoff');
     return problems;
 }
 
@@ -200,8 +310,12 @@ export interface PackageView {
     writes: boolean;
     /** CR-056: an agent `harness` (it works with its tools on the runner). */
     execution?: 'model' | 'harness';
-    /** CR-056: the tools of an agent, `<owner>/<name>`. */
+    /** CR-056: the tools of an agent, `<owner>/<name>`. CR-057: those a workflow needs besides its agents'. */
     tools?: string[];
+    /** CR-057: the agents of a workflow, `<owner>/<name>`. */
+    agents?: string[];
+    /** CR-057: the triggers of a workflow, as its manifest says them. */
+    triggers?: WorkflowTrigger[];
     runtime?: ToolRuntime;
     commands?: Array<{ name: string; summary: string; inputSchema: AgentSchema; outputSchema: AgentSchema }>;
     inputSchema?: AgentSchema;
@@ -209,6 +323,20 @@ export interface PackageView {
     config?: Array<ToolConfigField & { given?: boolean }>;
     /** A tool in Python of an app without a runner cannot run. */
     needsRunner?: boolean;
+}
+
+/** CR-057: a workflow switched on, for its organization: its triggers there, its applies waiting, its last runs. */
+export interface WorkflowState {
+    name: string;
+    active: boolean;
+    /** The admin of the organization changes it (its times, its addresses, a run by hand). */
+    editable: boolean;
+    triggers: Array<{ id: string; type: WorkflowTrigger['type']; enabled: boolean; url?: string; path?: string; cron?: string; default?: string; timezone?: string }>;
+    pendingApplies: Array<{ runId: string; key: string; agent: string }>;
+    runs: Array<{ runId: string; status: string; agent: string; trigger?: string; object?: string; step?: number; at: string; endedAt?: string }>;
+    runner: { id: string; name: string } | null;
+    /** The runner runs workflows (2.9). */
+    capable: boolean;
 }
 
 export interface PackagesState {

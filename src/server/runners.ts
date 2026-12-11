@@ -3,7 +3,7 @@
 // state. CR-031: with the names of the organization the platform key is paired for the app (runner 2.0) and the
 // tenant is the organization, shared with the other apps of the suite; before, it was paired with the project and
 // owned `<project>` and `<project>-…` (runner 1.2).
-import { RunnerClient, RunnerError, type RunnerActivePackages, type RunnerKey, type RunnerPackage, type RunnerPackageKind, type RunnerPairingPoll, type RunnerPairingRequest, type RunnerPermission, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord, type RunnerRunRequest, type RunnerStatus, type RunnerTenant, type RunnerToolConfigView } from '@llmnative/runner/client';
+import { RunnerClient, RunnerError, type RunnerActivePackages, type RunnerKey, type RunnerPackage, type RunnerPackageKind, type RunnerPairingPoll, type RunnerPairingRequest, type RunnerPermission, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord, type RunnerRunRequest, type RunnerStatus, type RunnerTenant, type RunnerToolConfigView, type RunnerWorkflowLaunch, type RunnerWorkflowTriggerView, type RunnerWorkflowView } from '@llmnative/runner/client';
 import { checkCoolify, CoolifyError, installOverSsh, updateOnCoolify, type InstallProgress, type SshTarget } from '@llmnative/runner/setup';
 import type { AgenticoRecords, AgenticoSecrets } from './ports';
 
@@ -115,6 +115,17 @@ export interface RunnerConnection {
     rejectRun?(runId: string, writes?: { ids?: string[]; reason?: string }): Promise<RunnerRunRecord>;
     cancelRun?(runId: string): Promise<RunnerRunRecord>;
     deleteSession?(session: string): Promise<boolean>;
+    // CR-057 (runner 2.9): the workflows — with the key of a namespace (its view, its times, its addresses, a run by
+    // hand, an apply waiting, its configuration, its runs), and with the platform key (where the app hears of them).
+    runs?(filter?: { status?: RunnerRunRecord['status']; since?: string; limit?: number; origin?: string }): Promise<RunnerRunRecord[]>;
+    tenantWorkflow?(name: string): Promise<RunnerWorkflowView>;
+    setWorkflowSchedules?(name: string, set: { timezone?: string | null; schedules?: Record<string, string | false | null> }): Promise<RunnerWorkflowTriggerView[]>;
+    rotateWebhook?(name: string, trigger: string): Promise<RunnerWorkflowView>;
+    decideApply?(name: string, runId: string, approved: boolean, reason?: string): Promise<RunnerWorkflowView>;
+    runWorkflow?(name: string, event: Record<string, unknown>, trigger?: string): Promise<RunnerWorkflowLaunch>;
+    workflowConfig?(name: string): Promise<RunnerToolConfigView>;
+    setWorkflowConfig?(name: string, values: Record<string, string | null>): Promise<RunnerToolConfigView>;
+    setNotify?(set: { url: string | null; secret?: string }): Promise<{ url: string | null; secret?: string }>;
 }
 
 /** CR-034: an update of a runner by itself (runner 2.5): running, done, or failed with why (the previous version back). */

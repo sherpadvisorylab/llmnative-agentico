@@ -39,8 +39,8 @@ export type { McpAccessItems, McpAccessView, McpClientKind, McpKeyInput, McpKeyV
 export { MCP_COMMAND_SEPARATOR, MCP_PROTOCOL_VERSIONS, agentWrites, createMcpEndpoint, type McpEndpoint } from './mcpEndpoint';
 export type { McpCatalog } from '../domain/mcpAccess';
 // CR-054: the packages of the app on its runners (runner 2.7): declared, packed, brought to the runners, switched on per organization.
-export { PACKAGE_ACTIVATION, PACKAGE_SYNC, PackagesError, createPackages, type AgenticoPackages } from './packages';
+export { PACKAGE_ACTIVATION, PACKAGE_SYNC, PackagesError, WORKFLOW_SYNC, createPackages, notifySecret, type AgenticoPackages } from './packages';
 export { digestOf, packPackage, tarOf } from './packing';
 export { mcpPackageId, type McpRemotePackages } from './mcpEndpoint';
-export { activationKey, agentPackageOf, checkPackage, defineAgentPackage, defineToolPackage, envelopeOf, isActive, packageFiles, packageName, packageVersion } from '../domain/runnerPackages';
-export type { AgentPackage, AppPackage, PackageKind, PackageSyncReport, PackageView, PackagesState, ToolConfigField, ToolPackage, ToolRuntime } from '../domain/runnerPackages';
+export { activationKey, agentPackageOf, checkPackage, defineAgentPackage, defineToolPackage, defineWorkflowPackage, envelopeOf, isActive, isCron, packageFiles, packageName, packageVersion } from '../domain/runnerPackages';
+export type { AgentPackage, AppPackage, PackageKind, PackageSyncReport, PackageView, PackagesState, ToolConfigField, ToolPackage, ToolRuntime, WorkflowPackage, WorkflowState, WorkflowTrigger } from '../domain/runnerPackages';

@@ -9,6 +9,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-12
+
+### Added (CR-057, runner 2.9)
+- Workflows as packages of the app: `defineWorkflowPackage({ name, version, label, description, runtime, hooks: { verify?,
+  select, apply? }, files, triggers, routing?, handoff?, rules?, agents, tools?, network?, config?, timeoutSeconds? })`.
+  `PackageKind` adds `workflow`; `packageFiles` writes its manifest as the runner takes it (trigger descriptions
+  stay in the app), `checkPackage` says what the runner would refuse (a webhook without `verify`, a trigger named
+  twice, a cron out of range, routing to an agent it does not launch, `rules.chain` without `handoff`). `isCron`.
+- Switching a workflow on switches on the agents it launches and the tools they and it use, once confirmed
+  (`needs-confirmation` with `switchOn`); the configuration of those tools first (`needs-config`); a refusal of the
+  runner (`workflow-incomplete` with `problems`) leaves everything as it was. Switching off an agent or a tool an
+  active workflow uses asks to confirm (`workflows`) and switches the workflow off too. The runner gets
+  `{ agents, tools, workflows }`.
+- A **Workflows** tab in the settings (App group): each workflow with its sub agents, its triggers, the address of a
+  webhook to copy and make again, the times of a schedule and their zone, *Launch now* with an event, its last runs.
+  Every member sees it; only an admin switches it on, configures it and changes it (addresses never reach a member).
+- Server: `GET /packages/workflows/<owner>/<name>`, `PUT …/schedules`, `POST …/webhooks/<trigger>/rotate`,
+  `POST …/launch` (admin); `/packages/config/<owner>/<name>?kind=workflow`; client `backend.packages.workflow`,
+  `setWorkflowSchedules`, `rotateWebhook`, `launchWorkflow`, `toolConfig(name, kind)`.
+- The runs of the workflows on the activity log, which every member of the organization sees (caller
+  `trigger`, `workflow:<workflow>:<trigger>`, the object in `context.refs`): told by the runner with a signed
+  notification at `<publicUrl>/runner-events/<app>/<runner>` (new option `publicUrl`; HMAC with a secret kept in the
+  secrets, five minutes of tolerance, any host), and read again from the runner when the activity is opened
+  (`since`, at most once a minute) — no connection kept open. An `apply` waiting for a person (`rules.approveApply`)
+  is a write held: in the queue and on the card, decided on the runner.
+
+### Changed
+- A run launched in the background from the chat finishes by itself: its writes run (`writes: "auto"`), kept in the run.
+- `@llmnative/runner` ^2.9.0.
+
 ## [0.66.0] - 2026-12-11
 
 ### Added (CR-056, runner 2.8)

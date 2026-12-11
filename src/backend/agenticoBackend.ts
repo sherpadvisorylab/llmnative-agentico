@@ -14,7 +14,7 @@ import type { EntityChatBackend, EntityChatSnapshot } from '../domain/entityChat
 import type { AgenticoRoutingChanges, AgenticoRoutingStore } from '../domain/routing';
 import type { McpAccessView, McpKeyInput, McpKeyView, McpPublicAccess } from '../domain/mcpAccess';
 import type { AgentDefaults } from '../domain/agentSpec';
-import type { PackageKind, PackagesState, PackageSyncReport } from '../domain/runnerPackages';
+import type { PackageKind, PackagesState, PackageSyncReport, WorkflowState } from '../domain/runnerPackages';
 
 export type AgenticoRole = 'platform' | 'admin' | 'member';
 /**
@@ -105,12 +105,23 @@ export interface AgenticoMcpAccessClient {
 /** CR-054: the packages of the app and of the runner for the organization (the pages Sub agents and Tools). */
 export interface AgenticoPackagesClient {
     get(): Promise<PackagesState>;
-    /** Refused with `needs-config` (`details.fields`) or `needs-confirmation` (`details.agents`: confirm to go on). */
+    /**
+     * Refused with `needs-config` (`details.fields`), `needs-confirmation` (`details.agents`, `details.workflows` going
+     * off with it, or `details.switchOn` going on with a workflow: confirm to go on) or `workflow-incomplete` (`details.problems`).
+     */
     setActive(kind: PackageKind, name: string, active: boolean, confirm?: boolean): Promise<PackagesState>;
-    /** Which fields of a tool are given (never their values). */
-    toolConfig(name: string): Promise<AgenticoToolConfig>;
+    /** Which fields of a tool (CR-057: or of a workflow) are given (never their values). */
+    toolConfig(name: string, kind?: 'tool' | 'workflow'): Promise<AgenticoToolConfig>;
     /** A value per field; null removes it, a missing field is kept. */
-    setToolConfig(name: string, values: Record<string, string | null>): Promise<AgenticoToolConfig>;
+    setToolConfig(name: string, values: Record<string, string | null>, kind?: 'tool' | 'workflow'): Promise<AgenticoToolConfig>;
+    /** CR-057: a workflow for the organization: its triggers (their addresses for its admin), its last runs. */
+    workflow?(name: string): Promise<WorkflowState>;
+    /** CR-057: its times: an expression of its own, off (`false`), the manifest's (`null`); its zone (`null`: the organization's). */
+    setWorkflowSchedules?(name: string, set: { timezone?: string | null; schedules?: Record<string, string | false | null> }): Promise<WorkflowState>;
+    /** CR-057: a new address for a webhook (the old one no longer answers). */
+    rotateWebhook?(name: string, trigger: string): Promise<WorkflowState>;
+    /** CR-057: starts it by hand with an event (its trigger `run`). */
+    launchWorkflow?(name: string, event: Record<string, unknown>, trigger?: string): Promise<{ launched: Array<{ key: string; runId: string; agent: string }>; skipped: Array<{ key: string; reason: string }> }>;
     run(kind: PackageKind, name: string, input: Record<string, unknown>, command?: string): Promise<AgentRun>;
     /** The platform sends the packages of the app to its runners again. */
     sync(): Promise<PackageSyncReport[]>;
@@ -288,6 +299,8 @@ export interface AgenticoActivityClient {
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** The path of a package (`<owner>/<name>`) in an address. */
+const packagePath = (name: string) => name.split('/').map(encodeURIComponent).join('/');
 
 export function createAgenticoBackend(options: AgenticoBackendOptions): AgenticoBackend {
     const base = options.baseUrl.replace(/\/+$/, '');
@@ -441,8 +454,12 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
         packages: {
             get: () => call<PackagesState>('GET', '/packages'),
             setActive: (kind, name, active, confirm) => call<PackagesState>('PUT', '/packages/active', { kind, name, active, ...(confirm ? { confirm: true } : {}) }),
-            toolConfig: (name) => call<AgenticoToolConfig>('GET', `/packages/config/${name.split('/').map(encodeURIComponent).join('/')}`),
-            setToolConfig: (name, values) => call<AgenticoToolConfig>('PUT', `/packages/config/${name.split('/').map(encodeURIComponent).join('/')}`, { values }),
+            toolConfig: (name, kind) => call<AgenticoToolConfig>('GET', `/packages/config/${packagePath(name)}${kind === 'workflow' ? '?kind=workflow' : ''}`),
+            setToolConfig: (name, values, kind) => call<AgenticoToolConfig>('PUT', `/packages/config/${packagePath(name)}${kind === 'workflow' ? '?kind=workflow' : ''}`, { values }),
+            workflow: async (name) => (await call<{ workflow: WorkflowState }>('GET', `/packages/workflows/${packagePath(name)}`)).workflow,
+            setWorkflowSchedules: async (name, set) => (await call<{ workflow: WorkflowState }>('PUT', `/packages/workflows/${packagePath(name)}/schedules`, set)).workflow,
+            rotateWebhook: async (name, trigger) => (await call<{ workflow: WorkflowState }>('POST', `/packages/workflows/${packagePath(name)}/webhooks/${encodeURIComponent(trigger)}/rotate`, {})).workflow,
+            launchWorkflow: (name, event, trigger) => call('POST', `/packages/workflows/${packagePath(name)}/launch`, { event, ...(trigger ? { trigger } : {}) }),
             run: async (kind, name, input, command) => (await call<{ run: AgentRun }>('POST', '/packages/run', { kind, name, input, ...(command ? { command } : {}) })).run,
             sync: async () => (await call<{ reports: PackageSyncReport[] }>('POST', '/packages/sync')).reports,
             launch: async (request) => (await call<{ run: AgentRun }>('POST', '/packages/runs', request)).run,

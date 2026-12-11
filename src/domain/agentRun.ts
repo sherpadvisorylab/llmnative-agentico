@@ -102,6 +102,8 @@ export interface AgentWrite {
     output?: unknown;
     error?: string;
     reason?: string;
+    /** CR-057: it ran by itself (a run in the background with `writes: auto`), kept in the run. */
+    approvedBy?: 'auto';
 }
 
 /** CR-056: where a run on the runner is: its id there, the runner, the work area it uses (an agent `harness`). */

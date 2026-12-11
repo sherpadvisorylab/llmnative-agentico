@@ -9,6 +9,7 @@ import React, { useEffect, useState } from 'react';
 import { AIConnections, Badge, Icon, LoadingButton, ActionButton, Modal, Tab, TabGroup, TabItem, interpolate, useI18n } from '@llmnative/react';
 import { AgenticoPagesSettings, AgenticoSubagentsSettings, AgenticoToolsSettings } from './AgenticoRoutingSettings';
 import { AgenticoMcpSettings } from './AgenticoMcpSettings';
+import { AgenticoPackagesSection } from './AgenticoPackagesSection';
 import { getSubagentRegistry } from '../domain/subagentRegistry';
 import { useAgenticoI18n } from '../i18n';
 import { useAgenticoSettings, type AgenticoPanelTab } from './AgenticoSettingsContext';
@@ -38,6 +39,7 @@ const TAB_ICONS: Record<string, string> = {
     chats: 'message-square',
     subagents: 'bot',
     tools: 'wrench',
+    workflows: 'workflow',
     pages: 'map',
     mcp: 'network',
 };
@@ -117,6 +119,8 @@ export function AgenticoSettingsModal() {
     const app: Entry[] = hasAgents ? [
         { id: 'subagents', label: t.settingsSubagents, node: <AgenticoSubagentsSettings onStack={setStacked} /> },
         { id: 'tools', label: t.settingsTools, node: <AgenticoToolsSettings onStack={setStacked} /> },
+        // CR-057: the workflows of the app and of the runner (when the server of Agentico has the packages).
+        ...(backend?.packages ? [{ id: 'workflows' as const, label: t.settingsWorkflows, node: <AgenticoPackagesSection kind="workflow" showEmpty onStack={setStacked} /> }] : []),
         { id: 'pages', label: t.settingsPages, node: <AgenticoPagesSettings onStack={setStacked} /> },
         // CR-052: the MCP server of the app and who reaches it.
         ...(backend?.mcpAccess ? [{ id: 'mcp' as const, label: t.settingsMcp, node: <AgenticoMcpSettings onStack={setStacked} /> }] : []),

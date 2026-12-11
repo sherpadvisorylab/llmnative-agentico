@@ -62,13 +62,13 @@
 | [CR-054](#cr-054--pacchetti-sul-runner-registrazione-catalogo-con-lo-switch-attivo-lancio-sul-runner) | Pacchetti sul runner: registrazione, catalogo con lo switch Attivo, lancio sul runner | Alta | runner 2.7.0, CR-053 | 🔄 |
 | [CR-055](#cr-055--i-pacchetti-di-altre-app-nella-chat) | I pacchetti di altre app nella chat | Alta | CR-054 | 🔄 |
 | [CR-056](#cr-056--agenti-con-tools-sul-runner-lanci-in-background-dalla-chat-approvazioni) | Agenti con tools sul runner, lanci in background dalla chat, approvazioni | Alta | CR-055, runner 2.8.0 | 🔄 |
-| [CR-057](#cr-057--workflow-e-trigger-come-pacchetti-dellapp-attivazione-per-organizzazione-esiti-nel-registro) | Workflow e trigger come pacchetti dell'app, attivazione per organizzazione, esiti nel registro | Alta | CR-056, runner 2.9.0 | ⬜ |
+| [CR-057](#cr-057--workflow-e-trigger-come-pacchetti-dellapp-attivazione-per-organizzazione-esiti-nel-registro) | Workflow e trigger come pacchetti dell'app, attivazione per organizzazione, esiti nel registro | Alta | CR-056, runner 2.9.0 | 🔄 |
 
 ---
 
 ## CR-057 — Workflow e trigger come pacchetti dell'app, attivazione per organizzazione, esiti nel registro
 
-**Stato:** ⬜ todo
+**Stato:** 🔄 in progress (implementata in 0.67.0 il 12/12/2026; da pubblicare e provare con un runner vero)
 **Priorità:** Alta
 **Dipende da:** CR-056 (0.66.0), runner 2.9.0
 **Fase:** A3 del runner a pacchetti (`docs/architettura-runner-pacchetti.md` §15)
@@ -182,6 +182,32 @@ Agentico non usa ancora niente di tutto questo:
 - [ ] AC7 — Con un runner 2.8 tutto resta come in 0.66.
 
 ---
+
+### Implementazione (0.67.0, 12/12/2026)
+
+- **Dominio** (`domain/runnerPackages.ts`): `WorkflowPackage`, `defineWorkflowPackage`, `WorkflowTrigger`,
+  `WorkflowState`; `packageFiles` scrive il manifest con i default del runner (senza le descrizioni dei trigger);
+  `checkWorkflow` dentro `checkPackage`; `isCron` controlla forma e intervalli dei cinque campi.
+- **Servizio** (`server/packages.ts`): catalogo e `viewOf` per i workflow (agenti, tools, trigger, configurazione
+  data); `setActive` con la cascata (`switchOn`, `workflows`, `needs-config` dei tools, `workflow-incomplete` che
+  ripristina la scelta); `giveActive` manda `workflows`; `toolConfig`/`setToolConfig` con `kind`; `workflow`,
+  `setSchedules`, `rotateWebhook`, `launchWorkflow`; `notified` (firma HMAC su `<timestamp>.<body>`, 300 s di
+  tolleranza, organizzazione legata al runner, lettura del run) e `resync` (`runs({ origin: 'workflow', since })`, una
+  volta al minuto, `since` in `agentico_workflow_sync`); `trackRun` crea la riga del registro con caller
+  `workflow:<wf>:<trigger>` e `context.refs`; `apply` in attesa diventa una scrittura trattenuta (`id: apply`) decisa
+  con `decideApply`; i lanci in background dalla chat partono con `writes: 'auto'`; `setNotify` alla
+  sincronizzazione, segreto in `runner/<runner>/notify/<app>`.
+- **Server** (`server/server.ts`): opzione `publicUrl`; route pubblica `POST <basePath>/runner-events/<app>/<runner>`
+  prima dell'identità; `kindOf` accetta `workflow`; route dei workflow (GET per tutti, il resto admin); la lista del
+  registro rilegge i run dei workflow (al più 3 s di attesa). `activity.ts`: le righe dei workflow sono visibili a
+  ogni membro dell'organizzazione.
+- **Client e UI**: `backend.packages.workflow`, `setWorkflowSchedules`, `rotateWebhook`, `launchWorkflow`; scheda
+  **Workflow** (`AgenticoPackagesSection kind="workflow"` + `AgenticoWorkflowDetails`), conferma "Accendi tutto";
+  testi in it, en, de.
+- **Test**: 63 file / 368 test. Server: manifest e controlli, cascata e rifiuto del runner, notifica firmata (firma
+  sbagliata, vecchia, runner sconosciuto, doppia), rilettura senza indirizzo pubblico, `apply` approvato dalla coda,
+  scheda del workflow per membro e admin. UI: accensione con conferma, indirizzo e nuovo indirizzo, Lancia ora, vista
+  del membro, nessun workflow.
 
 ## CR-056 — Agenti con tools sul runner, lanci in background dalla chat, approvazioni
 

@@ -5,7 +5,8 @@ import { DataProvider, I18nProvider, MockDataProvider } from '@llmnative/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AgenticoBackendError, AgenticoProvider, createAgenticoBackend, type AgenticoBackend, type AgenticoRouting } from '../../src';
 import { AgenticoPagesSettings, AgenticoSubagentsSettings, AgenticoToolsSettings } from '../../src/presentation/AgenticoRoutingSettings';
-import type { PackagesState, PackageView } from '../../src/domain/runnerPackages';
+import type { PackagesState, PackageView, WorkflowState } from '../../src/domain/runnerPackages';
+import { AgenticoPackagesSection } from '../../src/presentation/AgenticoPackagesSection';
 import type { AgentSchema } from '../../src/domain/agentSchema';
 
 // CR-054: the packages on the runner under the Sub agents and the Tools — on and off for the organization, the
@@ -131,5 +132,85 @@ describe('the packages in the Pages (CR-055)', () => {
         await backend.packages!.setActive('agent', 'crm/classifier', true);
         render(<AgenticoPagesSettings />, { wrapper: wrapOffering });
         expect(await screen.findByText('Classifier · crm')).toBeTruthy();
+    });
+});
+
+describe('the workflows (CR-057)', () => {
+    const flow: PackageView = {
+        kind: 'workflow', name: 'cms/triage', owner: 'cms', own: true, version: '1.0.0', label: 'Triage', description: 'Triages the issues.',
+        status: 'ready', active: false, writes: false, runtime: 'node24', agents: ['cms/classifier'], tools: ['cms/read_sitemap'],
+        triggers: [{ id: 'github', type: 'webhook' }, { id: 'nightly', type: 'schedule', cron: '0 2 * * *' }, { id: 'manual', type: 'run' }],
+    };
+    function workflowBackend(editable = true) {
+        const { backend, client } = fakeBackend(editable);
+        let state: PackagesState = { packages: [flow], runner: { id: 'r1', name: 'Runner A' }, editable };
+        const workflowState = (active: boolean): WorkflowState => ({
+            name: 'cms/triage', active, editable, capable: true, runner: { id: 'r1', name: 'Runner A' }, pendingApplies: [],
+            triggers: [
+                { id: 'github', type: 'webhook', enabled: true, ...(editable ? { url: 'https://runner.test/hooks/wh_1', path: '/hooks/wh_1' } : {}) },
+                { id: 'nightly', type: 'schedule', enabled: true, cron: '0 2 * * *', default: '0 2 * * *' },
+                { id: 'manual', type: 'run', enabled: true },
+            ],
+            runs: [{ runId: 'run_1', status: 'ok', agent: 'cms/classifier', trigger: 'github', object: 'issue-7', at: '2026-12-12T10:00:00.000Z' }],
+        });
+        const extra = {
+            get: vi.fn(async () => state),
+            setActive: vi.fn(async (kind: string, name: string, active: boolean, confirm?: boolean) => {
+                if (active && !confirm) throw new AgenticoBackendError(409, 'needs-confirmation', { switchOn: ['cms/classifier'] });
+                state = { ...state, packages: state.packages.map((pkg) => (pkg.name === name && pkg.kind === kind ? { ...pkg, active } : pkg)) };
+                return state;
+            }),
+            workflow: vi.fn(async () => workflowState(Boolean(state.packages[0].active))),
+            rotateWebhook: vi.fn(async () => workflowState(true)),
+            setWorkflowSchedules: vi.fn(async () => workflowState(true)),
+            launchWorkflow: vi.fn(async () => ({ launched: [{ key: 'issue-9', runId: 'run_2', agent: 'cms/classifier' }], skipped: [] })),
+        };
+        Object.assign(client, extra);
+        return { backend, client: client as typeof client & typeof extra };
+    }
+
+    it('switched on with what it uses, once confirmed; its runs, the address of its webhook, launched by hand', async () => {
+        const { backend, client } = workflowBackend();
+        render(<AgenticoPackagesSection kind="workflow" showEmpty />, { wrapper: wrap(backend) });
+        fireEvent.click(await screen.findByText('Triage'));
+        const dialog = await screen.findByRole('dialog', { name: 'Triage' });
+        expect(await within(dialog).findByText('https://runner.test/hooks/wh_1')).toBeTruthy();
+        expect(dialog.textContent).toContain('cms/classifier');
+        expect(dialog.querySelector('[data-section="runs"]')!.textContent).toContain('issue-7');
+        fireEvent.click(within(dialog).getByRole('button', { name: 'New address' }));
+        await waitFor(() => expect(client.rotateWebhook).toHaveBeenCalledWith('cms/triage', 'github'));
+
+        fireEvent.click(within(dialog).getByLabelText('Active'));
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+        expect(await within(dialog).findByText(/Switching it on also switches on: cms\/classifier/)).toBeTruthy();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Switch on all' }));
+        await waitFor(() => expect(client.setActive).toHaveBeenLastCalledWith('workflow', 'cms/triage', true, true));
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+        fireEvent.click(screen.getByText('Triage'));
+        const again = await screen.findByRole('dialog', { name: 'Triage' });
+        const launch = await waitFor(() => again.querySelector('[data-section="launch"]')!);
+        fireEvent.click(within(launch as HTMLElement).getByRole('button', { name: 'Launch now' }));
+        await waitFor(() => expect(client.launchWorkflow).toHaveBeenCalledWith('cms/triage', {}));
+        expect(await within(again).findByText(/1 launched, 0 skipped/)).toBeTruthy();
+    });
+
+    it('a member sees it and its runs, without addresses or changes', async () => {
+        const { backend } = workflowBackend(false);
+        render(<AgenticoPackagesSection kind="workflow" showEmpty />, { wrapper: wrap(backend) });
+        fireEvent.click(await screen.findByText('Triage'));
+        const dialog = await screen.findByRole('dialog', { name: 'Triage' });
+        expect(await within(dialog).findByText('issue-7')).toBeTruthy();
+        expect(dialog.textContent).toContain('Only an admin of the organization');
+        expect(within(dialog).queryByRole('button', { name: 'New address' })).toBeNull();
+        expect(dialog.querySelector('[data-section="launch"]')).toBeNull();
+        expect(dialog.textContent).not.toContain('/hooks/');
+    });
+
+    it('none: said so', async () => {
+        const { backend, client } = workflowBackend();
+        client.get.mockResolvedValue({ packages: [], runner: { id: 'r1', name: 'Runner A' }, editable: true });
+        render(<AgenticoPackagesSection kind="workflow" showEmpty />, { wrapper: wrap(backend) });
+        expect(await screen.findByText(/No workflows/)).toBeTruthy();
     });
 });

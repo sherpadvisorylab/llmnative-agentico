@@ -163,7 +163,8 @@ export function createActivity(options: AgentActivityOptions) {
     const visible = (row: { context?: AgentRunContext; organization?: string; caller?: AgentActivity['caller'] }, viewer: AgentActivityViewer) => {
         const organization = row.context ? row.context.organization : row.organization;
         if (!viewer.platform && organization !== viewer.organization) return false;
-        if (viewer.user && row.caller && (row.caller.kind === 'trigger' || row.caller.id !== viewer.user)) return false;
+        // CR-057: the runs of a workflow are of the organization: every member sees them.
+        if (viewer.user && row.caller && !(row.caller.kind === 'trigger' && row.caller.id.startsWith('workflow:')) && (row.caller.kind === 'trigger' || row.caller.id !== viewer.user)) return false;
         return true;
     };
 

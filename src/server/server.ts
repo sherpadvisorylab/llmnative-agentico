@@ -69,6 +69,12 @@ export type AgenticoServerOptions = {
      * public access of its page MCP). Absent: no endpoint.
      */
     mcpApp?: string;
+    /**
+     * CR-057: the address of this handler (its `basePath` included) as the runners reach it, e.g.
+     * `https://app.example.com/api/agentico`. A runner tells the runs of the workflows at
+     * `<publicUrl>/runner-events/<app>/<runner>` (signed); absent, they are only read again from the runner.
+     */
+    publicUrl?: string;
     adapter?: AdapterFactory;
     fetch?: typeof fetch;
     connectRunner?: (url: string, key?: string) => RunnerConnection;
@@ -207,7 +213,19 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
     const packagesOf = (app: string): AgenticoPackages => {
         let service = packageServices.get(app);
         if (!service) {
-            service = createPackages({ app, declared: declaredPackages, fleet: fleetOf(app), records, activity, ...(options.now ? { now: () => new Date(options.now!()) } : {}), log });
+            const publicUrl = options.publicUrl?.replace(/\/+$/, '');
+            service = createPackages({
+                app, declared: declaredPackages, fleet: fleetOf(app), records, activity, secrets,
+                ...(publicUrl ? { notifyUrl: (runnerId: string) => `${publicUrl}/runner-events/${encodeURIComponent(app)}/${encodeURIComponent(runnerId)}` } : {}),
+                organizationOf: (key: string) => {
+                    try {
+                        return naming === 'legacy' ? tenantOf(app, key) : key === app ? undefined : key;
+                    } catch {
+                        return undefined;
+                    }
+                },
+                ...(options.now ? { now: () => new Date(options.now!()) } : {}), log,
+            });
             packageServices.set(app, service);
         }
         return service;
@@ -512,6 +530,8 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                     ...(query('trials') === 'true' ? { trials: true } : {}),
                     ...(query('limit') ? { limit: Number(query('limit')) || 100 } : {}),
                 };
+                // CR-057: the runs the workflows made by themselves since the last read (nobody may have been told).
+                await Promise.race([packagesOf(scope.app).resync(scope.key), new Promise((done) => setTimeout(done, 3000))]);
                 return json(200, { activity: await activity.list(viewer, filter) });
             }
             const row = subId ? await activity.get(subId, viewer) : null;
@@ -1189,7 +1209,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             void service.ensureSettled();
             const admin = RANK[identity.role] >= RANK.admin;
             const kindOf = (value: unknown): PackageKind => {
-                if (value !== 'agent' && value !== 'tool') throw new HttpError(400, 'kind: agent or tool');
+                if (value !== 'agent' && value !== 'tool' && value !== 'workflow') throw new HttpError(400, 'kind: agent, tool or workflow');
                 return value;
             };
             const nameOf = (value: unknown) => {
@@ -1210,12 +1230,41 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             if (id === 'config' && sub && subId && !parts[4]) {
                 need(identity, 'admin');
                 const name = nameOf(`${sub}/${subId}`);
-                if (method === 'GET') return json(200, await service.toolConfig(own, name));
+                // CR-057: the values of a workflow (`?kind=workflow`), as those of a tool.
+                const configKind = url.searchParams.get('kind') === 'workflow' ? 'workflow' as const : 'tool' as const;
+                if (method === 'GET') return json(200, await service.toolConfig(own, name, configKind));
                 if (method === 'PUT') {
                     const given = (await body(request)).values;
                     if (!given || typeof given !== 'object' || Array.isArray(given)) throw new HttpError(400, 'values');
                     const values = Object.fromEntries(Object.entries(given as Record<string, unknown>).filter(([, value]) => value === null || typeof value === 'string')) as Record<string, string | null>;
-                    return json(200, await service.setToolConfig(own, name, values));
+                    return json(200, await service.setToolConfig(own, name, values, configKind));
+                }
+            }
+            // CR-057: a workflow: every member sees it (its triggers, its last runs); its admin changes its times, makes a
+            // new address for a webhook, starts it by hand.
+            if (id === 'workflows' && sub && subId) {
+                const name = nameOf(`${sub}/${subId}`);
+                const [, , , , what, trigger, action] = parts;
+                if (!what && method === 'GET') return json(200, { workflow: await service.workflow(own, name, admin) });
+                if (what === 'schedules' && !trigger && method === 'PUT') {
+                    need(identity, 'admin');
+                    const given = await body(request);
+                    const set: { timezone?: string | null; schedules?: Record<string, string | false | null> } = {};
+                    if (given.timezone === null || typeof given.timezone === 'string') set.timezone = given.timezone as string | null;
+                    if (given.schedules && typeof given.schedules === 'object' && !Array.isArray(given.schedules)) {
+                        set.schedules = Object.fromEntries(Object.entries(given.schedules as Record<string, unknown>).filter(([, value]) => value === null || value === false || typeof value === 'string')) as Record<string, string | false | null>;
+                    }
+                    return json(200, { workflow: await service.setSchedules(own, name, set, identity.user.id) });
+                }
+                if (what === 'webhooks' && trigger && action === 'rotate' && !parts[7] && method === 'POST') {
+                    need(identity, 'admin');
+                    return json(200, { workflow: await service.rotateWebhook(own, name, trigger, identity.user.id) });
+                }
+                if (what === 'launch' && !trigger && method === 'POST') {
+                    need(identity, 'admin');
+                    const given = await body(request);
+                    const event = given.event && typeof given.event === 'object' && !Array.isArray(given.event) ? given.event as Record<string, unknown> : {};
+                    return json(202, await service.launchWorkflow(own, name, event, { ...(typeof given.trigger === 'string' ? { trigger: given.trigger } : {}), by: identity.user.id }));
                 }
             }
             if (id === 'run' && !sub && method === 'POST') {
@@ -1422,6 +1471,20 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 } catch (error) {
                     log('agentico mcp error', { error: error instanceof Error ? error.name : 'error' });
                     return json(500, { jsonrpc: '2.0', id: null, error: { code: -32603, message: 'failed' } });
+                }
+            }
+            // CR-057: a runner tells the runs of the workflows of an app: its signature says who it is, no person.
+            const told = /^\/runner-events\/([a-z0-9][a-z0-9-]{0,62})\/([^/]{1,120})$/.exec(path);
+            if (told && request.method === 'POST') {
+                try {
+                    const raw = await request.text();
+                    if (raw.length > 1_000_000) return json(413, { error: 'too large' });
+                    await packagesOf(told[1]).notified(decodeURIComponent(told[2]), raw, { timestamp: request.headers.get('x-runner-timestamp'), signature: request.headers.get('x-runner-signature') });
+                    return new Response(null, { status: 204 });
+                } catch (error) {
+                    if (error instanceof PackagesError) return json(error.code === 'invalid' ? 400 : error.code === 'not-found' ? 404 : 409, { error: error.message });
+                    log('runner event failed', { error: error instanceof Error ? error.message : 'error' });
+                    return json(502, { error: 'failed' });
                 }
             }
             try {

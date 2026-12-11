@@ -11,6 +11,7 @@ import { useAgenticoSettings } from './AgenticoSettingsContext';
 import { SaveFooter, useDirty } from './saveState';
 import { FieldTable, fieldsOf } from './schemaFieldTable';
 import { reloadChatPackages } from '../domain/chatPackages';
+import { AgenticoWorkflowDetails } from './AgenticoWorkflowDetails';
 
 const errorOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -45,21 +46,22 @@ function StateBadges({ t, pkg }: { t: AgenticoDict; pkg: PackageView }) {
 }
 
 /** The packages of one kind on the runner; nothing when the backend has none (an app without runner 2.7). */
-export function AgenticoPackagesSection({ kind, onStack }: { kind: PackageKind; onStack?: (open: boolean) => void }) {
+export function AgenticoPackagesSection({ kind, onStack, showEmpty = false }: { kind: PackageKind; onStack?: (open: boolean) => void; showEmpty?: boolean }) {
     const t = useAgenticoI18n();
     const { client, state, setState, error, reload } = usePackages();
     const [editing, setEditing] = useState<string | null>(null);
     const open = (name: string | null) => { setEditing(name); onStack?.(name !== null); };
     if (!client) return null;
     const packages = (state?.packages ?? []).filter((pkg) => pkg.kind === kind);
-    if (!error && !packages.length && state?.runner) return null;
+    if (!error && !packages.length && state?.runner && !showEmpty) return null;
     if (!error && !state) return null;
     const current = packages.find((pkg) => pkg.name === editing);
 
     return (
         <section className="flex flex-col gap-2" data-section="packages" data-kind={kind}>
-            <h4 className="mt-2 text-sm font-semibold">{t.packagesTitle}</h4>
-            <p className="text-xs text-muted-foreground">{kind === 'agent' ? t.packagesIntroAgents : t.packagesIntroTools}</p>
+            {kind !== 'workflow' && <h4 className="mt-2 text-sm font-semibold">{t.packagesTitle}</h4>}
+            <p className="text-xs text-muted-foreground">{kind === 'agent' ? t.packagesIntroAgents : kind === 'tool' ? t.packagesIntroTools : t.workflowsIntro}</p>
+            {kind === 'workflow' && state && !packages.length && <p className="text-xs text-muted-foreground">{t.workflowsEmpty}</p>}
             {error && <Alert variant="danger">{interpolate(t.packagesLoadError, { error })}</Alert>}
             {state && !state.runner && <p className="text-xs text-muted-foreground">{t.packagesNoRunner}</p>}
             {packages.length > 0 && (
@@ -118,14 +120,14 @@ function PackageModal({ t, pkg, editable, onSaved, onClose }: {
     const [active, setActive] = useState(pkg.active);
     const [values, setValues] = useState<Record<string, string>>({});
     const [errors, setErrors] = useState<string[]>([]);
-    const [confirming, setConfirming] = useState<string[] | null>(null);
+    const [confirming, setConfirming] = useState<{ text: string; on: boolean } | null>(null);
     const typed = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ''));
     const dirty = useDirty({ active, typed });
 
     const save = async (confirm = false) => {
         setErrors([]);
         try {
-            if (Object.keys(typed).length) await client.setToolConfig(pkg.name, typed);
+            if (Object.keys(typed).length) await (pkg.kind === 'workflow' ? client.setToolConfig(pkg.name, typed, 'workflow') : client.setToolConfig(pkg.name, typed));
             const next = active !== pkg.active ? await client.setActive(pkg.kind, pkg.name, active, confirm) : undefined;
             onSaved(next);
             // CR-055: the chat offers what is on now.
@@ -133,7 +135,19 @@ function PackageModal({ t, pkg, editable, onSaved, onClose }: {
             onClose();
         } catch (error) {
             if (error instanceof AgenticoBackendError && error.code === 'needs-confirmation') {
-                setConfirming(Array.isArray(error.details.agents) ? error.details.agents.map(String) : []);
+                const list = (value: unknown) => (Array.isArray(value) ? value.map(String) : []);
+                // CR-057: a workflow on switches on what it uses; an agent or a tool off switches off the workflows using it.
+                const on = list(error.details.switchOn);
+                const agents = list(error.details.agents);
+                const workflows = list(error.details.workflows);
+                setConfirming(on.length
+                    ? { on: true, text: interpolate(t.packagesNeedsConfirmationOn, { items: on.join(', ') }) }
+                    : { on: false, text: [agents.length ? interpolate(t.packagesNeedsConfirmation, { agents: agents.join(', ') }) : '', workflows.length ? interpolate(t.packagesNeedsConfirmationWorkflows, { workflows: workflows.join(', ') }) : ''].filter(Boolean).join(' ') });
+                return;
+            }
+            if (error instanceof AgenticoBackendError && error.code === 'workflow-incomplete') {
+                const problems = Array.isArray(error.details.problems) ? error.details.problems.map(String) : [];
+                setErrors([interpolate(t.packagesWorkflowIncomplete, { problems: problems.join('; ') })]);
                 return;
             }
             if (error instanceof AgenticoBackendError && error.code === 'needs-config') {
@@ -173,6 +187,7 @@ function PackageModal({ t, pkg, editable, onSaved, onClose }: {
                         <p className="text-xs text-muted-foreground">{t.packagesAgentToolsHelp}</p>
                     </section>
                 )}
+                {pkg.kind === 'workflow' && <AgenticoWorkflowDetails t={t} pkg={pkg} editable={editable} />}
                 {pkg.status === 'ready' && (
                     <Form appearance="empty" showNotice={false} defaultValues={{ active: pkg.active ? 'true' : '' }} onSubmit={() => false}>
                         <Switch name="active" label={t.packagesActive} valueChecked="true" disabled={!editable} onChange={({ value }) => { setActive(Boolean(value)); setConfirming(null); }} />
@@ -227,8 +242,8 @@ function PackageModal({ t, pkg, editable, onSaved, onClose }: {
                 {confirming && (
                     <Alert variant="warning">
                         <div className="flex flex-col gap-2">
-                            <span>{interpolate(t.packagesNeedsConfirmation, { agents: confirming.join(', ') })}</span>
-                            <span><ActionButton variant="outline-secondary" label={t.packagesConfirm} onClick={() => { void save(true); }} /></span>
+                            <span>{confirming.text}</span>
+                            <span><ActionButton variant="outline-secondary" label={confirming.on ? t.packagesConfirmOn : t.packagesConfirm} onClick={() => { void save(true); }} /></span>
                         </div>
                     </Alert>
                 )}

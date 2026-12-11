@@ -2,12 +2,12 @@
 // CR-054: the packages of an app on its runners (runner 2.7) — declared, packed, brought to the runner when it connects
 // and once per start, switched on per organization, configured, run; MCP reaches those of other apps. The runner is a
 // fake that keeps packages by owner, what each tenant switched on, the configuration of its tools, and answers runs.
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { RunnerError, type RunnerPackage, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord, type RunnerRunRequest } from '@llmnative/runner/client';
 import {
-    agentPackageOf, checkPackage, createAgenticoServer, defineToolPackage, memoryStores, packPackage, packageFiles, packageVersion,
+    agentPackageOf, checkPackage, createAgenticoServer, defineToolPackage, defineWorkflowPackage, memoryStores, packPackage, packageFiles, packageVersion,
     type AgentPackage, type AgentSpec, type AgenticoIdentity, type AppPackage, type RunnerConnection,
 } from '../../src/server';
 
@@ -28,10 +28,26 @@ const summarize = defineToolPackage({
     effect: 'read', files: { 'main.py': 'print("{}")' },
 });
 
+/** CR-057: a workflow of the CMS: its triage of new objects goes to the classifier, its `apply` waits for a person. */
+const triage = (rules: Record<string, unknown> = { approveApply: true }) => defineWorkflowPackage({
+    name: 'triage', version: '1.0.0', label: 'Triage', description: 'Triages the issues.', runtime: 'node24',
+    hooks: { verify: ['node', 'hooks/verify.mjs'], select: ['node', 'hooks/select.mjs'], apply: ['node', 'hooks/apply.mjs'] },
+    triggers: [{ id: 'github', type: 'webhook', description: 'An issue changed' }, { id: 'nightly', type: 'schedule', cron: '0 2 * * *' }, { id: 'manual', type: 'run' }],
+    routing: [{ state: 'new', agent: 'classifier' }], rules, agents: ['classifier'], tools: ['read_sitemap'],
+    files: { 'hooks/verify.mjs': '', 'hooks/select.mjs': '', 'hooks/apply.mjs': '' },
+});
+
 /** A runner of 2.7 shared by every app: packages by owner, tenants, what each switched on, the configuration of tools. */
 function fakeRunner() {
     const packages = new Map<string, RunnerPackage & { digestGiven: string }>();
-    const active = new Map<string, { agents: string[]; tools: string[] }>();
+    const active = new Map<string, { agents: string[]; tools: string[]; workflows?: string[] }>();
+    // CR-057 (runner 2.9): where it notifies, the webhooks, the times, the applies decided, a refusal to switch on.
+    const notify: Array<{ url: string | null; secret?: string }> = [];
+    const hooks = new Map<string, string>();
+    const schedules: Array<{ tenant: string; name: string; set: unknown }> = [];
+    const applies: Array<{ name: string; runId: string; approved: boolean }> = [];
+    const pendingApplies = new Set<string>();
+    let incomplete = false;
     const configs = new Map<string, Record<string, string>>();
     const runs: Array<{ tenant: string; request: RunnerRunRequest }> = [];
     // CR-056 (runner 2.8): the runs in the background, their events, the decisions, the work areas taken away.
@@ -47,6 +63,14 @@ function fakeRunner() {
     };
     /** The test says how a run in the background goes. */
     const drive = {
+        /** CR-057: the runner starts a run of a workflow by itself (a webhook, a time). */
+        workflow: (tenant: string, workflow: string, object: string, trigger = 'github') => {
+            const runId = `run_wf${++made}`;
+            background.set(runId, { record: { runId, tenant, kind: 'agent', name: 'cms/classifier', status: 'queued', createdAt: '2026-12-12T10:00:00.000Z', session: 'wabc', origin: { workflow, trigger, object, step: 1 } }, events: [] });
+            emit(runId, { type: 'status', status: 'queued' });
+            return runId;
+        },
+        awaitApply: (runId: string) => { pendingApplies.add(runId); },
         tool: (runId: string, tool: string) => { emit(runId, { type: 'tool-call', id: `c${tool}`, tool, input: {} }); emit(runId, { type: 'tool-result', id: `c${tool}`, tool, status: 'ok' }); },
         hold: (runId: string, tool: string, input: Record<string, unknown>) => {
             const write = { id: 'w1', tool, input, status: 'pending' as const };
@@ -111,7 +135,55 @@ function fakeRunner() {
                 return gone.map((item) => ({ kind: item.kind, name: item.name }));
             },
             async tenantPackages() { return active.get(tenantCall(key)) ?? { agents: [], tools: [] }; },
-            async setTenantPackages(given) { const tenant = tenantCall(key); active.set(tenant, given); return given; },
+            async setTenantPackages(given) {
+                const tenant = tenantCall(key);
+                if (incomplete && given.workflows?.length) throw new RunnerError(409, 'workflow-incomplete', { problems: ['cms/triage: hooks/select.mjs is missing'] });
+                active.set(tenant, given);
+                return given;
+            },
+            async setNotify(set) { notify.push(set); return { url: set.url }; },
+            async tenantWorkflow(name) {
+                const tenant = tenantCall(key);
+                const item = packages.get(`workflow:${name}`);
+                if (!item) throw new RunnerError(404, 'no-package');
+                const manifest = item.manifest as unknown as { triggers: Array<{ id: string; type: 'webhook' | 'schedule' | 'run'; cron?: string }>; version: string; label: string };
+                return {
+                    name, version: manifest.version, label: manifest.label, active: Boolean(active.get(tenant)?.workflows?.includes(name)),
+                    triggers: manifest.triggers.map((trigger) => {
+                        if (trigger.type === 'webhook') {
+                            const id = hooks.get(`${tenant}|${name}|${trigger.id}`) ?? 'wh_1';
+                            return { id: trigger.id, type: trigger.type, enabled: true, path: `/hooks/${id}`, url: `https://runner.test/hooks/${id}` };
+                        }
+                        return { id: trigger.id, type: trigger.type, enabled: true, ...(trigger.cron ? { cron: trigger.cron, default: trigger.cron } : {}) };
+                    }),
+                    config: { fields: [], missing: [] },
+                    pendingApplies: [...pendingApplies].map((runId) => ({ runId, key: background.get(runId)?.record.origin?.object ?? '', agent: 'cms/classifier' })),
+                };
+            },
+            async runs(filter) {
+                const tenant = tenantCall(key);
+                return [...background.values()].map((item) => item.record).filter((record) => record.tenant === tenant
+                    && (!filter?.origin || (filter.origin === 'workflow' ? Boolean(record.origin) : record.origin?.workflow === filter.origin)));
+            },
+            async setWorkflowSchedules(name, set) { schedules.push({ tenant: tenantCall(key), name, set }); return []; },
+            async rotateWebhook(name, trigger) {
+                const tenant = tenantCall(key);
+                hooks.set(`${tenant}|${name}|${trigger}`, `wh_${hooks.size + 2}`);
+                return this.tenantWorkflow!(name);
+            },
+            async runWorkflow(name, event, trigger) {
+                const tenant = tenantCall(key);
+                if (!active.get(tenant)?.workflows?.includes(name)) throw new RunnerError(409, 'not-active');
+                const runId = drive.workflow(tenant, name, String(event.issue ?? 'x'), trigger ?? 'manual');
+                return { launched: [{ key: String(event.issue ?? 'x'), runId, agent: 'cms/classifier' }], skipped: [{ key: 'old', reason: 'claimed' }] };
+            },
+            async decideApply(name, runId, approved) {
+                tenantCall(key);
+                applies.push({ name, runId, approved });
+                pendingApplies.delete(runId);
+                return this.tenantWorkflow!(name);
+            },
+            async workflowConfig() { tenantCall(key); return { fields: [], missing: [] }; },
             async toolConfig(name) {
                 const tenant = tenantCall(key);
                 const fields = (packages.get(`tool:${name}`)?.manifest as { config: Array<{ name: string; secret: boolean; required: boolean }> }).config;
@@ -120,7 +192,12 @@ function fakeRunner() {
             },
             async setToolConfig(name, values) {
                 const tenant = tenantCall(key);
-                configs.set(`${tenant}:${name}`, { ...configs.get(`${tenant}:${name}`), ...values } as Record<string, string>);
+                const next: Record<string, string> = { ...configs.get(`${tenant}:${name}`) };
+                for (const [field, value] of Object.entries(values)) {
+                    if (value === null) delete next[field];
+                    else next[field] = value;
+                }
+                configs.set(`${tenant}:${name}`, next);
                 return this.toolConfig!(name);
             },
             async run(request, how) {
@@ -178,7 +255,7 @@ function fakeRunner() {
             async deleteSession(session) { tenantCall(key); sessionsDeleted.push(session); return true; },
         };
     };
-    return { connection, packages, active, configs, runs, old, background, drive, decisions, sessionsDeleted, before2_8: () => { since2_8 = false; } };
+    return { connection, packages, active, configs, runs, old, background, drive, decisions, sessionsDeleted, notify, schedules, applies, before2_8: () => { since2_8 = false; }, refuseWorkflows: () => { incomplete = true; } };
 }
 
 /** The files of a package archive: gunzip, then the headers of the tar. */
@@ -198,7 +275,7 @@ function filesOf(archive: Uint8Array): Record<string, string> {
     return out;
 }
 
-function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { code?: AgentSpec[]; packages?: AppPackage[] }, stores = memoryStores()) {
+function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { code?: AgentSpec[]; packages?: AppPackage[] }, stores = memoryStores(), extra: { publicUrl?: string } = {}) {
     let who: AgenticoIdentity = { user: { id: 'ops' }, role: 'platform', app };
     const lines: string[] = [];
     const server = createAgenticoServer({
@@ -211,6 +288,7 @@ function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { 
         mcpApp: app,
         connectRunner: runner.connection,
         tenants: async () => [{ id: 'acme', name: 'Acme' }],
+        ...extra,
         agents: {
             code: (agents.code ?? []).map((spec) => ({ spec })),
             ...(agents.packages ? { packages: agents.packages } : {}),
@@ -306,7 +384,7 @@ describe('packages on the runner', () => {
         expect((await cms.call(cms.member, 'PUT', '/packages/active', { kind: 'tool', name: 'crm/summarize', active: true })).status).toBe(403);
         const on = await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'tool', name: 'crm/summarize', active: true });
         expect(on.json.packages.find((item: any) => item.name === 'crm/summarize').active).toBe(true);
-        expect(runner.active.get('acme')).toEqual({ agents: ['cms/classifier'], tools: ['cms/read_sitemap', 'crm/summarize'] });
+        expect(runner.active.get('acme')).toEqual({ agents: ['cms/classifier'], tools: ['cms/read_sitemap', 'crm/summarize'], workflows: [] });
 
         // A tool that asks for a configuration: off, then on only once given; the value never comes back.
         await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'tool', name: 'cms/read_sitemap', active: false });
@@ -454,6 +532,8 @@ describe('CR-056: runs on the runner without waiting', () => {
         await launch(cms, { chat: 'chat-1', background: true });
         await launch(cms, { chat: 'chat-1', resume: 'run_bg3' });
         const sessions = runner.runs.map((run) => run.request.options?.session);
+        // CR-057: work in the background finishes by itself (its writes run, kept in the run); in the chat they wait.
+        expect(runner.runs.map((run) => run.request.options?.writes)).toEqual([undefined, undefined, 'auto', undefined]);
         expect(sessions[0]).toBe(sessions[1]);
         expect(sessions[2]).toMatch(/^j[0-9a-f]{24}$/);
         expect(sessions[3]).toBe(sessions[2]);
@@ -479,5 +559,169 @@ describe('CR-056: runs on the runner without waiting', () => {
         const at = await launch(cms);
         expect(at.json.run).toMatchObject({ status: 'ok', result: { kind: 'lead' } });
         expect(await rowOf(cms, at.json.run.activityId)).toMatchObject({ status: 'ok' });
+    });
+});
+
+describe('CR-057: the workflows on the runner', () => {
+    /** A server of the CMS with a public address, on a runner; acme on it; the tool configured. */
+    async function ready(rules?: Record<string, unknown>) {
+        const runner = fakeRunner();
+        const cms = serverOf('cms', runner, { code: [classifier], packages: [sitemap(), triage(rules)] }, memoryStores(), { publicUrl: 'https://cms.example/api/' });
+        const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+        await cms.server.fleet('cms').assign('acme', entry.id);
+        await cms.call(cms.admin, 'PUT', '/packages/config/cms/read_sitemap', { values: { token: 't' } });
+        await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: true, confirm: true });
+        const secret = runner.notify.at(-1)?.secret ?? '';
+        /** The runner tells the app of a run (signed as the runner signs). */
+        const tell = async (payload: Record<string, unknown>, options: { secret?: string; at?: number; runnerId?: string } = {}) => {
+            const body = JSON.stringify({ type: 'run', tenant: 'acme', at: '', ...payload });
+            const at = String(options.at ?? Math.floor(Date.now() / 1000));
+            const signature = `sha256=${createHmac('sha256', options.secret ?? secret).update(`${at}.${body}`).digest('hex')}`;
+            const response = await cms.server.handle(new Request(`https://cms.example/api/runner-events/cms/${options.runnerId ?? entry.id}`, {
+                method: 'POST', headers: { 'content-type': 'application/json', 'x-runner-timestamp': at, 'x-runner-signature': signature }, body,
+            }));
+            return response.status;
+        };
+        const rowOfRun = async (runId: string) => {
+            const launch = await cms.stores.records.get<any>('agentico_package_runs', runId);
+            return launch?.activityId ? cms.stores.records.get<any>('agentico_activity', launch.activityId) : null;
+        };
+        return { runner, cms, entry, secret, tell, rowOfRun };
+    }
+
+    it('a workflow is a package of the app: its manifest, and what is wrong with it before it goes', () => {
+        const files = packageFiles(triage());
+        expect(JSON.parse(String(files[0].data))).toMatchObject({
+            kind: 'workflow', name: 'triage', agents: ['classifier'], tools: ['read_sitemap'], rules: { approveApply: true }, config: [], timeoutSeconds: 60,
+            triggers: [{ id: 'github', type: 'webhook' }, { id: 'nightly', type: 'schedule', cron: '0 2 * * *' }, { id: 'manual', type: 'run' }],
+        });
+        expect(String(files[0].data)).not.toContain('An issue changed');
+        expect(checkPackage(triage())).toEqual([]);
+        const broken = { ...triage({ chain: true }), hooks: { select: ['node', 'hooks/select.mjs'] }, triggers: [{ id: 'gh', type: 'webhook' as const }, { id: 'gh', type: 'schedule' as const, cron: '61 * * * *' }], routing: [{ state: 'new', agent: 'writer' }] };
+        expect(checkPackage(broken)).toEqual([
+            'triage: trigger gh: a webhook needs hooks.verify',
+            'triage: trigger gh: a name, once',
+            'triage: trigger gh: cron of 5 fields',
+            'triage: routing new: writer is not one of agents',
+            'triage: rules.chain needs handoff',
+        ]);
+    });
+
+    it('on with its agents and tools once confirmed; off with an agent it uses; never half on', async () => {
+        const { runner, cms } = await ready();
+        const view = (await cms.call(cms.admin, 'GET', '/packages')).json.packages.find((item: any) => item.kind === 'workflow');
+        expect(view).toMatchObject({ name: 'cms/triage', label: 'Triage', agents: ['cms/classifier'], tools: ['cms/read_sitemap'], active: true });
+        expect(runner.active.get('acme')).toEqual({ agents: ['cms/classifier'], tools: ['cms/read_sitemap'], workflows: ['cms/triage'] });
+
+        // Off with an agent it launches: asked first, then both go.
+        expect((await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'agent', name: 'cms/classifier', active: false })).json).toEqual({ error: 'needs-confirmation', agents: [], workflows: ['cms/triage'] });
+        await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'agent', name: 'cms/classifier', active: false, confirm: true });
+        expect(runner.active.get('acme')).toEqual({ agents: [], tools: ['cms/read_sitemap'], workflows: [] });
+
+        // On again: what it switches on with it is said first.
+        expect((await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: true })).json).toEqual({ error: 'needs-confirmation', switchOn: ['cms/classifier'] });
+        // A member does not switch it.
+        expect((await cms.call(cms.member, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: true, confirm: true })).status).toBe(403);
+        await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: true, confirm: true });
+        expect(runner.active.get('acme')).toEqual({ agents: ['cms/classifier'], tools: ['cms/read_sitemap'], workflows: ['cms/triage'] });
+
+        // A tool it needs without its configuration: not on.
+        await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: false });
+        await cms.call(cms.admin, 'PUT', '/packages/config/cms/read_sitemap', { values: { token: null } });
+        expect((await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: true, confirm: true })).json).toEqual({ error: 'needs-config', fields: ['cms/read_sitemap: token'] });
+
+        // The runner refuses it (a hook missing): what it misses, and nothing changed.
+        await cms.call(cms.admin, 'PUT', '/packages/config/cms/read_sitemap', { values: { token: 't' } });
+        runner.refuseWorkflows();
+        const refused = await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: true, confirm: true });
+        expect(refused.status).toBe(409);
+        expect(refused.json).toEqual({ error: 'workflow-incomplete', problems: ['cms/triage: hooks/select.mjs is missing'] });
+        expect((await cms.call(cms.admin, 'GET', '/packages')).json.packages.find((item: any) => item.kind === 'workflow').active).toBe(false);
+    });
+
+    it('the runner tells the app of its runs, signed: on the activity log, which every member sees', async () => {
+        const { runner, cms, entry, secret, tell, rowOfRun } = await ready();
+        expect(runner.notify.at(-1)).toEqual({ url: `https://cms.example/api/runner-events/cms/${entry.id}`, secret });
+        expect(secret).toMatch(/^[0-9a-f]{64}$/);
+        expect(await cms.stores.secrets.get(`runner/${entry.id}/notify/cms`)).toBe(secret);
+
+        const runId = runner.drive.workflow('acme', 'cms/triage', 'issue-7');
+        runner.drive.finish(runId);
+        // Not signed by it, too old, from a runner it does not know: refused, nothing written.
+        expect(await tell({ event: 'finished', runId }, { secret: 'f'.repeat(64) })).toBe(400);
+        expect(await tell({ event: 'finished', runId }, { at: Math.floor(Date.now() / 1000) - 3600 })).toBe(400);
+        expect(await tell({ event: 'finished', runId }, { runnerId: 'nope' })).toBe(404);
+        expect(await rowOfRun(runId)).toBeNull();
+
+        expect(await tell({ event: 'finished', runId })).toBe(204);
+        const row = await rowOfRun(runId);
+        expect(row).toMatchObject({ status: 'ok', agent: 'cms/classifier', caller: { kind: 'trigger', id: 'workflow:cms/triage:github' }, context: { organization: 'acme', refs: { workflow: 'cms/triage', trigger: 'github', object: 'issue-7' } } });
+        // Every member of the organization sees it (not only who launched it: nobody did).
+        const other: AgenticoIdentity = { user: { id: 'bob' }, role: 'member', app: 'cms', organization: 'acme' };
+        for (const who of [cms.member, other]) {
+            const listed = (await cms.call(who, 'GET', '/agents/-/activity')).json.activity;
+            expect(listed.map((item: any) => item.id)).toContain(row.id);
+        }
+        // Told twice: one row.
+        expect(await tell({ event: 'finished', runId })).toBe(204);
+        expect((await cms.stores.records.list<any>('agentico_activity')).filter((item) => item.caller?.id?.startsWith('workflow:'))).toHaveLength(1);
+    });
+
+    it('nobody told: the runs are read again from the runner when the activity is opened', async () => {
+        const runner = fakeRunner();
+        // No public address: the runner is never told where to notify.
+        const cms = serverOf('cms', runner, { code: [classifier], packages: [sitemap(), triage()] });
+        const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+        await cms.server.fleet('cms').assign('acme', entry.id);
+        expect(runner.notify).toEqual([]);
+        const runId = runner.drive.workflow('acme', 'cms/triage', 'issue-8', 'nightly');
+        runner.drive.finish(runId);
+        const listed = (await cms.call(cms.member, 'GET', '/agents/-/activity')).json.activity;
+        expect(listed.find((item: any) => item.caller?.id === 'workflow:cms/triage:nightly')).toMatchObject({ status: 'ok' });
+        expect(await cms.stores.records.get<any>('agentico_workflow_sync', `acme|${entry.id}`)).toMatchObject({ since: expect.any(String) });
+    });
+
+    it('an apply waiting for a person: in the queue like a write held; approved, the runner applies it', async () => {
+        const { runner, cms, tell, rowOfRun } = await ready();
+        const runId = runner.drive.workflow('acme', 'cms/triage', 'issue-9');
+        runner.drive.finish(runId);
+        runner.drive.awaitApply(runId);
+        expect(await tell({ event: 'apply-approval', runId })).toBe(204);
+        const row = await rowOfRun(runId);
+        expect(row).toMatchObject({ status: 'needs-approval' });
+        const held = (await cms.call(cms.member, 'GET', `/packages/runs/${runId}`)).json.run;
+        expect(held).toMatchObject({ status: 'needs-approval', writes: [{ id: 'apply', tool: 'cms/triage · apply', status: 'pending', input: { object: 'issue-9' } }] });
+        expect((await cms.call(cms.admin, 'GET', '/agents/-/reviews')).json.reviews.map((review: any) => review.id)).toEqual([`r-${row.id}`]);
+
+        const approved = await cms.call(cms.member, 'POST', `/packages/runs/${runId}/approve`, {});
+        expect(approved.json.run.status).toBe('ok');
+        expect(runner.applies).toEqual([{ name: 'cms/triage', runId, approved: true }]);
+        expect(await rowOfRun(runId)).toMatchObject({ status: 'ok' });
+    });
+
+    it('its card: every member sees it, its admin sees the addresses, changes the times, makes a new address, launches it', async () => {
+        const { runner, cms, rowOfRun } = await ready();
+        const done = runner.drive.workflow('acme', 'cms/triage', 'issue-1');
+        runner.drive.finish(done);
+        const seen = (await cms.call(cms.member, 'GET', '/packages/workflows/cms/triage')).json.workflow;
+        expect(seen).toMatchObject({ name: 'cms/triage', active: true, editable: false, capable: true, runs: [{ runId: done, status: 'ok', agent: 'cms/classifier', trigger: 'github', object: 'issue-1' }] });
+        expect(seen.triggers[0]).toEqual({ id: 'github', type: 'webhook', enabled: true });
+        const admin = (await cms.call(cms.admin, 'GET', '/packages/workflows/cms/triage')).json.workflow;
+        expect(admin.triggers[0]).toMatchObject({ url: 'https://runner.test/hooks/wh_1', path: '/hooks/wh_1' });
+        expect(admin.triggers[1]).toMatchObject({ id: 'nightly', type: 'schedule', cron: '0 2 * * *' });
+
+        expect((await cms.call(cms.member, 'PUT', '/packages/workflows/cms/triage/schedules', { schedules: { nightly: false } })).status).toBe(403);
+        expect((await cms.call(cms.admin, 'PUT', '/packages/workflows/cms/triage/schedules', { timezone: 'Europe/Rome', schedules: { nightly: '0 3 * * *', bad: 3 } })).status).toBe(200);
+        expect(runner.schedules).toEqual([{ tenant: 'acme', name: 'cms/triage', set: { timezone: 'Europe/Rome', schedules: { nightly: '0 3 * * *' } } }]);
+
+        expect((await cms.call(cms.member, 'POST', '/packages/workflows/cms/triage/webhooks/github/rotate', {})).status).toBe(403);
+        const rotated = (await cms.call(cms.admin, 'POST', '/packages/workflows/cms/triage/webhooks/github/rotate', {})).json.workflow;
+        expect(rotated.triggers[0].url).toBe('https://runner.test/hooks/wh_2');
+
+        expect((await cms.call(cms.member, 'POST', '/packages/workflows/cms/triage/launch', { event: { issue: 'issue-2' } })).status).toBe(403);
+        const launched = await cms.call(cms.admin, 'POST', '/packages/workflows/cms/triage/launch', { event: { issue: 'issue-2' } });
+        expect(launched.status).toBe(202);
+        expect(launched.json).toEqual({ launched: [{ key: 'issue-2', runId: expect.any(String), agent: 'cms/classifier' }], skipped: [{ key: 'old', reason: 'claimed' }] });
+        expect(await rowOfRun(launched.json.launched[0].runId)).toMatchObject({ status: 'queued', caller: { id: 'workflow:cms/triage:manual' } });
     });
 });

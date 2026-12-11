@@ -7,11 +7,11 @@
 
 | Area | Verified real state | Target / gap |
 |------|---------------------|--------------|
-| Package | `@llmnative/agentico` 0.66.0 (published on npm on 2026-12-11), entries `.` and `./server`. Peers: `@llmnative/react` ^3.24.0, `react`/`react-dom` ^19.2, `zod` ^3.24; dependencies `zod-to-json-schema`, `@llmnative/runner` ^2.8.0. | — |
+| Package | `@llmnative/agentico` 0.67.0 (CR-057, workflows on the runner; 0.66.0 published on npm on 2026-12-11), entries `.` and `./server`. Peers: `@llmnative/react` ^3.24.0, `react`/`react-dom` ^19.2, `zod` ^3.24; dependencies `zod-to-json-schema`, `@llmnative/runner` ^2.9.0. | — |
 | Host contract | Registration APIs (subagents, destinations, reports, cross-agent tools), prompt pack, chat store key, `<AgenticoProvider scope>`, `agentico` i18n namespace. No host-specific code in the package. | — |
 | Hosts | `llmnative-cms` (migrated from its internal `src/agentico`), `llmnative-playbook` (planned). | Playbook integration. |
 | UI | Composed with `@llmnative/react` components, except three hand-rolled controls inherited from the CMS. | CR-002. |
-| Tests | 44 files / 245 tests (Vitest, happy-dom; the server in node), 2026-12-07. | — |
+| Tests | 63 files / 368 tests (Vitest, happy-dom; the server in node), 2026-12-12. | — |
 
 ## Completed change requests
 

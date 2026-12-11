@@ -73,7 +73,7 @@ async function copy(text: string): Promise<boolean> {
     }
 }
 
-function CopyButton({ text, label, copiedLabel, variant = 'outline-secondary' }: { text: string; label: string; copiedLabel: string; variant?: 'outline-secondary' | 'primary' }) {
+export function CopyButton({ text, label, copiedLabel, variant = 'outline-secondary' }: { text: string; label: string; copiedLabel: string; variant?: 'outline-secondary' | 'primary' }) {
     const [copied, setCopied] = useState(false);
     return <ActionButton icon={copied ? 'check' : 'copy'} variant={variant} label={copied ? copiedLabel : label} onClick={async () => { setCopied(await copy(text)); }} />;
 }

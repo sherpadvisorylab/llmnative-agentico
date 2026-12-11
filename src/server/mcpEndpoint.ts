@@ -171,7 +171,7 @@ export function createMcpEndpoint(deps: {
             if (found) {
                 const command = asAgent ? name.slice(cut + MCP_COMMAND_SEPARATOR.length) : undefined;
                 if (asAgent && !asAgent.commands?.some((item) => item.name === command)) return null;
-                const run = await deps.remote.run(viewer.organization, found.kind, found.name, { agent: found.name, ...(command ? { command } : {}), input, context, caller: { kind: 'trigger', id: who } });
+                const run = await deps.remote.run(viewer.organization, found.kind as 'agent' | 'tool', found.name, { agent: found.name, ...(command ? { command } : {}), input, context, caller: { kind: 'trigger', id: who } });
                 log('mcp package run', { app, package: found.name, caller: who, status: run.status });
                 const { preview: _preview, attempts: _attempts, ...shown } = run;
                 return toolResult(found.kind === 'tool' && run.status === 'ok' ? run.result ?? null : shown, run.status === 'error');
