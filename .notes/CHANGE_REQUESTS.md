@@ -59,6 +59,104 @@
 | [CR-051](#cr-051--una-pagina-ha-più-percorsi) | Una pagina ha più percorsi | Alta | CR-050 | ✅ |
 | [CR-052](#cr-052--pagina-mcp-accesso-pubblico-e-chiavi-del-server-mcp-dellapp) | Pagina MCP: accesso pubblico e chiavi del server MCP dell'app | Alta | CR-049, CR-050 | ✅ |
 | [CR-053](#cr-053--endpoint-mcp-dellapp) | Endpoint MCP dell'app | Alta | CR-052 | 🔄 |
+| [CR-054](#cr-054--pacchetti-sul-runner-registrazione-catalogo-con-lo-switch-attivo-lancio-sul-runner) | Pacchetti sul runner: registrazione, catalogo con lo switch Attivo, lancio sul runner | Alta | runner 2.7.0, CR-053 | ⬜ |
+
+---
+
+## CR-054 — Pacchetti sul runner: registrazione, catalogo con lo switch Attivo, lancio sul runner
+
+**Stato:** ⬜ todo
+**Priorità:** Alta
+**Dipende da:** runner 2.7.0 (issue #4 del runner, fase R1), CR-053
+
+### Motivazione
+
+Fase A1 del documento [architettura-runner-pacchetti.md](../docs/architettura-runner-pacchetti.md). Il runner 2.7.0 nasce
+vuoto e riceve sotto agenti e tools come pacchetti dalle app che li possiedono; ogni organizzazione attiva quelli che
+vuole e li lancia (`POST /v1/run`). Agentico è il lato app di questa meccanica: definisce i pacchetti, li porta sul
+runner, mostra il catalogo con lo switch Attivo, decide dove gira un lancio e tiene sessioni, risultati e registro.
+
+### Decisioni dell'utente (11/12/2026)
+
+- **Il runner non è obbligatorio.** Gli agenti e i tools dell'app girano nell'app (browser, server, cloud function) come
+  oggi. Il runner serve per i pacchetti di altre app, per il lavoro in background e per il lavoro che l'app manda in
+  differita.
+- **Le app definiscono agenti e tools con le interfacce di Agentico** e li registrano in Agentico come proprietarie
+  (`<app>/<nome>`). Agentico li porta sul runner alla connessione e a ogni deploy.
+- **Una sola versione per pacchetto**; la coerenza la garantisce l'app, che registra sempre il suo insieme.
+- **Agnostici sui dati**: un pacchetto riceve i dati nell'ingresso e dà un'uscita che l'app applica con le sue
+  destinazioni (`resultDestination`), dopo l'approvazione se serve.
+- **Catalogo condiviso, Attivo per organizzazione**: le pagine Sotto agenti e Tools elencano i pacchetti dell'app e
+  quelli del runner, con il proprietario; lo switch **Attivo** sta nel dettaglio. Quelli dell'app nascono attivi,
+  quelli di altre app no. Lo stato lo tiene Agentico; il runner ne ha una copia.
+- **Scollegare un runner** toglie tutti i pacchetti dell'app, anche se altre app li usano.
+- **Tools in Node e Python.** **Le sessioni le tiene Agentico.**
+
+### Scope
+
+1. **Definire un pacchetto.** `defineAgentPackage` e `defineToolPackage` (dominio, TypeScript puro), con lo stesso
+   manifest del runner (`agentico.json`): un agente `model` è la parte che ragiona (istruzione per comando, schemi di
+   ingresso e uscita, default di modello e soglia), da `AgentSpec` del registro o scritto a mano; un tool dichiara
+   runtime, comando, schemi, effetto, rete, `config`, timeout e i suoi file (il bundle che la build dell'app produce).
+   Un sotto agente del browser può indicare il pacchetto che ragiona per lui: la raccolta dei dati e la destinazione
+   restano sue.
+2. **Impacchettare** (server): `packPackage(definizione) → { archive, digest }`, tar in gzip con `agentico.json` alla
+   radice e l'impronta canonica identica a quella del runner (`sha256` delle righe `<percorso>\0<sha256>\n` ordinate).
+3. **Registrare** (server, con la chiave di piattaforma del runner, che vive solo nei segreti):
+   - alla connessione di un runner e all'avvio del server dopo un deploy: `syncPackages` confronta le impronte con
+     `GET /v1/packages`, manda solo quelli cambiati, toglie quelli che l'app non dichiara più; l'esito (creati,
+     sostituiti, uguali, rifiutati con i problemi) nel registro;
+   - allo scollegamento: `DELETE /v1/packages` prima di revocare la chiave;
+   - la chiave di piattaforma deve essere legata all'app (`app` al pairing); una chiave di prima, senza app, dà un
+     avviso nella pagina del runner e nessuna registrazione.
+4. **Chiavi dei namespace**: i permessi nuovi `packages:tenant` e `run` per le chiavi che Agentico crea; quelle già
+   esistenti si rifanno alla prima sincronizzazione (la vecchia revocata dopo che la nuova funziona).
+5. **Attivo per organizzazione.** Documento `agentico_package_activation` per organizzazione (solo le scelte diverse
+   dal default). Regole:
+   - default: attivi i pacchetti dell'app, non attivi quelli di altre app;
+   - lo cambia l'admin dell'organizzazione, nel dettaglio, con Salva solo se cambia;
+   - attivare un agente attiva i tools che usa; disattivare un tool usato da un agente attivo chiede conferma e
+     disattiva anche l'agente;
+   - un tool con `config` si attiva dopo averla data, nel suo dettaglio: i valori vanno al runner
+     (`setToolConfig`) e Agentico non li tiene; la pagina mostra solo quali campi sono dati;
+   - a ogni cambio e a ogni sincronizzazione Agentico manda al runner l'elenco (`setTenantPackages`).
+6. **Pagine Sotto agenti e Tools**: i pacchetti dell'app e quelli del runner collegato, badge del proprietario, colonna
+   o badge "non attivo", stato `broken` con il motivo, un tool Python senza runner segnalato ("serve un runner").
+   Un pacchetto non attivo non compare in chat né nelle Pagine e non si chiama via MCP con le chiavi
+   dell'organizzazione.
+7. **Dove gira un lancio**: un pacchetto di un'altra app sempre sul runner; uno dell'app dove dice il progetto
+   (impostazione di oggi, CR-047: Cloud o un runner). Il codice dell'app può mandare un singolo lancio su un runner
+   (`where: <runner>`), ad esempio un lavoro lungo o da finire in background. Il lancio sul runner diventa un
+   `AgentRun` come gli altri (esito, usage, costi, registro, coda Da rivedere); l'app applica l'uscita con la sua
+   destinazione.
+8. **MCP** (CR-053): il catalogo comprende i pacchetti attivi sul runner per l'organizzazione della chiave; una
+   chiamata a un pacchetto che non gira sul server diventa un `POST /v1/run`. Le scritture restano in coda Da rivedere.
+9. **Client**: `@llmnative/runner` ^2.7.0.
+
+### Fuori scope
+
+- Agenti `harness`, lanci asincroni, approvazioni sul runner (R2), workflow e dispatcher (R3).
+- Spostare gli agenti del CMS (P1, CR a parte nel CMS).
+
+### Decise il 11/12/2026 (dopo l'apertura)
+
+1. L'app dichiara agenti e tools nel suo codice; quando si collega un runner (e a ogni deploy) li invia al runner,
+   che li salva e li registra. L'invio parte dal server dell'app, che ha la chiave del runner; per un'app che definisce
+   i suoi sotto agenti nel browser (il CMS), la build ne produce i pacchetti per il server.
+2. Di default un agente dell'app gira dove dice il progetto (Cloud o runner), senza impostazioni sull'agente. Per un
+   caso specifico l'app può mandare un lancio su un runner (`where` sul lancio).
+
+### Criteri di accettazione
+
+- [ ] AC1 — Collegando un runner, i pacchetti dell'app arrivano sul runner; un nuovo deploy manda solo quelli cambiati e
+  toglie quelli non più dichiarati; scollegando, spariscono tutti quelli dell'app.
+- [ ] AC2 — Sotto agenti e Tools mostrano i pacchetti dell'app e di altre app con il proprietario; quelli dell'app sono
+  attivi per default, gli altri no; lo switch nel dettaglio li cambia per l'organizzazione e il runner lo rispetta.
+- [ ] AC3 — Un tool con configurazione si attiva solo dopo averla data; i valori non sono mai in Agentico né nella pagina.
+- [ ] AC4 — Un agente di un'altra app, attivo, gira sul runner da chat o da un lancio, e la destinazione dell'app applica
+  l'uscita; un agente dell'app gira dove dice il progetto, e un lancio con `where` va sul runner indicato.
+- [ ] AC5 — Via MCP, una chiave di un'organizzazione vede e chiama i pacchetti attivi per lei, non gli altri.
+- [ ] AC6 — Un'app senza runner funziona come prima.
 
 ---
 
@@ -99,7 +197,7 @@ La pagina MCP (CR-052) decide chi vede e chiama cosa; serve il server MCP che ri
 
 - [x] AC1 — Una chiave vede e chiama solo il suo insieme; senza chiave solo i lettori pubblici.
 - [x] AC2 — Una scrittura via MCP aspetta nella coda Da rivedere dell'organizzazione della chiave e si applica all'approvazione.
-- [ ] AC3 — Pubblicata, CMS con `mcpApp` e `mcpUrl` in produzione.
+- [x] AC3 — Pubblicata, CMS con `mcpApp` e `mcpUrl` in produzione.
 - [ ] AC4 — La chiave del runner limitata ai tools dell'agente del lancio (dopo che un lancio interno usa l'endpoint).
 
 ---

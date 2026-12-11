@@ -416,15 +416,14 @@ girare da un orario con un altro comando. Cambia chi lo lancia e con quale ingre
   (`<app>/<nome>`); Agentico li porta sul runner.
 - Runtime dei tools: Node e Python.
 - Le sessioni le tiene Agentico; il runner tiene solo l'area di lavoro di una sessione harness (§7.6).
+- Registrazione: l'app dichiara agenti e tools nel suo codice e li invia al runner quando lo collega e a ogni deploy,
+  dal suo server (che ha la chiave); per un'app che li definisce nel browser, la build ne produce i pacchetti.
+- Dove gira un agente dell'app: dove dice il progetto (Cloud o runner). Per un caso specifico l'app può mandare un
+  singolo lancio su un runner (`where` sul lancio), ad esempio un lavoro lungo o in background.
 
 ## 14. Domande aperte
 
-1. Dove gira la registrazione sul runner: serve la chiave di piattaforma, quindi sul server dell'app, che deve avere
-   le definizioni. Per un'app che definisce i suoi agenti solo nel browser (il CMS oggi), la build ne produce i
-   pacchetti e li mette a disposizione del suo server.
-2. Come l'app sceglie "in differita": un'opzione del lancio (`where: "runner"`) o una proprietà dell'agente
-   (`runsOn: "runner"`), o entrambe.
-3. Un tool Python di un'app senza runner: si può solo dichiarare, non eseguire. Va segnalato nella pagina.
+1. Un tool Python di un'app senza runner: si può solo dichiarare, non eseguire. Va segnalato nella pagina.
 
 ## 15. Piano
 
