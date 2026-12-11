@@ -171,7 +171,7 @@ describe('the tabs', () => {
         expect(editor.textContent).toContain('Editing {pageId}');
         expect(editor.textContent).toContain('Theme extractor');
         const last = screen.getByText('All other pages').closest('tr')!;
-        expect(last.textContent).toContain('when no rule matches');
+        expect(last.textContent).toContain('when no page matches');
         expect(last.textContent).toContain('Somewhere in the app.');
         expect(last.textContent).toContain('none');
     });
@@ -183,7 +183,7 @@ describe('the tabs', () => {
         await waitFor(() => expect(store.load).toHaveBeenCalled());
         fireEvent.click(screen.getByText('Page editor'));
         const dialog = await screen.findByRole('dialog');
-        expect(within(dialog).getByText('Page rule')).toBeTruthy();
+        expect(within(dialog).getByText('Page')).toBeTruthy();
         expect(within(dialog).getByText('Subagents offered in chat')).toBeTruthy();
         const save = within(dialog).getByRole('button', { name: 'Save' });
         expect(save).toBeDisabled();
@@ -199,7 +199,7 @@ describe('the tabs', () => {
         const store = memoryStore();
         render(<AgenticoPagesSettings />, { wrapper: wrap({ path: '/pages/home', defaults, store }) });
         await waitFor(() => expect(store.load).toHaveBeenCalled());
-        fireEvent.click(screen.getByRole('button', { name: 'Rule' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Page' }));
         let dialog = await screen.findByRole('dialog');
         expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
         fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Lead è nuovo' } });
@@ -211,7 +211,7 @@ describe('the tabs', () => {
 
         fireEvent.click(screen.getByText('All other pages'));
         dialog = await screen.findByRole('dialog');
-        expect(within(dialog).getByText('Final rule')).toBeTruthy();
+        expect(within(dialog).getByText('Final page')).toBeTruthy();
         expect(within(dialog).queryByLabelText('Name')).toBeNull();
         fireEvent.change(within(dialog).getByLabelText('Context for the model'), { target: { value: 'Elsewhere.' } });
         await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Save' })); });

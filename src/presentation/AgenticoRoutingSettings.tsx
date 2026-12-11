@@ -181,7 +181,7 @@ function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, mod
     const entry = routing.subagents?.[subagent.id];
     const form = useFormController();
     // CR-050: where the chat offers it = the page rules that name it (FALLBACK_RULE_ID = "All other pages").
-    const rules = [...(routing.pages ?? []).map((rule) => ({ id: rule.id, label: rule.label ?? rule.id, pattern: (rule.patterns ?? []).join('  ·  '), off: !!rule.disabled })), { id: FALLBACK_RULE_ID, label: t.routingFallbackLabel, pattern: '', off: false }];
+    const rules = [...(routing.pages ?? []).map((rule) => ({ id: rule.id, label: rule.label ?? rule.id, patterns: rule.patterns ?? [], off: !!rule.disabled })), { id: FALLBACK_RULE_ID, label: t.routingFallbackLabel, patterns: [] as string[], off: false }];
     const [offeredOn, setOfferedOn] = useState<string[]>(() => rulesOfferingSubagent(routing, subagent.id));
     const [tools, setTools] = useState<string[]>(() => entry?.tools ?? subagent.crossAgentToolIds ?? []);
     const [errors, setErrors] = useState<string[]>([]);
@@ -268,7 +268,9 @@ function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, mod
                                         <div key={rule.id} className="flex items-center gap-3 px-4 py-2.5" data-rule={rule.id}>
                                             <div className="min-w-0 flex-1">
                                                 <div className="flex flex-wrap items-center gap-1.5 text-sm">{rule.label}{rule.off && <Badge variant="dark">{t.routingRuleOff}</Badge>}</div>
-                                                <div className="truncate font-mono text-xs text-muted-foreground">{rule.pattern || t.routingFallbackHint}</div>
+                                                {rule.patterns.length
+                                                    ? rule.patterns.map((pattern) => <div key={pattern} className="break-all font-mono text-xs text-muted-foreground">{pattern}</div>)
+                                                    : <div className="text-xs text-muted-foreground">{t.routingFallbackHint}</div>}
                                             </div>
                                             <Switch
                                                 name={`rule_${rule.id}`}
