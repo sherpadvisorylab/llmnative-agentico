@@ -62,6 +62,124 @@
 | [CR-054](#cr-054--pacchetti-sul-runner-registrazione-catalogo-con-lo-switch-attivo-lancio-sul-runner) | Pacchetti sul runner: registrazione, catalogo con lo switch Attivo, lancio sul runner | Alta | runner 2.7.0, CR-053 | 🔄 |
 | [CR-055](#cr-055--i-pacchetti-di-altre-app-nella-chat) | I pacchetti di altre app nella chat | Alta | CR-054 | 🔄 |
 | [CR-056](#cr-056--agenti-con-tools-sul-runner-lanci-in-background-dalla-chat-approvazioni) | Agenti con tools sul runner, lanci in background dalla chat, approvazioni | Alta | CR-055, runner 2.8.0 | 🔄 |
+| [CR-057](#cr-057--workflow-e-trigger-come-pacchetti-dellapp-attivazione-per-organizzazione-esiti-nel-registro) | Workflow e trigger come pacchetti dell'app, attivazione per organizzazione, esiti nel registro | Alta | CR-056, runner 2.9.0 | ⬜ |
+
+---
+
+## CR-057 — Workflow e trigger come pacchetti dell'app, attivazione per organizzazione, esiti nel registro
+
+**Stato:** ⬜ todo
+**Priorità:** Alta
+**Dipende da:** CR-056 (0.66.0), runner 2.9.0
+**Fase:** A3 del runner a pacchetti (`docs/architettura-runner-pacchetti.md` §15)
+
+### Motivazione
+
+Il runner 2.9.0 (fase R3) esegue i **workflow**: lavoro in background che parte da solo, da un webhook della fonte,
+da un orario dell'organizzazione o da un lancio a mano. Il motore è deterministico: gli hooks `verify`, `select` e
+`apply` leggono e scrivono la fonte in container, il percorso viene dalla fonte (un `dispatch.json`) o dal routing per
+stato, un claim per oggetto evita due lanci insieme. I lanci dei workflow sono non interattivi (`writes: "auto"`) e
+l'app ne riceve gli esiti con una notifica firmata.
+
+Agentico non usa ancora niente di tutto questo:
+
+- un'app non può dichiarare un workflow come pacchetto (`PackageKind` è `agent | tool`);
+- un'organizzazione non può accenderlo, dargli la configurazione (il segreto del webhook, l'accesso alla fonte), vedere
+  l'indirizzo del webhook o cambiarne gli orari;
+- gli esiti dei lanci dei workflow non arrivano nel registro, né in Da rivedere;
+- Agentico manda al runner solo `{ agents, tools }`: con il runner 2.9 questo spegne i workflow dell'organizzazione;
+- un lancio in background chiesto dalla chat parte in `hold` (default del runner in background): si ferma alla prima
+  scrittura, mentre la decisione dell'11/12 è che finisca il suo lavoro (`writes: "auto"`).
+
+### Come funziona oggi
+
+- `defineToolPackage` / `defineAgentPackage` dichiarano tools e agenti; `server/packing.ts` li impacchetta, `syncAll`
+  li registra sul runner (`registerPackage`), il catalogo (Sotto agenti, Tools) mostra lo switch Attivo per
+  organizzazione; `giveActive` manda al runner la lista accesa (`setTenantPackages({ agents, tools })`); la
+  configurazione di un tool si dà dal catalogo (`toolConfig` / `setToolConfig`, mai i valori al browser).
+- I **trigger** di oggi sono dell'app: le card degli agenti dichiarano `triggers` (`cron`, `event`, `webhook`,
+  descrittivi) e l'app li esegue sul suo server con il contratto unico (CR-035, `caller.kind: "trigger"`); il registro
+  li segna come lanci di un trigger e la coda Da rivedere riceve i loro `below-threshold` e `needs-approval`.
+- I lanci sul runner (CR-056) sono tenuti in `agentico_package_runs` e il loro esito entra nel registro dallo stream
+  o alla prima lettura; ogni `needs-approval` del runner entra in Da rivedere e la decisione va al runner.
+- Il server di Agentico non ha oggi una route pubblica chiamata da un runner: il runner risponde solo a chi lo chiama.
+
+### Scope
+
+1. **Workflow come pacchetti.** `defineWorkflowPackage({ name, version, label, description, runtime, hooks: { verify?,
+   select, apply? }, files, network?, config?, timeoutSeconds?, triggers, routing?, handoff?, rules?, agents, tools? })`:
+   gli hooks sono comandi nei `files` del pacchetto (il bundle che il build dell'app produce, come per i tools);
+   `agents` e `tools` sono pacchetti dell'app (`<nome>`) o di altre app (`<app>/<nome>`). `PackageKind` aggiunge
+   `workflow`; `packageFiles` / `checkPackage` scrivono e controllano il manifest come il runner (trigger, cron,
+   routing sugli agenti dichiarati, `rules.chain` con `handoff`); `syncAll` li registra.
+2. **Catalogo e attivazione.** Una sezione **Workflow** accanto a Sotto agenti e Tools: per ogni workflow etichetta,
+   descrizione, trigger, agenti e tools che usa, stato sul runner. Lo switch Attivo:
+   - accende anche gli agenti e i tools che il workflow usa e non sono accesi (chiedendo conferma, come un tool usato da
+     un agente acceso);
+   - chiede prima la configurazione mancante (campi del workflow, dei suoi tools);
+   - un `409 workflow-incomplete` del runner si mostra con l'elenco di cosa manca.
+
+   `giveActive` manda `{ agents, tools, workflows }`; spegnere un agente o un tool usato da un workflow acceso chiede
+   conferma e spegne il workflow.
+3. **Il workflow acceso, per l'organizzazione** (admin; i membri lo vedono): l'indirizzo di ogni webhook da copiare (con **Rigenera**,
+   l'indirizzo vecchio smette di rispondere), gli orari (espressione propria, spento, di nuovo quello del manifest) con
+   il fuso dell'organizzazione, **Lancia ora** con un evento (il trigger `run`), e gli ultimi lanci del workflow.
+4. **Esiti nel registro.** Ogni lancio di un workflow è una riga del registro con `caller: { kind: "trigger", id:
+   "<app>/<workflow>:<trigger>" }`, l'oggetto (`origin.object`), l'agente, costi e chi ha pagato, le scritture fatte
+   (`approvedBy: "auto"`), visibile a tutti i membri dell'organizzazione; aperto, segue lo stream del lancio in diretta.
+   Gli esiti arrivano:
+   - con la **notifica del runner**: una route pubblica del server di Agentico, per runner (`POST
+     <publicUrl>/runner-events/<runnerId>`, `publicUrl` nuova opzione del server: un indirizzo qualsiasi), che controlla la firma HMAC con il segreto di quel runner e scrive l'esito;
+     Agentico registra l'indirizzo sul runner (`setNotify`) quando lo collega e ne tiene il segreto solo sul server;
+   - **per riallinearsi**: all'avvio del server e alla lettura di Attività, `GET /v1/runs?origin=workflow&since=<ultimo
+     esito>` per ogni runner, una richiesta sola.
+5. **Da rivedere.** Un lancio di workflow fermo (`needs-approval` per `rules.holdWrites`) o un `apply` in attesa
+   (`rules.approveApply`, notifica `apply-approval`) entrano nella coda: Approva / Rifiuta vanno al runner (`approve` /
+   `reject` del lancio, `decideApply` dell'apply). La coda dice workflow, oggetto e agente.
+6. **Lanci in background dalla chat non interattivi.** Un lancio con `background` chiesto in chat parte con `writes:
+   "auto"`: finisce il suo lavoro, le scritture restano nella card e nel registro come approvate in automatico; senza
+   `background` resta com'è (il tool lanciato dalla chat parte già senza attesa). Un lavoro in background può chiedere
+   ancora l'approvazione solo se la persona lo dice (`hold`).
+7. **Senza runner 2.9** (`capabilities.workflows` assente): la sezione Workflow dice che il runner va aggiornato,
+   `giveActive` manda `{ agents, tools }` come oggi, i lanci in background dalla chat restano come in 0.66.
+
+### Fuori scope
+
+- Portare il workflow di Playbook (dispatcher su GitHub con `dispatch.json`) sui pacchetti: M-Playbook.
+- Portare i trigger di oggi delle app (CR-035) sui workflow: M-CMS, M-CRM.
+- Un editor di workflow: si scrivono come pacchetti nel codice dell'app.
+
+### Decisioni dell'utente (11/12/2026)
+
+1. **Il dispatcher è il motore dei workflow del runner.** Non resta agganciato alla fonte: è la fonte (GitHub) a
+   chiamare il webhook; `select` legge etichette e `dispatch.json` e il runner lancia l'agente nominato. Un workflow
+   parte da un webhook, da un orario, a mano (Lancia ora, un'app, un altro workflow) o dalla catena (`rules.chain`).
+2. **Accensione a cascata**: accendere un workflow accende anche gli agenti e i tools che usa, con conferma.
+3. **Permessi come gli altri pacchetti**: accensione, configurazione, indirizzi dei webhook, orari e Lancia ora sono
+   degli admin dell'organizzazione (il ruolo che l'app dà ad Agentico); i lanci dei workflow in Attività li vedono tutti
+   i membri dell'organizzazione (non hanno una persona che li ha lanciati).
+4. **Esiti con la notifica, senza dipendere da un provider**: `publicUrl` è solo l'indirizzo da cui il server di
+   Agentico è raggiungibile (la funzione del CMS oggi, un server Node, una VPS domani); la notifica è una POST firmata
+   che funziona su un server sempre acceso e su uno serverless. Il riallineamento con `since` c'è sempre (senza
+   `publicUrl` è l'unica via). Lo stream del lancio si usa quando una persona lo apre, come la card della chat.
+   Niente connessioni sempre aperte, che legherebbero Agentico a un server sempre acceso.
+5. **I trigger di oggi delle app (CR-035)** passano ai workflow nella migrazione di ogni app (M-CMS, M-Playbook,
+   M-CRM); in questa CR restano come sono.
+
+### Criteri di accettazione
+
+- [ ] AC1 — Un workflow dichiarato dall'app è registrato sul runner e compare nella sezione Workflow con trigger,
+  agenti e tools.
+- [ ] AC2 — Un admin lo accende per un'organizzazione (un membro no): chiede la configurazione mancante e accende ciò che usa; acceso, mostra
+  l'indirizzo del webhook (rigenerabile) e gli orari, che l'organizzazione cambia o spegne.
+- [ ] AC3 — Un evento sul webhook o un orario porta a un lancio che entra nel registro con workflow, oggetto, agente,
+  costi e scritture; senza notifica (indirizzo assente o non raggiungibile) entra al riallineamento.
+- [ ] AC4 — Un lancio di workflow fermo (`holdWrites`) o un `apply` in attesa (`approveApply`) entra in Da rivedere;
+  Approva / Rifiuta vanno al runner.
+- [ ] AC5 — Un lancio in background chiesto in chat finisce senza fermarsi; le sue scritture sono nella card e nel
+  registro come approvate in automatico.
+- [ ] AC6 — La notifica con firma sbagliata è rifiutata e non scrive nulla.
+- [ ] AC7 — Con un runner 2.8 tutto resta come in 0.66.
 
 ---
 

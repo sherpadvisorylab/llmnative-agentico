@@ -441,8 +441,8 @@ Prima il sistema di base, poi la migrazione delle app, poi le prove (§13).
 | A1 | Agentico | Interfacce per definire agenti e tools come pacchetti; registrazione alla connessione e al deploy, scollegamento; Sotto agenti e Tools con i pacchetti dell'app e del runner e lo switch Attivo; lancio nell'app o sul runner; MCP dal catalogo; i pacchetti di altre app in chat. | rilasciata (0.64.0, 0.65.0) |
 | R2 | runner | Agenti `harness` che usano i loro tools; lanci asincroni con stato ed eventi; azioni in attesa e `approve`; coda e limiti. | rilasciata (runner 2.8.0) |
 | A2 | Agentico | Pacchetti agente con tools; "fallo in background" dalla chat: il lancio parte sul runner, la chat ne segue lo stato e mostra l'esito anche dopo aver chiuso la pagina; approvazioni delle azioni in attesa. | rilasciata (0.66.0) |
-| R3 | runner | Dispatcher: trigger `webhook` e `schedule`, workflow deterministici con hooks. | CR aperta (runner #6) |
-| A3 | Agentico | Workflow e trigger come pacchetti dell'app; la loro attivazione per organizzazione; esiti nel registro. | da fare |
+| R3 | runner | Dispatcher: trigger `webhook` e `schedule`, workflow deterministici con hooks. | rilasciata (runner 2.9.0) |
+| A3 | Agentico | Workflow e trigger come pacchetti dell'app; la loro attivazione per organizzazione; esiti nel registro. | CR aperta (CR-057) |
 | M-CMS | CMS | Tutti i sotto agenti (tema, html-to-liquid, redirects) e i tools di raccolta come pacchetti, prodotti dalla build; destinazioni del CMS per le uscite (issue #3 del CMS). | da fare |
 | M-Playbook | Playbook | Ruoli e tools in pacchetti, workflow `playbook` sul dispatcher (i workflow che ascoltano GitHub); il modulo di oggi resta finché il nuovo percorso non fa tutto. | da fare |
 | M-CRM | CRM | I suoi agenti e tools come pacchetti; destinazioni del CRM per le uscite. | da fare |
