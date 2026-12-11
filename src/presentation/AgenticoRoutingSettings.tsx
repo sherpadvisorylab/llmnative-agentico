@@ -16,6 +16,7 @@ import {
     Form,
     Icon,
     Modal,
+    Repeat,
     String as TextInput,
     Switch,
     Table,
@@ -67,6 +68,7 @@ function useKnown(): Known {
 
 const ISSUE_KEYS: Record<AgenticoRoutingIssueCode, keyof AgenticoDict> = {
     'invalid-pattern': 'routingIssueInvalidPattern',
+    'missing-pattern': 'routingIssueMissingPattern',
     'duplicate-id': 'routingIssueDuplicateId',
     'missing-id': 'routingIssueMissingId',
     'unknown-subagent': 'routingIssueUnknownSubagent',
@@ -179,7 +181,7 @@ function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, mod
     const entry = routing.subagents?.[subagent.id];
     const form = useFormController();
     // CR-050: where the chat offers it = the page rules that name it (FALLBACK_RULE_ID = "All other pages").
-    const rules = [...(routing.pages ?? []).map((rule) => ({ id: rule.id, label: rule.label ?? rule.id, pattern: rule.pattern, off: !!rule.disabled })), { id: FALLBACK_RULE_ID, label: t.routingFallbackLabel, pattern: '', off: false }];
+    const rules = [...(routing.pages ?? []).map((rule) => ({ id: rule.id, label: rule.label ?? rule.id, pattern: (rule.patterns ?? []).join('  ·  '), off: !!rule.disabled })), { id: FALLBACK_RULE_ID, label: t.routingFallbackLabel, pattern: '', off: false }];
     const [offeredOn, setOfferedOn] = useState<string[]>(() => rulesOfferingSubagent(routing, subagent.id));
     const [tools, setTools] = useState<string[]>(() => entry?.tools ?? subagent.crossAgentToolIds ?? []);
     const [errors, setErrors] = useState<string[]>([]);
@@ -611,13 +613,14 @@ export function AgenticoToolsSettings({ onStack }: RoutingTabProps) {
 
 /** The editor of a page rule. `flags` is not shown (only `i` would matter, paths are lower case): kept as it is.
  * `active`: the switch on = the rule applies; a default rule is switched off instead of deleted. */
-export type AgenticoPageRuleForm = { id: string; label: string; pattern: string; flags: string; context: string; active: string; subagents: string[] };
+export type AgenticoPageRuleForm = { id: string; label: string; patterns: Array<{ pattern: string }>; flags: string; context: string; active: string; subagents: string[] };
 
 function toForm(rule: AgenticoPageRule | null): AgenticoPageRuleForm {
     return {
         id: rule?.id ?? '',
         label: rule?.label ?? '',
-        pattern: rule?.pattern ?? '^/',
+        // CR-051: a row { pattern } each, for the Repeat of the framework (its field is named on the row).
+        patterns: (rule?.patterns ?? ['^/']).map((pattern) => ({ pattern })),
         flags: rule?.flags ?? '',
         context: rule?.context ?? '',
         active: rule?.disabled ? '' : 'true',
@@ -632,10 +635,12 @@ export function pageRuleFromForm(record: Partial<Record<keyof AgenticoPageRuleFo
     const flags = text(record.flags);
     const context = text(record.context);
     const subagents = Array.isArray(record.subagents) ? [...new Set(record.subagents.map(String).filter(Boolean))] : [];
+    const rows = Array.isArray(record.patterns) ? record.patterns as unknown[] : [];
+    const patterns = [...new Set(rows.map((row) => text(row && typeof row === 'object' ? (row as { pattern?: unknown }).pattern : row)).filter(Boolean))];
     return {
         id: text(record.id),
         ...(label ? { label } : {}),
-        pattern: text(record.pattern),
+        patterns,
         ...(flags ? { flags } : {}),
         ...(context ? { context } : {}),
         ...(record.active ? {} : { disabled: true }),
@@ -687,7 +692,7 @@ function PageModal({ t, editing, pages, routing, defaults, known, editable, onSa
     const fallback = editing.kind === 'fallback';
     const rule = editing.kind === 'rule' ? editing.rule : null;
     const initial = useMemo(
-        () => (fallback ? { ...toForm(null), pattern: '', context: routing.fallback?.context ?? '', subagents: routing.fallback?.subagents ?? [] } : toForm(rule)),
+        () => (fallback ? { ...toForm(null), patterns: [], context: routing.fallback?.context ?? '', subagents: routing.fallback?.subagents ?? [] } : toForm(rule)),
         // The form is filled once.
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [],
@@ -721,7 +726,7 @@ function PageModal({ t, editing, pages, routing, defaults, known, editable, onSa
         const messages = validateAgenticoRouting({ pages: nextPages }, known)
             .filter((issue) => issue.where === 'page' && issue.index === position && issue.level === 'error')
             .map((issue) => issueText(t, issue));
-        if (!edited.pattern) messages.push(interpolate(t.routingIssueInvalidPattern, { detail: t.routingPatternRequired }));
+        if (edited.patterns.length === 0 && !messages.length) messages.push(t.routingIssueMissingPattern);
         if (messages.length > 0) { setErrors(messages); return; }
         await write({ ...routing, pages: nextPages });
     };
@@ -781,7 +786,15 @@ function PageModal({ t, editing, pages, routing, defaults, known, editable, onSa
                     <div className="flex flex-col gap-3">
                         {fallback && <p className="text-sm text-muted-foreground">{t.routingFallbackText}</p>}
                         {!fallback && <TextInput name="label" label={t.routingFieldLabel} disabled={!editable} />}
-                        {!fallback && <TextInput name="pattern" label={t.routingFieldPattern} feedback={t.routingFieldPatternFeedback} className="font-mono" disabled={!editable} required />}
+                        {!fallback && (
+                            <div className="flex flex-col gap-2" role="group" aria-label={t.routingFieldPatterns}>
+                                <span className="text-sm font-medium">{t.routingFieldPatterns}</span>
+                                <Repeat name="patterns" layout="inline" readOnly={!editable}>
+                                    {({ index }) => <TextInput name={`patterns.${index}.pattern`} className="font-mono" placeholder="^/sites/(?<siteId>[^/]+)/pages/?$" />}
+                                </Repeat>
+                                <p className="text-xs text-muted-foreground">{t.routingFieldPatternFeedback}</p>
+                            </div>
+                        )}
                         <TextArea name="context" label={t.routingContext} feedback={t.routingFieldContextFeedback} minHeight={96} disabled={!editable} />
                         <Autocomplete
                             name="subagents"
@@ -877,7 +890,7 @@ export function AgenticoPagesSettings({ onStack }: RoutingTabProps) {
                                     {rule.origin !== 'default' && <Badge variant={rule.origin === 'modified' ? 'warning' : 'info'}>{rule.origin === 'modified' ? t.routingOriginModified : t.routingOriginAdded}</Badge>}
                                     {rule.disabled && <Badge variant="dark">{t.routingRuleOff}</Badge>}
                                 </div>
-                                <code className="block break-all font-mono text-xs text-muted-foreground">{rule.pattern}{rule.flags ? `  /${rule.flags}` : ''}</code>
+                                {(rule.patterns ?? []).map((pattern) => <code key={pattern} className="block break-all font-mono text-xs text-muted-foreground">{pattern}{rule.flags ? `  /${rule.flags}` : ''}</code>)}
                                 <Issues t={t} issues={issues.filter((issue) => issue.where === 'page' && issue.index === index)} />
                             </div>
                         );

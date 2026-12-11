@@ -13,7 +13,7 @@ const PLATFORM: AgenticoIdentity = { user: { id: 'ops' }, role: 'platform', app:
 const ACME: AgenticoIdentity = { user: { id: 'boss' }, role: 'admin', app: 'cms', organization: 'acme' };
 const OTHER: AgenticoIdentity = { user: { id: 'eve' }, role: 'member', app: 'cms', organization: 'other' };
 
-const defaults: AgenticoRouting = { pages: [{ id: 'site', label: 'Site', pattern: '^/sites/(?<site>[^/]+)$', context: 'The site {site}.' }] };
+const defaults: AgenticoRouting = { pages: [{ id: 'site', label: 'Site', patterns: ['^/sites/(?<site>[^/]+)$'], context: 'The site {site}.' }] };
 
 function setup() {
     let who = PLATFORM;
@@ -38,17 +38,17 @@ const panel = (backend: ReturnType<typeof createAgenticoBackend>) => render(
 describe('the Pages on the server (AC4)', () => {
     it('a rule changed by the platform holds for every organization of the app; only the platform changes them', async () => {
         const { browser } = setup();
-        const changes = { pages: [{ id: 'site', label: 'Site', pattern: '^/sites/(?<site>[^/]+)$', context: 'The website {site}.' }, { id: 'home', pattern: '^/$', context: 'Home.' }] };
+        const changes = { pages: [{ id: 'site', label: 'Site', patterns: ['^/sites/(?<site>[^/]+)$'], context: 'The website {site}.' }, { id: 'home', patterns: ['^/$'], context: 'Home.' }] };
         await browser(PLATFORM).routingStore!().save(changes);
         expect(await browser(OTHER).routingStore!().load()).toEqual(changes);
         await expect(browser(ACME).routingStore!().save({})).rejects.toThrow();
-        await expect(browser(PLATFORM).routingStore!().save({ pages: [{ id: 'x', pattern: '(' }] })).rejects.toThrow();
+        await expect(browser(PLATFORM).routingStore!().save({ pages: [{ id: 'x', patterns: ['('] }] })).rejects.toThrow();
         expect(matchAgenticoPage(changes.pages, '/sites/blog')).toMatchObject({ rule: { id: 'site' }, context: 'The website blog.' });
     });
 
     it('the panel uses them, editable by the platform and read-only for the others', async () => {
         const { browser } = setup();
-        await browser(PLATFORM).routingStore!().save({ pages: [{ id: 'site', label: 'Site', pattern: '^/sites/(?<site>[^/]+)$', context: 'The website {site}.' }] });
+        await browser(PLATFORM).routingStore!().save({ pages: [{ id: 'site', label: 'Site', patterns: ['^/sites/(?<site>[^/]+)$'], context: 'The website {site}.' }] });
         const first = panel(browser(OTHER));
         await waitFor(() => expect(screen.getByText('read-only · site:The website {site}.')).toBeInTheDocument());
         first.unmount();

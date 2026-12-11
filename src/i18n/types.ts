@@ -379,9 +379,9 @@ export interface AgenticoDict {
     runnerUrlTaken: string;
     routingFieldAllSubagents: string;
     routingFieldLabel: string;
-    routingFieldPattern: string;
+    routingFieldPatterns: string;
     routingFieldPatternFeedback: string;
-    routingPatternRequired: string;
+    routingIssueMissingPattern: string;
     routingFieldContextFeedback: string;
     routingFieldActive: string;
     routingFieldActiveFeedback: string;

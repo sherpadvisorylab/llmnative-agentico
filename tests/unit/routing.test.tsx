@@ -30,9 +30,9 @@ import { createOrchestratorAgentDefinition, type OrchestratorAgentContext } from
 // subagents offered in chat; the tools each subagent uses, the tools used everywhere.
 
 const pages: AgenticoPageRule[] = [
-    { id: 'page-editor', pattern: '^/sites/(?<siteId>[^/]+)/pages/([^/]+)$', context: 'Editing page {2} of site {siteId} ({path}), {unknown} stays.', subagents: ['theme'] },
-    { id: 'sites', pattern: '^/sites(/|$)', subagents: ['redirects', 'theme', 'pinned'] },
-    { id: 'off', pattern: '.*', disabled: true, context: 'never', subagents: ['theme'] },
+    { id: 'page-editor', patterns: ['^/sites/(?<siteId>[^/]+)/pages/([^/]+)$'], context: 'Editing page {2} of site {siteId} ({path}), {unknown} stays.', subagents: ['theme'] },
+    { id: 'sites', patterns: ['^/sites(/|$)'], subagents: ['redirects', 'theme', 'pinned'] },
+    { id: 'off', patterns: ['.*'], disabled: true, context: 'never', subagents: ['theme'] },
 ];
 
 function manifest(id: string, extra: Partial<SubagentManifest> = {}): SubagentManifest {
@@ -75,9 +75,18 @@ describe('matchAgenticoPage', () => {
         expect(matchAgenticoPage(pages, '/sites/acme')?.rule.id).toBe('sites');
         expect(matchAgenticoPage(pages, '/sites/acme')?.context).toBeNull();
         expect(matchAgenticoPage(pages, '/components')).toBeNull();
-        expect(matchAgenticoPage([{ id: 'bad', pattern: '([' }, { id: 'ok', pattern: '^/a$' }], '/a')?.rule.id).toBe('ok');
-        expect(matchAgenticoPage([{ id: 'ci', pattern: '^/A$', flags: 'gi' }], '/a')?.rule.id).toBe('ci');
-        expect(matchAgenticoPage([{ id: 'opt', pattern: '^/t(?:/(?<id>[^/]+))?$', context: 'theme [{id}] {other}' }], '/t')?.context).toBe('theme [] {other}');
+        expect(matchAgenticoPage([{ id: 'bad', patterns: ['(['] }, { id: 'ok', patterns: ['^/a$'] }], '/a')?.rule.id).toBe('ok');
+        expect(matchAgenticoPage([{ id: 'ci', patterns: ['^/A$'], flags: 'gi' }], '/a')?.rule.id).toBe('ci');
+        expect(matchAgenticoPage([{ id: 'opt', patterns: ['^/t(?:/(?<id>[^/]+))?$'], context: 'theme [{id}] {other}' }], '/t')?.context).toBe('theme [] {other}');
+    });
+
+    it('CR-051: a page has more paths; the first matching one gives the groups, a group of another path is empty', () => {
+        const rules: AgenticoPageRule[] = [{ id: 'components', patterns: ['^/components/?$', '^/components/(?<componentId>[^/]+)$'], context: 'Components [{componentId}]' }];
+        expect(matchAgenticoPage(rules, '/components')?.context).toBe('Components []');
+        expect(matchAgenticoPage(rules, '/components/hero')?.context).toBe('Components [hero]');
+        expect(matchAgenticoPage(rules, '/other')).toBeNull();
+        expect(validateAgenticoRouting({ pages: [{ id: 'none', patterns: [] }] }, { subagents: [], toolNames: [] }).map((i) => i.code)).toEqual(['missing-pattern']);
+        expect(() => cleanRoutingChanges({ pages: [{ id: 'none', patterns: [] }] })).toThrow(/patterns/);
     });
 
     it('routePathOf drops query and hash', () => {
@@ -132,7 +141,7 @@ describe('rulesOfferingSubagent and offerSubagentOn', () => {
 describe('merge and diff', () => {
     it('changes replace the default entry; page rules keep their origin and order; the final rule is replaced', () => {
         const merged = mergeAgenticoRouting(routing, {
-            pages: [{ id: 'sites', pattern: '^/sites/' }, { id: 'new', pattern: '^/n$' }],
+            pages: [{ id: 'sites', patterns: ['^/sites/'] }, { id: 'new', patterns: ['^/n$'] }],
             pageOrder: ['new', 'page-editor'],
             fallback: { context: 'Elsewhere.' },
             subagents: { theme: { tools: [] } },
@@ -144,7 +153,7 @@ describe('merge and diff', () => {
         expect(merged.subagents?.redirects).toEqual(routing.subagents?.redirects);
         expect(merged.tools?.ask_user).toEqual({ everywhere: false });
         expect(mergeAgenticoRouting(routing, {}).fallback).toEqual(routing.fallback);
-        expect(mergeAgenticoPageRules(pages, { pages: [{ id: 'sites', pattern: '^/s' }, { id: 'n', pattern: '^/n' }] }).map((r) => [r.id, r.origin]))
+        expect(mergeAgenticoPageRules(pages, { pages: [{ id: 'sites', patterns: ['^/s'] }, { id: 'n', patterns: ['^/n'] }] }).map((r) => [r.id, r.origin]))
             .toEqual([['page-editor', 'default'], ['sites', 'modified'], ['off', 'default'], ['n', 'added']]);
     });
 
@@ -170,24 +179,24 @@ describe('merge and diff', () => {
 
     it('cleanRoutingChanges keeps only what the routing holds: no paths on a subagent', () => {
         expect(cleanRoutingChanges({
-            pages: [{ id: 'a', pattern: '^/a', subagents: ['theme', 'theme'] }],
+            pages: [{ id: 'a', patterns: ['^/a'], subagents: ['theme', 'theme'] }],
             fallback: { context: 'x', subagents: ['redirects'], other: 1 },
             subagents: { theme: { paths: ['^/x'], tools: ['scrape_page'] }, redirects: { paths: [] } },
             tools: { ask_user: { everywhere: true, more: 1 } },
         })).toEqual({
-            pages: [{ id: 'a', pattern: '^/a', subagents: ['theme'] }],
+            pages: [{ id: 'a', patterns: ['^/a'], subagents: ['theme'] }],
             fallback: { context: 'x', subagents: ['redirects'] },
             subagents: { theme: { tools: ['scrape_page'] }, redirects: {} },
             tools: { ask_user: { everywhere: true } },
         });
-        expect(() => cleanRoutingChanges({ pages: [{ id: 'a', pattern: '^/a', subagents: 'theme' }] })).toThrow(/subagents/);
+        expect(() => cleanRoutingChanges({ pages: [{ id: 'a', patterns: ['^/a'], subagents: 'theme' }] })).toThrow(/subagents/);
     });
 });
 
 describe('validateAgenticoRouting', () => {
     it('reports invalid patterns, ids, unknown or anchored subagents in a rule, unknown tools', () => {
         const issues = validateAgenticoRouting({
-            pages: [{ id: 'a', pattern: '(', subagents: ['ghost'] }, { id: 'a', pattern: '^/b$', subagents: ['pinned'] }, { id: ' ', pattern: '^/c$' }],
+            pages: [{ id: 'a', patterns: ['('], subagents: ['ghost'] }, { id: 'a', patterns: ['^/b$'], subagents: ['pinned'] }, { id: ' ', patterns: ['^/c$'] }],
             fallback: { subagents: ['ghost'] },
             subagents: { theme: { tools: ['nope'] }, ghost: {} },
             tools: { missing: { everywhere: true } },

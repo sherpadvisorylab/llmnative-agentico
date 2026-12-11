@@ -30,7 +30,7 @@ const given: AgenticoHostImport = {
     keys: [{ organization: 'acme', provider: 'vertex', fields: { apiKey: 'k1' }, label: 'CRM' }, { organization: 'acme', provider: 'openai', fields: { apiKey: 'bad' } }],
     projectModels: { 'acme/crm': { agents: { leadClassifier: { model: 'vertex/strong', threshold: 0.9 } } } },
     chatSettings: [{ user: 'anna', settings: { defaultModel: 'vertex/light', chatTitles: false } }],
-    routing: { pages: [{ id: 'home', pattern: '^/$', context: 'Home.' }] },
+    routing: { pages: [{ id: 'home', patterns: ['^/$'], context: 'Home.' }] },
     currency: { acme: { code: 'EUR', perUsd: 0.9 } },
 };
 

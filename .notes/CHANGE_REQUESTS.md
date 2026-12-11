@@ -56,6 +56,35 @@
 | [CR-048](#cr-048--il-contratto-di-un-comando-è-ingresso-e-uscita-outputschema-obbligatorio) | Il contratto di un comando è ingresso e uscita: `outputSchema` obbligatorio | Alta | CR-035 | ✅ |
 | [CR-049](#cr-049--un-tool-è-una-cli-ingresso-uscita-ed-effetto-dichiarati) | Un tool è una CLI: ingresso, uscita ed effetto dichiarati | Alta | CR-048 | ✅ |
 | [CR-050](#cr-050--le-regole-di-pagina-offrono-i-sotto-agenti-e-tutte-le-altre-pagine) | Le regole di pagina offrono i sotto agenti, e "Tutte le altre pagine" | Alta | CR-023 | 🔄 |
+| [CR-051](#cr-051--una-pagina-ha-più-percorsi) | Una pagina ha più percorsi | Alta | CR-050 | 🔄 |
+
+---
+
+## CR-051 — Una pagina ha più percorsi
+
+**Stato:** 🔄 in progress
+**Priorità:** Alta
+**Dipende da:** CR-050
+
+### Motivazione
+
+Una pagina può avere più percorsi (l'elenco e l'editor dei componenti, per esempio): un sotto agente legato alla pagina
+vale su tutti, senza ripetere la regola. Decisione dell'utente (11/12/2026): più percorsi, un solo contesto; senza alias.
+
+### Scope
+
+1. `AgenticoPageRule.patterns: string[]` (almeno uno) al posto di `pattern`. La pagina vale se uno corrisponde; il primo
+   che corrisponde dà i gruppi; un gruppo con nome di un altro percorso della pagina è vuoto nel contesto.
+2. `validateAgenticoRouting`: `missing-pattern`; `cleanRoutingChanges` vuole `patterns`. Il server, leggendo le Pagine
+   salvate, scarta una regola senza `patterns` (nessun alias).
+3. Modale della pagina: i percorsi sono un `Repeat`; la tabella e "Dove" dei sotto agenti li mostrano tutti.
+4. CMS: i componenti della Library e di un sito diventano una pagina ciascuno, con elenco ed editor.
+
+### Criteri di accettazione
+
+- [x] AC1 — Una pagina con più percorsi vale su ognuno, con il contesto dai gruppi del percorso che corrisponde.
+- [x] AC2 — Modale con i percorsi in un `Repeat`, Salva solo con modifiche.
+- [ ] AC3 — CMS migrato e in produzione; playbook e CRM sulla nuova versione.
 
 ---
 

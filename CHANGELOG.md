@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.61.0] - 2026-12-11
+
+### Changed (breaking, CR-051)
+- A page has more paths: `AgenticoPageRule.patterns: string[]` (at least one) replaces `pattern`, no alias. The page applies
+  when one matches; the first matching one gives the groups; a named group of another path of the page is empty in the
+  context. `validateAgenticoRouting` reports `missing-pattern`; `cleanRoutingChanges` wants `patterns`.
+- The server drops a kept page rule without `patterns` when it reads the Pages (and the old paths of a subagent).
+- Pages: the paths of a page are rows of a `Repeat` in its modal; the table and "Where" of the subagents show them all.
+
 ## [0.60.0] - 2026-12-11
 
 ### Changed (breaking, CR-050)

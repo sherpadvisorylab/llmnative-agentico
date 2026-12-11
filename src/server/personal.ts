@@ -61,7 +61,15 @@ export function createPersonal(deps: { records: AgenticoRecords; now?: () => Dat
         },
         routing: {
             async get(app: string): Promise<AgenticoRoutingChanges> {
-                return (await records.get<RoutingRecord>(ROUTING, part(app)))?.changes ?? {};
+                const kept = (await records.get<RoutingRecord>(ROUTING, part(app)))?.changes ?? {};
+                // Kept before a change of the model (CR-050, CR-051: no alias): a page rule without `patterns` is dropped,
+                // the rest read as it is written now.
+                const pages = Array.isArray(kept.pages) ? kept.pages.filter((rule) => Array.isArray((rule as { patterns?: unknown }).patterns)) : undefined;
+                try {
+                    return cleanRoutingChanges({ ...kept, ...(pages ? { pages } : {}) });
+                } catch {
+                    return {};
+                }
             },
             async set(app: string, given: unknown, by: string): Promise<AgenticoRoutingChanges> {
                 let changes: AgenticoRoutingChanges;

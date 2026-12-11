@@ -1,8 +1,8 @@
 // Routing (CR-023): what Agentico knows and offers at each point of the host app.
 //
 // Three things, each kept where people look for it (Settings › Subagents, Tools, Pages):
-// - a PAGE rule says where the person is: an ordered list, the FIRST rule whose pattern matches the
-//   path wins. It gives the model a context and names the subagents offered in chat there (CR-050).
+// - a PAGE rule says where the person is: an ordered list, the FIRST rule with a pattern matching the
+//   path wins (a page has one or more patterns, CR-051). It gives the model a context and names the subagents offered in chat there (CR-050).
 //   When no rule matches, the final rule "All other pages" (`fallback`) does, with its own context
 //   and subagents;
 // - a SUBAGENT uses some data-collection tools (none declared = the ones of its manifest,
@@ -25,14 +25,15 @@ export interface AgenticoPageRule {
     id: string;
     /** Name shown to people. */
     label?: string;
-    /** Regular expression matched against the path only (no query, no hash), e.g.
-     * `^/sites/(?<siteId>[^/]+)/pages/(?<pageId>[^/]+)$`. Anchor it (`^…$`) to match the whole path. */
-    pattern: string;
-    /** Flags of the regular expression (`i`…). `g` and `y` are ignored. */
+    /** CR-051: the paths of the page, regular expressions matched against the path only (no query, no hash), e.g.
+     * `^/sites/(?<siteId>[^/]+)/pages/(?<pageId>[^/]+)$`; the page applies when one of them matches (the first one, in
+     * order, gives the groups). Anchor them (`^…$`) to match the whole path. At least one. */
+    patterns: string[];
+    /** Flags of the regular expressions (`i`…). `g` and `y` are ignored. */
     flags?: string;
-    /** Text for the model. `{name}` = a named group of the pattern, `{1}`, `{2}`… = numbered groups,
-     * `{path}` = the whole path. A group that matched nothing (an optional one) gives an empty text;
-     * a placeholder that is no group stays as it is. */
+    /** Text for the model. `{name}` = a named group of the pattern that matched, `{1}`, `{2}`… = numbered groups,
+     * `{path}` = the whole path. A group that matched nothing (an optional one, or one of another pattern of the page)
+     * gives an empty text; a placeholder that is no group stays as it is. */
     context?: string;
     /** A disabled rule never matches (a default rule turned off by a saved change). */
     disabled?: boolean;
@@ -118,12 +119,16 @@ export function cleanRoutingChanges(given: unknown): AgenticoRoutingChanges {
     if (given.pages !== undefined) {
         if (!Array.isArray(given.pages)) throw new Error('pages: a list');
         out.pages = given.pages.map((rule, index) => {
-            if (!isRecord(rule) || typeof rule.id !== 'string' || !rule.id || typeof rule.pattern !== 'string') throw new Error(`pages[${index}]: id and pattern`);
-            const compiled = compileRoutePattern(rule.pattern, typeof rule.flags === 'string' ? rule.flags : '');
-            if (compiled instanceof Error) throw new Error(`pages[${index}]: ${compiled.message}`);
+            if (!isRecord(rule) || typeof rule.id !== 'string' || !rule.id || !Array.isArray(rule.patterns) || rule.patterns.length === 0 || rule.patterns.some((pattern) => typeof pattern !== 'string')) {
+                throw new Error(`pages[${index}]: id and patterns`);
+            }
+            for (const pattern of rule.patterns as string[]) {
+                const compiled = compileRoutePattern(pattern, typeof rule.flags === 'string' ? rule.flags : '');
+                if (compiled instanceof Error) throw new Error(`pages[${index}]: ${compiled.message}`);
+            }
             return {
                 id: rule.id.slice(0, 100),
-                pattern: rule.pattern.slice(0, 500),
+                patterns: (rule.patterns as string[]).slice(0, 20).map((pattern) => pattern.slice(0, 500)),
                 ...(typeof rule.label === 'string' ? { label: rule.label.slice(0, 200) } : {}),
                 ...(typeof rule.flags === 'string' ? { flags: rule.flags.slice(0, 10) } : {}),
                 ...(typeof rule.context === 'string' ? { context: rule.context.slice(0, 4000) } : {}),
@@ -189,6 +194,7 @@ export interface AgenticoRouteMatch {
 
 export type AgenticoRoutingIssueCode =
     | 'invalid-pattern'
+    | 'missing-pattern'
     | 'duplicate-id'
     | 'missing-id'
     | 'unknown-subagent'
@@ -247,15 +253,21 @@ export function matchAgenticoPage(rules: readonly AgenticoPageRule[], location: 
     const path = routePathOf(location);
     for (const rule of rules) {
         if (rule.disabled) continue;
-        const regex = compileRoutePattern(rule.pattern, rule.flags);
-        if (regex instanceof Error) continue;
-        const found = regex.exec(path);
-        if (!found) continue;
-        const groups: Record<string, string> = {};
-        found.slice(1).forEach((value, i) => { if (value !== undefined) groups[String(i + 1)] = value; });
-        for (const [name, value] of Object.entries(found.groups ?? {})) if (value !== undefined) groups[name] = value;
-        const groupNames = new Set([...Object.keys(found.groups ?? {}), ...found.slice(1).map((_, i) => String(i + 1))]);
-        return { rule, groups, context: rule.context ? interpolateContext(rule.context, groups, groupNames, path) : null };
+        for (const pattern of rule.patterns ?? []) {
+            const regex = compileRoutePattern(pattern, rule.flags);
+            if (regex instanceof Error) continue;
+            const found = regex.exec(path);
+            if (!found) continue;
+            const groups: Record<string, string> = {};
+            found.slice(1).forEach((value, i) => { if (value !== undefined) groups[String(i + 1)] = value; });
+            for (const [name, value] of Object.entries(found.groups ?? {})) if (value !== undefined) groups[name] = value;
+            // The named groups of every pattern of the page: one the matching pattern lacks gives an empty text.
+            const groupNames = new Set([
+                ...(rule.patterns ?? []).flatMap((other) => [...other.matchAll(/\(\?<([A-Za-z_]\w*)>/g)].map((m) => m[1])),
+                ...found.slice(1).map((_, i) => String(i + 1)),
+            ]);
+            return { rule, groups, context: rule.context ? interpolateContext(rule.context, groups, groupNames, path) : null };
+        }
     }
     return null;
 }
@@ -322,7 +334,7 @@ function stripOrigin({ origin: _origin, defaultRule: _defaultRule, ...rule }: Ag
 }
 
 const normPage = (rule: AgenticoPageRule) => JSON.stringify({
-    id: rule.id, label: rule.label ?? '', pattern: rule.pattern, flags: rule.flags ?? '', context: rule.context ?? '', disabled: rule.disabled ?? false, subagents: rule.subagents ?? [],
+    id: rule.id, label: rule.label ?? '', patterns: rule.patterns, flags: rule.flags ?? '', context: rule.context ?? '', disabled: rule.disabled ?? false, subagents: rule.subagents ?? [],
 });
 const normFallback = (entry: AgenticoFallbackPage | undefined) => JSON.stringify({ context: entry?.context ?? '', subagents: entry?.subagents ?? [] });
 const normSubagent = (entry: AgenticoSubagentRouting | undefined) => JSON.stringify({ tools: entry?.tools ?? null });
@@ -376,8 +388,11 @@ export function validateAgenticoRouting(
         if (!rule.id.trim()) issues.push({ ...base, code: 'missing-id', level: 'error' });
         else if (seen.has(rule.id)) issues.push({ ...base, code: 'duplicate-id', level: 'error' });
         seen.add(rule.id);
-        const regex = compileRoutePattern(rule.pattern, rule.flags);
-        if (regex instanceof Error) issues.push({ ...base, code: 'invalid-pattern', level: 'error', detail: regex.message });
+        if (!rule.patterns?.length) issues.push({ ...base, code: 'missing-pattern', level: 'error' });
+        for (const pattern of rule.patterns ?? []) {
+            const regex = compileRoutePattern(pattern, rule.flags);
+            if (regex instanceof Error) issues.push({ ...base, code: 'invalid-pattern', level: 'error', detail: regex.message });
+        }
         offeredIssues(rule.subagents, base);
     });
     offeredIssues(routing.fallback?.subagents, { where: 'fallback', key: 'fallback' });

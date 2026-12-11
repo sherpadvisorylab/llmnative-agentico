@@ -20,8 +20,8 @@ import { AgenticoPagesSettings, AgenticoSubagentsSettings, AgenticoToolsSettings
 
 const defaults: AgenticoRouting = {
     pages: [
-        { id: 'pages', label: 'Page editor', pattern: '^/pages/(?<pageId>[^/]+)$', context: 'Editing {pageId}', subagents: ['theme'] },
-        { id: 'all', pattern: '^/redirects', subagents: ['redirects'] },
+        { id: 'pages', label: 'Page editor', patterns: ['^/pages/(?<pageId>[^/]+)$'], context: 'Editing {pageId}', subagents: ['theme'] },
+        { id: 'all', patterns: ['^/redirects'], subagents: ['redirects'] },
     ],
     fallback: { context: 'Somewhere in the app.' },
 };
@@ -61,7 +61,7 @@ afterEach(() => { cleanup(); registerSubagents([]); registerCrossAgentTools(); }
 describe('routing kept by the host store', () => {
     it('loads the changes over the defaults, and saves only the differences', async () => {
         registerAll();
-        const store = memoryStore({ pages: [{ id: 'pages', pattern: '^/pages/(?<pageId>[^/]+)$', context: 'Changed {pageId}', subagents: ['theme', 'redirects'] }] });
+        const store = memoryStore({ pages: [{ id: 'pages', patterns: ['^/pages/(?<pageId>[^/]+)$'], context: 'Changed {pageId}', subagents: ['theme', 'redirects'] }] });
         const { result } = renderHook(() => useAgentico(), { wrapper: wrap({ path: '/pages/home', defaults, store }) });
         await waitFor(() => expect(result.current.route?.context).toBe('Changed home'));
         expect(result.current.routing.pages.map((r) => r.origin)).toEqual(['modified', 'default']);
@@ -203,10 +203,10 @@ describe('the tabs', () => {
         let dialog = await screen.findByRole('dialog');
         expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
         fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Lead è nuovo' } });
-        fireEvent.change(within(dialog).getByLabelText(/Path \(regular expression\)/), { target: { value: '^/lead' } });
+        fireEvent.change(within(within(dialog).getByRole('group', { name: 'Paths (regular expressions)' })).getByDisplayValue('^/'), { target: { value: '^/lead' } });
         await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Save' })); });
         await waitFor(() => expect(store.save).toHaveBeenCalledTimes(1));
-        expect(store.save.mock.calls[0][0].pages).toEqual([{ id: 'lead-e-nuovo', label: 'Lead è nuovo', pattern: '^/lead' }]);
+        expect(store.save.mock.calls[0][0].pages).toEqual([{ id: 'lead-e-nuovo', label: 'Lead è nuovo', patterns: ['^/lead'] }]);
         expect(store.save.mock.calls[0][0].pageOrder).toEqual(['pages', 'all', 'lead-e-nuovo']);
 
         fireEvent.click(screen.getByText('All other pages'));
@@ -220,10 +220,10 @@ describe('the tabs', () => {
     });
 
     it('pageRuleFromForm leaves empty optional fields out; the switch Active off disables the rule', () => {
-        expect(pageRuleFromForm({ id: ' r ', label: '', pattern: ' ^/a$ ', flags: '', context: '', active: 'true', subagents: [] })).toEqual({ id: 'r', pattern: '^/a$' });
-        expect(pageRuleFromForm({ id: 'r', pattern: '^/a$', active: 'true', subagents: ['theme', 'theme'] })).toEqual({ id: 'r', pattern: '^/a$', subagents: ['theme'] });
+        expect(pageRuleFromForm({ id: ' r ', label: '', patterns: [' ^/a$ '], flags: '', context: '', active: 'true', subagents: [] })).toEqual({ id: 'r', patterns: ['^/a$'] });
+        expect(pageRuleFromForm({ id: 'r', patterns: ['^/a$'], active: 'true', subagents: ['theme', 'theme'] })).toEqual({ id: 'r', patterns: ['^/a$'], subagents: ['theme'] });
         // Switched off: disabled. The flags of a rule written in code are kept, not shown.
-        expect(pageRuleFromForm({ id: 'r', label: 'R', pattern: '^/a$', flags: 'i', context: 'C', active: '' }))
-            .toEqual({ id: 'r', label: 'R', pattern: '^/a$', flags: 'i', context: 'C', disabled: true });
+        expect(pageRuleFromForm({ id: 'r', label: 'R', patterns: ['^/a$'], flags: 'i', context: 'C', active: '' }))
+            .toEqual({ id: 'r', label: 'R', patterns: ['^/a$'], flags: 'i', context: 'C', disabled: true });
     });
 });
