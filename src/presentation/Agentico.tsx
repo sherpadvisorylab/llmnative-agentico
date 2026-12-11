@@ -20,6 +20,7 @@ import { useAgenticoI18n } from '../i18n';
 import { useAIModelCatalog } from './useAIModelCatalog';
 import type { SubagentUsageCard } from '../domain/subagentUsageCard';
 import { findSubagentManifest } from '../domain/subagentRegistry';
+import { forgetChatPackages, setChatPackagesChat } from '../domain/chatPackages';
 import { ORCHESTRATOR_CHAT_ID, chatStartedAt, chatTitle, entityChatTaskId, listEntityChats, onEntityChatsChange, removeEntityChat, renameEntityChat } from '../domain/entityChatStore';
 import { useChatTitles } from './chatTitles';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
@@ -358,6 +359,8 @@ function AgenticoHistoryDropdown({
             return;
         }
         removeEntityChat(scopeId, entry.subagentId, entry.entityId);
+        // CR-056: the work areas of its runs on the runner go too.
+        void forgetChatPackages(entityChatTaskId(entry.subagentId, entry.entityId));
         if (isCurrent(entry)) onArchivedCurrent();
         setVersion((value) => value + 1);
     };
@@ -476,6 +479,12 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
     const [editing, setEditing] = useState<AgentActivityEntry | null>(null);
     const [goingBack, setGoingBack] = useState<{ entry: AgentActivityEntry; text?: string; steps: string[] } | null>(null);
     useEffect(() => { setEditing(null); setGoingBack(null); }, [task?.id]);
+    // CR-056: the chat the runs on the runner are launched from (the work area of their agents).
+    const runChat = task?.chat ? entityChatTaskId(task.chat.subagentId, task.chat.entityId) : task?.id;
+    useEffect(() => {
+        setChatPackagesChat(() => runChat);
+        return () => setChatPackagesChat(null);
+    }, [runChat]);
     // CR-011: once per scope and session, the saved chats without a title get one.
     useChatTitles(scope?.id);
     const panelWidth = usePanelWidth({ defaultWidth, minWidth, maxWidth, onWidthChange });
@@ -565,6 +574,8 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
         }),
         // CR-014: the actions of the cards of the host.
         onCardAction: (entryId, partId, actionId) => task.agent.cardAction(entryId, partId, actionId),
+        // CR-056: the cards of the runs on the runner, saved as they change.
+        onCardUpdate: (entryId, partId, patch, note) => task.agent.updateCard(entryId, partId, patch, note),
     } : undefined;
     // Questions waiting in the latest message of the agent (CR-005) are docked at the bottom of the
     // panel, in place of the composer, as Claude Code and Cursor do; the message of the person no

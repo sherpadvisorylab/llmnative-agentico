@@ -46,7 +46,11 @@ export interface AgentRunRequest {
     runId?: string;
 }
 
-export type AgentRunStatus = 'ok' | 'below-threshold' | 'needs-approval' | 'error';
+/** CR-056: `queued` and `running` (a run on the runner in the background, not ended yet), `cancelled`. */
+export type AgentRunStatus = 'ok' | 'below-threshold' | 'needs-approval' | 'error' | 'queued' | 'running' | 'cancelled';
+
+/** CR-056: whether a run has its outcome (anything but `queued` and `running`). */
+export const isRunSettled = (status: AgentRunStatus) => status !== 'queued' && status !== 'running';
 
 /** Why a run gave `error`. */
 export type AgentRunError = 'unknown-agent' | 'unknown-command' | 'invalid-input' | 'unavailable' | 'not-declarative' | 'over-budget';
@@ -92,6 +96,21 @@ export interface AgentRunUsage {
 export interface AgentWrite {
     tool: string;
     input: Record<string, unknown>;
+    /** CR-056: a write held by the runner: its id there, and what became of it. */
+    id?: string;
+    status?: 'pending' | 'done' | 'failed' | 'rejected';
+    output?: unknown;
+    error?: string;
+    reason?: string;
+}
+
+/** CR-056: where a run on the runner is: its id there, the runner, the work area it uses (an agent `harness`). */
+export interface AgentRunnerRef {
+    runId: string;
+    runnerId: string;
+    session?: string;
+    /** Launched in the background: the chat went on without waiting. */
+    background?: boolean;
 }
 
 export interface AgentRun {
@@ -108,6 +127,8 @@ export interface AgentRun {
     /** The answer kept came from the fallback model, or the fallback was tried. */
     fallback: boolean;
     writes?: AgentWrite[];
+    /** CR-056: a run on the runner (its outcome may come later). */
+    runner?: AgentRunnerRef;
     usage: AgentRunUsage;
     attempts: AgentAttempt[];
     /** dryRun: what the model would be sent. */

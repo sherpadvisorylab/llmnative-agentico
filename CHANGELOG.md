@@ -9,6 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-11
+
+### Added (CR-056, runner 2.8)
+- Agents with tools as packages: `defineAgentPackage` takes `execution: 'harness'`, `tools` (20 at most; `<name>` of the
+  app or `<app>/<name>`) and `skills`; an agent of the registry whose tools are tool packages is an agent `harness`
+  (`agentPackageOf(spec, toolPackages)`). The catalog shows "With tools" and the tools of an agent.
+- Runs launched without waiting, followed by their stream: `backend.packages.launch`, `getRun`, `runEvents`,
+  `cancelRun`, `approveRun`, `rejectRun`, `forgetChat`; server `POST /packages/runs`, `GET /packages/runs/<id>`,
+  `GET /packages/runs/<id>/events` (the server-sent events of the runner passed on as they are, from `after` /
+  `Last-Event-ID`), `POST /packages/runs/<id>/cancel|approve|reject`, `POST /packages/forget-chat`. A run is on the
+  activity log at once (`queued`/`running`); its outcome is written as its stream passes, at the next read, or when
+  the server starts.
+- In the chat, a package of the runner launches and its card (`RunnerRunCard`, `data.agenticoRun`) follows it: the
+  tools it calls, the writes it holds with Approve / Reject, Cancel, its outcome; saved with the chat
+  (`useAgent().updateCard`) and followed again when the chat is opened. `background` (only when the person asks) lets
+  the chat go on, the model hears the outcome with the next message; `resume` goes on with the work area of an earlier
+  run. The agents `harness` of the app are in the chat. Archiving a chat takes its work areas away on the runner.
+- Every run on the runner waiting for a person enters the review queue; approving or discarding there decides on the
+  runner (discard with `reason`); once the run is over, a review still open is closed with who decided.
+- `AgentRunStatus` `queued`, `running`, `cancelled`; `AgentRun.runner`; `AgentWrite` id, status, output.
+
+### Changed
+- `@llmnative/runner` ^2.8.0.
+- An agent with tools that are not packages is skipped with them named (was: "uses tools (runner phase R2)").
+
 ## [0.65.0] - 2026-12-11
 
 ### Added (CR-055)

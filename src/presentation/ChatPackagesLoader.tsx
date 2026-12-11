@@ -15,6 +15,9 @@ export function ChatPackagesLoader({ backend }: { backend: AgenticoBackend }) {
         belowThreshold: t.packagesChatBelowThreshold,
         confidence: t.packagesChatConfidence,
         done: t.packagesChatDone,
+        launched: t.packagesRunLaunched,
+        backgroundParam: t.packagesRunBackgroundParam,
+        resumeParam: t.packagesRunResumeParam,
     }), [t]);
     const client = backend.packages;
     useEffect(() => {

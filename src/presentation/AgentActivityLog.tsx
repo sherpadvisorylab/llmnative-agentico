@@ -7,6 +7,8 @@ import { ThreadEventCard } from './ThreadEvents';
 import type { AgentActivityEntry } from './useAgent';
 import type { AgentCardPart, AgentMessagePart, AgentQuestionAnswer, AgentQuestionsPart, AgentReasoningPart, AgentToolPart } from '../domain/messageParts';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
+import { runCardData } from '../domain/chatPackages';
+import { RunnerRunCard } from './RunnerRunCard';
 
 /** Un blocco ```lang ... ``` dentro al testo, o testo semplice attorno — il modello spesso
  * mescola un commento libero con un blocco di codice/JSON (vedi lo screenshot che ha portato
@@ -427,6 +429,8 @@ export interface AgentActivityLogQuestions {
     onAnswer: (entryId: string, partId: string, answers: AgentQuestionAnswer[]) => Promise<unknown>;
     /** CR-014: an action of a card, run by the host. Without it the actions of the cards are off. */
     onCardAction?: (entryId: string, partId: string, actionId: string) => Promise<unknown>;
+    /** CR-056: a card that follows a run changed: saved with the chat (`note`: for the model, with the next message). */
+    onCardUpdate?: (entryId: string, partId: string, patch: Partial<Omit<AgentCardPart, 'type' | 'id'>>, note?: string) => void;
 }
 
 /**
@@ -434,6 +438,12 @@ export interface AgentActivityLogQuestions {
  * (a side modal), the actions of the host in its footer; once one ran, what came of it and the buttons off.
  */
 export function CardPart({ entry, part, questions }: { entry: AgentActivityEntry; part: AgentCardPart; questions?: AgentActivityLogQuestions }) {
+    // CR-056: the card of a run on the runner follows it by itself.
+    if (runCardData(part)) return <RunnerRunCard entry={entry} part={part} questions={questions} />;
+    return <HostCardPart entry={entry} part={part} questions={questions} />;
+}
+
+function HostCardPart({ entry, part, questions }: { entry: AgentActivityEntry; part: AgentCardPart; questions?: AgentActivityLogQuestions }) {
     const t = useAgenticoI18n();
     const [viewing, setViewing] = useState(false);
     const actionable = Boolean(questions?.onCardAction && questions.canAnswer(entry.id) && !part.outcome);

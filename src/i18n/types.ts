@@ -213,6 +213,9 @@ export interface AgenticoDict {
     activityStatusBelow: string;
     activityStatusApproval: string;
     activityStatusError: string;
+    activityStatusQueued: string;
+    activityStatusRunning: string;
+    activityStatusCancelled: string;
     activityTrial: string;
     activityFallback: string;
     /** `{agent}` = agent */
@@ -693,6 +696,27 @@ export interface AgenticoDict {
     packagesChatBelowThreshold: string;
     packagesChatConfidence: string;
     packagesChatDone: string;
+    packagesWithTools: string;
+    packagesAgentTools: string;
+    packagesAgentToolsHelp: string;
+    packagesRunQueued: string;
+    packagesRunRunning: string;
+    packagesRunDone: string;
+    packagesRunFailed: string;
+    packagesRunCancelled: string;
+    packagesRunNeedsApproval: string;
+    packagesRunBackground: string;
+    packagesRunCancel: string;
+    packagesRunApprove: string;
+    packagesRunReject: string;
+    packagesRunRejectReason: string;
+    packagesRunWritePending: string;
+    packagesRunWriteDone: string;
+    packagesRunWriteFailed: string;
+    packagesRunWriteRejected: string;
+    packagesRunLaunched: string;
+    packagesRunBackgroundParam: string;
+    packagesRunResumeParam: string;
 }
 
 declare module '@llmnative/react' {

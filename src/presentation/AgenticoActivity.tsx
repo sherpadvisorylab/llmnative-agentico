@@ -16,8 +16,8 @@ function useClient(backend: AgenticoBackend): AgenticoActivityClient | null {
 }
 
 function statusBadge(t: AgenticoDict, run: Pick<AgentRun, 'status' | 'confidence'>) {
-    const label = { ok: t.activityStatusOk, 'below-threshold': t.activityStatusBelow, 'needs-approval': t.activityStatusApproval, error: t.activityStatusError }[run.status];
-    const variant = ({ ok: 'success', 'below-threshold': 'warning', 'needs-approval': 'info', error: 'danger' } as const)[run.status];
+    const label = { ok: t.activityStatusOk, 'below-threshold': t.activityStatusBelow, 'needs-approval': t.activityStatusApproval, error: t.activityStatusError, queued: t.activityStatusQueued, running: t.activityStatusRunning, cancelled: t.activityStatusCancelled }[run.status];
+    const variant = ({ ok: 'success', 'below-threshold': 'warning', 'needs-approval': 'info', error: 'danger', queued: 'light', running: 'info', cancelled: 'light' } as const)[run.status];
     return <Badge variant={variant}>{typeof run.confidence === 'number' ? `${label} ${run.confidence.toFixed(2)}` : label}</Badge>;
 }
 

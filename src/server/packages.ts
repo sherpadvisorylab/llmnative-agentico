@@ -4,8 +4,9 @@
 // a runner takes all of them away. Every organization switches on the packages it wants (those of the app are on until
 // it says otherwise); Agentico keeps its choices and gives the runner a copy, which the runner enforces. A package runs
 // on the runner of the organization, and its outcome is an `AgentRun` like any other.
-import { RunnerError, type RunnerPackage, type RunnerRun } from '@llmnative/runner/client';
-import type { AgentRun, AgentRunRequest } from '../domain/agentRun';
+import { createHash, randomBytes } from 'node:crypto';
+import { RunnerError, type RunnerPackage, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord } from '@llmnative/runner/client';
+import { isRunSettled, type AgentRun, type AgentRunRequest, type AgentRunStatus, type AgentWrite } from '../domain/agentRun';
 import { activationKey, checkPackage, isActive, type AppPackage, type PackageKind, type PackageSyncReport, type PackageView, type PackagesState } from '../domain/runnerPackages';
 import type { AgentActivityLog } from './activity';
 import { packPackage } from './packing';
@@ -18,6 +19,41 @@ export const PACKAGE_ACTIVATION = 'agentico_package_activation';
 export const PACKAGE_SYNC = 'agentico_package_sync';
 
 type ActivationRecord = { id: string; choices: Record<string, boolean>; updatedAt?: string; updatedBy?: string };
+
+/** CR-056: the runs launched on a runner (id: the runId there), until their outcome is on the activity log. */
+export const PACKAGE_RUNS = 'agentico_package_runs';
+
+/** CR-056: a run launched on a runner, as the server keeps it to follow it. */
+export interface PackageLaunch {
+    id: string;
+    /** The app whose server launched it. */
+    app: string;
+    namespace: string;
+    runnerId: string;
+    kind: PackageKind;
+    name: string;
+    request: AgentRunRequest;
+    /** Who launched it. */
+    user?: string;
+    activityId?: string;
+    /** The work area on the runner (an agent `harness`). */
+    session?: string;
+    /** The chat it was launched from (its work areas go when it is archived). */
+    chat?: string;
+    background?: boolean;
+    status: AgentRunStatus;
+    at: string;
+    /** The outcome is on the activity log. */
+    settled?: boolean;
+    /** Who decided on the writes it held (the review is closed with them once it is over). */
+    decidedBy?: string;
+}
+
+/** CR-056: what a stream of a run gives: an event of the runner as it is, then the outcome as Agentico says it. */
+export type PackageRunStreamItem = { type: 'event'; event: RunnerRunEvent } | { type: 'run'; run: AgentRun };
+
+/** CR-056: what the runner says once a run is over, or waits for a person. */
+const ends = (status: string) => status !== 'queued' && status !== 'running';
 
 export class PackagesError extends Error {
     readonly code: 'invalid' | 'not-found' | 'conflict' | 'no-runner';
@@ -207,6 +243,157 @@ export function createPackages(deps: {
             return view;
         },
 
+        /**
+         * CR-056: launches a package on the runner of the organization without waiting: written on the activity log at
+         * once (`queued`/`running`), followed with `events` and `get`. A runner before 2.8 runs it at once: its
+         * outcome is there already. An agent gets its work area: the chat's, its own when in the background, or that of
+         * the run it resumes.
+         */
+        async launch(namespace: string, given: { kind: PackageKind; name: string; request: AgentRunRequest; user?: string; chat?: string; background?: boolean; resume?: string; runnerId?: string }): Promise<AgentRun> {
+            const { request } = given;
+            let session: string | undefined;
+            if (given.kind === 'agent') {
+                const earlier = given.resume ? await records.get<PackageLaunch>(PACKAGE_RUNS, given.resume) : null;
+                if (given.resume && (!earlier || earlier.namespace !== namespace)) throw new PackagesError('not-found', 'run to resume not found');
+                session = earlier?.session ?? (given.background ? `j${randomBytes(12).toString('hex')}` : given.chat ? chatSession(namespace, given.chat) : undefined);
+            }
+            const ask = (runner: RunnerConnection) => {
+                if (!runner.run) throw new PackagesError('conflict', 'runner-too-old');
+                return runner.run({
+                    kind: given.kind,
+                    name: given.name,
+                    ...(request.command ? { command: request.command } : {}),
+                    input: request.input,
+                    context: contextOf(request),
+                    options: {
+                        ...(request.options?.effort ? { effort: request.options.effort } : {}),
+                        ...(session ? { session } : {}),
+                        // A tool of the chat runs once the person approved it there.
+                        ...(given.kind === 'tool' ? { holdWrites: false } : {}),
+                    },
+                }, { async: true });
+            };
+            const started = await withTenant(namespace, async (runner, runnerId) => {
+                try {
+                    return { answer: await ask(runner), runnerId };
+                } catch (failure) {
+                    if (failure instanceof RunnerError && failure.code === 'not-active') {
+                        await giveActive(namespace, runner);
+                        return { answer: await ask(runner), runnerId };
+                    }
+                    throw failure;
+                }
+            }, given.runnerId).catch((failure: unknown) => {
+                // What the runner refused (not on, a tool off, an input out of its schema, a full queue) said as it is.
+                if (failure instanceof RunnerError && failure.status < 500 && failure.status !== 401 && failure.status !== 403) {
+                    throw new PackagesError(failure.status === 400 || failure.status === 422 ? 'invalid' : 'conflict', failure.code, failure.problems?.length ? { problems: failure.problems } : undefined);
+                }
+                throw failure;
+            });
+            const { answer } = started;
+            const status = answer.status as RunnerRunRecord['status'];
+            const launch: PackageLaunch = {
+                id: answer.runId, app, namespace, runnerId: started.runnerId, kind: given.kind, name: given.name, request: { ...request, agent: given.name },
+                ...(given.user ? { user: given.user } : {}), ...(session ? { session } : {}), ...(given.chat ? { chat: given.chat.slice(0, 200) } : {}),
+                ...(given.background ? { background: true } : {}), status: 'queued', at: now().toISOString(),
+            };
+            const first = launchedRun(launch, ends(status) ? answer as RunnerRun : undefined, status);
+            const row = deps.activity ? await deps.activity.record(first, launch.request, request.input).catch(() => null) : null;
+            if (row) launch.activityId = row.id;
+            launch.status = first.status;
+            launch.settled = isRunSettled(first.status) && first.status !== 'needs-approval';
+            await records.put(PACKAGE_RUNS, launch);
+            log('package launched', { app, namespace, package: given.name, kind: given.kind, status: first.status, background: Boolean(given.background) });
+            return { ...first, ...(row ? { activityId: row.id, ...(row.reviewId ? { reviewId: row.reviewId } : {}) } : {}) };
+        },
+
+        /** CR-056: a run launched on the runner, as it is now (its outcome on the activity log once there). */
+        async getRun(namespace: string, runId: string, viewer: { user?: string; admin?: boolean }): Promise<AgentRun> {
+            const launch = await launchOf(namespace, runId, viewer);
+            const runner = await runnerOf(launch);
+            if (!runner.getRun) throw new PackagesError('conflict', 'runner-too-old');
+            const record = await runner.getRun(runId).catch((failure: unknown) => {
+                if (failure instanceof RunnerError && failure.status === 404) return { status: 'error' as const, result: { runId, status: 'error' as const, error: 'gone' } };
+                throw failure;
+            });
+            return settle(launch, record);
+        },
+
+        /**
+         * CR-056: the events of a run as the runner gives them (from `after` on), then its outcome as Agentico says it.
+         * Nothing is kept here: each event goes on as it comes. The outcome goes on the activity log as it passes.
+         */
+        async *events(namespace: string, runId: string, viewer: { user?: string; admin?: boolean }, after?: number, signal?: AbortSignal): AsyncGenerator<PackageRunStreamItem> {
+            const launch = await launchOf(namespace, runId, viewer);
+            const runner = await runnerOf(launch);
+            if (!runner.runEvents) throw new PackagesError('conflict', 'runner-too-old');
+            let last: RunnerRunEvent | null = null;
+            for await (const event of runner.runEvents(runId, after, signal)) {
+                yield { type: 'event', event };
+                if (event.type === 'status') last = event;
+            }
+            if (last?.type === 'status' && ends(last.status)) yield { type: 'run', run: await settle(launch, { status: last.status, ...(last.result ? { result: last.result } : {}) }) };
+            else if (!signal?.aborted && runner.getRun) {
+                // Ended before `after` (a stream asked again): the outcome as the runner keeps it.
+                const record = await runner.getRun(runId).catch(() => null);
+                if (record && ends(record.status)) yield { type: 'run', run: await settle(launch, record) };
+            }
+        },
+
+        /** CR-056: stops a run queued, running or waiting for a person. */
+        async cancelRun(namespace: string, runId: string, viewer: { user?: string; admin?: boolean }): Promise<AgentRun> {
+            const launch = await launchOf(namespace, runId, viewer);
+            const runner = await runnerOf(launch);
+            if (!runner.cancelRun) throw new PackagesError('conflict', 'runner-too-old');
+            return settle(launch, await runner.cancelRun(runId));
+        },
+
+        /**
+         * CR-056: the decision of a person on the writes a run holds: approved, they run on the runner and the agent
+         * answers again (its outcome comes with the stream, or the next read); rejected, they are skipped with why.
+         */
+        async decideRun(namespace: string, runId: string, viewer: { user?: string; admin?: boolean }, decision: { approved: boolean; by: string; ids?: string[]; reason?: string }): Promise<AgentRun> {
+            const launch = await launchOf(namespace, runId, viewer);
+            const runner = await runnerOf(launch);
+            if (!runner.approveRun || !runner.rejectRun) throw new PackagesError('conflict', 'runner-too-old');
+            const ids = decision.ids?.length ? { ids: decision.ids } : {};
+            const record = await (decision.approved ? runner.approveRun(runId, ids) : runner.rejectRun(runId, { ...ids, ...(decision.reason ? { reason: decision.reason } : {}) })).catch((failure: unknown) => {
+                if (failure instanceof RunnerError && failure.code === 'nothing-to-approve') throw new PackagesError('conflict', 'nothing-to-approve');
+                throw failure;
+            });
+            log('package run decided', { app, namespace, run: runId, approved: decision.approved, by: decision.by });
+            return settle(launch, record, decision.by);
+        },
+
+        /** CR-056: the work areas of the runs of a chat, taken away on the runner (the chat was archived). */
+        async forgetChat(namespace: string, chat: string): Promise<number> {
+            const launches = (await records.list<PackageLaunch>(PACKAGE_RUNS)).filter((item) => item.namespace === namespace && item.chat === chat && item.session);
+            const done = new Set<string>();
+            for (const launch of launches) {
+                const key = `${launch.runnerId}|${launch.session}`;
+                if (done.has(key)) continue;
+                done.add(key);
+                const runner = await runnerOf(launch).catch(() => null);
+                await runner?.deleteSession?.(launch.session!).catch(() => false);
+            }
+            return done.size;
+        },
+
+        /** CR-056: once per start of the server, the runs whose outcome is not on the activity log yet are read again. */
+        ensureSettled(): Promise<void> {
+            if (!settling) {
+                settling = (async () => {
+                    const open = (await records.list<PackageLaunch>(PACKAGE_RUNS).catch(() => [])).filter((item) => !item.settled);
+                    for (const launch of open) {
+                        const runner = await runnerOf(launch).catch(() => null);
+                        const record = runner?.getRun ? await runner.getRun(launch.id).catch(() => null) : null;
+                        if (record) await settle(launch, record).catch(() => undefined);
+                    }
+                })().catch(() => undefined);
+            }
+            return settling;
+        },
+
         /** Runs a package on the runner of the organization: its outcome as an `AgentRun`, in the activity log. */
         async run(namespace: string, given: { kind: PackageKind; name: string; request: AgentRunRequest; runnerId?: string }): Promise<AgentRun> {
             const started = Date.now();
@@ -218,14 +405,9 @@ export function createPackages(deps: {
                     name: given.name,
                     ...(request.command ? { command: request.command } : {}),
                     input: request.input,
-                    context: {
-                        app,
-                        ...(request.context?.organization ? { organization: request.context.organization } : {}),
-                        ...(request.context?.project ? { project: request.context.project } : {}),
-                        ...(request.runId ? { runId: request.runId.slice(0, 120) } : {}),
-                    },
+                    context: contextOf(request),
                     ...(request.options?.effort ? { options: { effort: request.options.effort } } : {}),
-                });
+                }) as Promise<RunnerRun>;
             };
             let ran: RunnerRun;
             try {
@@ -255,24 +437,87 @@ export function createPackages(deps: {
         },
     };
 
+    /** The context of a run as the runner takes it: short fields, never secrets. */
+    function contextOf(request: AgentRunRequest) {
+        return {
+            app,
+            ...(request.context?.organization ? { organization: request.context.organization } : {}),
+            ...(request.context?.project ? { project: request.context.project } : {}),
+            ...(request.runId ? { runId: request.runId.slice(0, 120) } : {}),
+        };
+    }
+
     async function choicesOf(namespace: string): Promise<Record<string, boolean>> {
         return (await records.get<ActivationRecord>(PACKAGE_ACTIVATION, namespace))?.choices ?? {};
     }
 
     /** A request with the key of the organization on its runner; a key made before runner 2.7 is made again, once. */
-    async function withTenant<T>(namespace: string, work: (runner: RunnerConnection) => Promise<T>, runnerId?: string): Promise<T> {
+    async function withTenant<T>(namespace: string, work: (runner: RunnerConnection, runnerId: string) => Promise<T>, runnerId?: string): Promise<T> {
         const tenant = await fleet.tenant(namespace, runnerId).catch(() => null);
         if (!tenant) throw noRunner();
         try {
-            return await work(tenant.connection);
+            return await work(tenant.connection, tenant.runner.id);
         } catch (failure) {
             if (!(failure instanceof RunnerError && failure.status === 403)) throw failure;
             await fleet.refreshKey(namespace, tenant.runner.id);
             const again = await fleet.tenant(namespace, tenant.runner.id);
             if (!again) throw noRunner();
-            return work(again.connection);
+            return work(again.connection, tenant.runner.id);
         }
     }
+
+    // ── CR-056: the runs in the background ──
+
+    /** A run as the runner gave it, as Agentico says one (its writes, where it is). */
+    function launchedRun(launch: PackageLaunch, ran: RunnerRun | undefined, status: RunnerRunRecord['status']): AgentRun {
+        const runner = { runId: launch.id, runnerId: launch.runnerId, ...(launch.session ? { session: launch.session } : {}), ...(launch.background ? { background: true } : {}) };
+        const given = { kind: launch.kind, name: launch.name, request: launch.request };
+        const durationMs = Math.max(0, now().getTime() - new Date(launch.at).getTime());
+        if (!ran || status === 'queued' || status === 'running') {
+            return { status: status === 'queued' || status === 'running' ? status : 'error', ...(status === 'queued' || status === 'running' ? {} : { error: 'unavailable' as const, detail: 'no outcome' }), agent: launch.name, command: launch.request.command ?? '', fallback: false, usage: { inputTokens: 0, outputTokens: 0, durationMs, fingerprint: `${launch.name}#runner` }, attempts: [], at: launch.at, ...(launch.request.runId ? { runId: launch.request.runId } : {}), runner, ...(launch.activityId ? { activityId: launch.activityId } : {}) };
+        }
+        const run = runOf(given, ran, durationMs);
+        const writes: AgentWrite[] | undefined = ran.writes?.map((write) => ({
+            tool: write.tool, input: write.input, id: write.id, status: write.status,
+            ...(write.output !== undefined ? { output: write.output } : {}), ...(write.error ? { error: write.error } : {}), ...(write.reason ? { reason: write.reason } : {}),
+        }));
+        const statusOf: AgentRunStatus = ran.status === 'needs-approval' ? 'needs-approval' : ran.status === 'cancelled' ? 'cancelled' : run.status;
+        return { ...run, status: statusOf, at: launch.at, runner, ...(writes?.length ? { writes } : {}), ...(launch.activityId ? { activityId: launch.activityId } : {}) };
+    }
+
+    /** The state of a run the runner gave: kept, and written on the activity log once it changed. */
+    async function settle(launch: PackageLaunch, record: { status: RunnerRunRecord['status']; result?: RunnerRun }, decidedBy?: string): Promise<AgentRun> {
+        if (decidedBy) launch.decidedBy = decidedBy;
+        const run = launchedRun(launch, record.result, record.status);
+        const changed = run.status !== launch.status || (ends(record.status) && !launch.settled);
+        if (changed || decidedBy) {
+            const row = launch.activityId && deps.activity ? await deps.activity.update(launch.activityId, run, launch.decidedBy) : null;
+            const next: PackageLaunch = { ...launch, status: run.status, settled: isRunSettled(run.status) && run.status !== 'needs-approval' };
+            await records.put(PACKAGE_RUNS, next).catch(() => undefined);
+            Object.assign(launch, next);
+            if (row?.reviewId) return { ...run, reviewId: row.reviewId };
+        }
+        return run;
+    }
+
+    /** A run of an organization that who asks may see: theirs, or any of it for an admin. */
+    async function launchOf(namespace: string, runId: string, viewer: { user?: string; admin?: boolean }): Promise<PackageLaunch> {
+        const launch = await records.get<PackageLaunch>(PACKAGE_RUNS, runId);
+        if (!launch || launch.namespace !== namespace || (!viewer.admin && launch.user && viewer.user !== launch.user)) throw new PackagesError('not-found', 'run not found');
+        return launch;
+    }
+
+    /** The connection to the runner of a run. */
+    async function runnerOf(launch: PackageLaunch): Promise<RunnerConnection> {
+        const tenant = await fleet.tenant(launch.namespace, launch.runnerId).catch(() => null);
+        if (!tenant) throw noRunner();
+        return tenant.connection;
+    }
+
+    /** The work area of a chat on the runner: one per organization and chat. */
+    const chatSession = (namespace: string, chat: string) => `c${createHash('sha256').update(`${namespace}|${chat}`).digest('hex').slice(0, 40)}`;
+
+    let settling: Promise<void> | null = null;
 
     /** What the organization switched on, as the runner keeps it. */
     async function giveActive(namespace: string, runner: RunnerConnection) {
@@ -308,7 +553,7 @@ export function createPackages(deps: {
                 label: pkg.kind === 'agent' ? pkg.label : pkg.name, description: pkg.description,
                 status: 'not-registered' as const, active: isActive(pkg.kind, item.fullName, app, choices),
             };
-            if (pkg.kind === 'agent') views.push({ ...base, writes: false, commands: pkg.commands.map(({ instruction: _i, ...command }) => command) });
+            if (pkg.kind === 'agent') views.push({ ...base, writes: false, commands: pkg.commands.map(({ instruction: _i, ...command }) => command), ...(pkg.execution === 'harness' ? { execution: 'harness' as const } : {}), ...(pkg.tools?.length ? { tools: pkg.tools.map((tool) => (tool.includes('/') ? tool : `${app}/${tool}`)) } : {}) });
             else views.push({ ...base, writes: pkg.effect === 'write', runtime: pkg.runtime, inputSchema: pkg.inputSchema, outputSchema: pkg.outputSchema, ...(pkg.config?.length ? { config: pkg.config } : {}), ...(!tenant ? { needsRunner: true } : {}) });
         }
         // Which values of the tools that ask for some the organization gave (names only).
@@ -334,7 +579,7 @@ export function createPackages(deps: {
             active: isActive(item.kind, item.name, app, choices),
         };
         if (manifest.kind === 'agent') {
-            return { ...base, writes: false, commands: manifest.commands.map(({ instruction: _i, ...command }) => command) as PackageView['commands'], tools: manifest.tools.map((tool) => (tool.includes('/') ? tool : `${item.owner}/${tool}`)) };
+            return { ...base, writes: false, commands: manifest.commands.map(({ instruction: _i, ...command }) => command) as PackageView['commands'], ...(manifest.execution === 'harness' ? { execution: 'harness' as const } : {}), tools: manifest.tools.map((tool) => (tool.includes('/') ? tool : `${item.owner}/${tool}`)) };
         }
         return { ...base, writes: manifest.effect === 'write', runtime: manifest.runtime, inputSchema: manifest.inputSchema as PackageView['inputSchema'], outputSchema: manifest.outputSchema as PackageView['outputSchema'], ...(manifest.config.length ? { config: manifest.config } : {}) };
     }

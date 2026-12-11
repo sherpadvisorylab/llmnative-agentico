@@ -235,12 +235,17 @@ export interface UseAgentResult<TParams, TResult> extends AgentControlState {
     offersFallback: boolean;
     /** CR-014: an action of a card of the chat, run by the host; its outcome goes into the card. */
     cardAction: (entryId: string, partId: string, actionId: string) => Promise<void>;
+    /**
+     * CR-056: a card that follows something by itself (a run on the runner) changes after its turn: saved with the chat.
+     * With `note`, the model hears it with the next message (a run in the background that ended).
+     */
+    updateCard: (entryId: string, partId: string, patch: Partial<Omit<AgentCardPart, 'type' | 'id'>>, note?: string) => void;
 }
 
 /** Solo la fetta di UseAgentResult che serve a un consumer del pannello globale (Agentico.tsx)
  * per continuare una conversazione già avviata da run() — TParams non compare in nessuno dei
  * membri qui sotto, quindi `never` è innocuo. */
-export type AgentConversation<TResult> = Pick<UseAgentResult<never, TResult>, 'canContinue' | 'remote' | 'remoteModels' | 'alongside' | 'catalogGroup' | 'running' | 'error' | 'activity' | 'sendMessage' | 'stop' | 'runFallback' | 'snapshot' | 'answerQuestions' | 'cardAction' | 'offersFallback' | 'rewind' | 'canRewind' | 'rewindable' | 'executorAttachments'>;
+export type AgentConversation<TResult> = Pick<UseAgentResult<never, TResult>, 'canContinue' | 'remote' | 'remoteModels' | 'alongside' | 'catalogGroup' | 'running' | 'error' | 'activity' | 'sendMessage' | 'stop' | 'runFallback' | 'snapshot' | 'answerQuestions' | 'cardAction' | 'updateCard' | 'offersFallback' | 'rewind' | 'canRewind' | 'rewindable' | 'executorAttachments'>;
 
 /** The entries of a reopened chat: what was still running stopped, what was streaming done. */
 export function settleActivity(activity: AgentActivityEntry[]): AgentActivityEntry[] {
@@ -605,6 +610,15 @@ export function useAgent<TParams, TContext, TResult>(
         // The model hears what came of it with the next message (a draft opened as a CR is no draft any more).
         const said = cardOutcomeNote({ ...part, outcome }, part.actions?.find((action) => action.id === actionId)?.label);
         if (said) session.pendingNote = [session.pendingNote, said].filter(Boolean).join('\n');
+    };
+
+    const updateCard = (entryId: string, partId: string, patch: Partial<Omit<AgentCardPart, 'type' | 'id'>>, note?: string): void => {
+        if (!activityRef.current.some((a) => a.id === entryId)) return;
+        setActivity((prev) => prev.map((a) => (a.id !== entryId ? a : {
+            ...a, parts: a.parts?.map((p) => (p.type === 'card' && p.id === partId ? { ...p, ...patch } : p)),
+        })));
+        const session = sessionRef.current;
+        if (note && session) session.pendingNote = [session.pendingNote, note].filter(Boolean).join('\n');
     };
 
     const answerQuestions = async (entryId: string, partId: string, answers: AgentQuestionAnswer[]): Promise<TResult | null> => {
@@ -1293,7 +1307,7 @@ export function useAgent<TParams, TContext, TResult>(
             : setSelectedModel,
         modelsByProvider: offeredCatalog, modelsLoading, running, error, canContinue, remote, remoteModels, alongside,
         ...(executor?.catalogGroup ? { catalogGroup: executor.catalogGroup } : {}),
-        activity, run, resume, sendMessage, note, absorb, stop, runFallback, snapshot, answerQuestions, cardAction, rewind, canRewind, rewindable, executorAttachments,
+        activity, run, resume, sendMessage, note, absorb, stop, runFallback, snapshot, answerQuestions, cardAction, updateCard, rewind, canRewind, rewindable, executorAttachments,
         // CR-015: whether "Continue without AI" is offered when the model fails.
         offersFallback: definition.offersFallback !== false,
     };

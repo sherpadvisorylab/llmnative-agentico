@@ -23,7 +23,7 @@ import { AgentActivityError, createActivity, REVIEWER_AGENT, type AgentActivityF
 import { createFleet, FleetError, NAMESPACES, type NamespaceRecord, type RunnerConnection, type RunnerDefault, type RunnerEntry, type RunnerViewer } from './runners';
 import { CLOUD_PLACE, cleanProjectSettings, type MemoryPlace, type ProjectSettings } from '../domain/projectSettings';
 import { agentPackageOf, packageName, type AppPackage, type PackageKind } from '../domain/runnerPackages';
-import { createPackages, PackagesError, type AgenticoPackages } from './packages';
+import { createPackages, PACKAGE_RUNS, PackagesError, type AgenticoPackages, type PackageLaunch, type PackageRunStreamItem } from './packages';
 
 /** CR-047: where each project works (its key `organization/project`, as its budget and its models). */
 export const PROJECT_SETTINGS = 'agentico_project_settings';
@@ -193,8 +193,9 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
     const declaredPackages = () => {
         const skipped: Array<{ name: string; reason: string }> = [];
         const fromCode: AppPackage[] = [];
+        const toolPackages = (options.agents?.packages ?? []).filter((pkg) => pkg.kind === 'tool').map((pkg) => pkg.name);
         for (const code of options.agents?.code ?? []) {
-            const made = agentPackageOf(code.spec);
+            const made = agentPackageOf(code.spec, toolPackages);
             if ('package' in made) fromCode.push(made.package);
             else skipped.push({ name: code.spec.id, reason: made.skipped });
         }
@@ -259,6 +260,12 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             log,
         })
         : null;
+    // CR-056: the writes a runner holds, decided from the review queue, go to the runner of the run.
+    activity?.setRunnerDecision(async (row, decision) => {
+        const launch = row.runner ? await records.get<PackageLaunch>(PACKAGE_RUNS, row.runner.runId) : null;
+        if (!launch) throw new PackagesError('not-found', 'run not found');
+        await packagesOf(launch.app).decideRun(launch.namespace, launch.id, { admin: true }, { approved: decision.approved, by: decision.by, ...(decision.reason ? { reason: decision.reason } : {}) });
+    });
     const agentRunner = agentRegistry
         ? createAgentRunner({
             card: cardOf,
@@ -536,7 +543,11 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             }
             if (subId && method === 'POST') {
                 if (action === 'approve') return json(200, { review: await activity.approve(subId, orgViewer, by) });
-                if (action === 'discard') return json(200, { review: await activity.discard(subId, orgViewer, by) });
+                if (action === 'discard') {
+                    // CR-056: why, for the writes a runner holds (skipped there with it).
+                    const reason = (await body(request).catch(() => ({} as Record<string, unknown>))).reason;
+                    return json(200, { review: await activity.discard(subId, orgViewer, by, typeof reason === 'string' && reason ? reason.slice(0, 500) : undefined) });
+                }
                 if (action === 'correct') return json(200, { review: await activity.correct(subId, orgViewer, by, (await body(request)).corrected) });
             }
             return json(404, { error: 'not found' });
@@ -1174,6 +1185,8 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         if (area === 'packages') {
             const service = packagesOf(scope.app);
             if (id !== 'sync') await service.ensureSynced();
+            // CR-056: the runs whose outcome came while nobody looked, on the activity log (once per start).
+            void service.ensureSettled();
             const admin = RANK[identity.role] >= RANK.admin;
             const kindOf = (value: unknown): PackageKind => {
                 if (value !== 'agent' && value !== 'tool') throw new HttpError(400, 'kind: agent or tool');
@@ -1221,6 +1234,73 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 const run = await service.run(own, { kind, name, request: runRequest });
                 log('package run', { package: name, kind, status: run.status, ...(run.error ? { error: run.error } : {}) });
                 return json(200, { run });
+            }
+            // CR-056: runs launched without waiting, followed by their stream; the writes they hold; the work areas.
+            const viewer = { user: identity.user.id, admin };
+            if (id === 'runs' && !sub && method === 'POST') {
+                const given = await body(request);
+                const kind = kindOf(given.kind);
+                const name = nameOf(given.name);
+                const contextGiven = (given.context ?? {}) as { page?: unknown };
+                const runRequest: AgentRunRequest = {
+                    agent: name,
+                    ...(typeof given.command === 'string' ? { command: given.command } : {}),
+                    input: given.input && typeof given.input === 'object' && !Array.isArray(given.input) ? given.input as Record<string, unknown> : {},
+                    context: { ...(scope.organization ? { organization: scope.organization } : {}), ...(scope.project ? { project: scope.project } : {}), ...(typeof contextGiven.page === 'string' ? { page: contextGiven.page.slice(0, 300) } : {}) },
+                    caller: { kind: 'chat', id: identity.user.id },
+                    ...(typeof given.runId === 'string' ? { runId: given.runId.slice(0, 120) } : {}),
+                };
+                const run = await service.launch(own, {
+                    kind, name, request: runRequest, user: identity.user.id,
+                    ...(typeof given.chat === 'string' && given.chat ? { chat: given.chat } : {}),
+                    ...(given.background === true ? { background: true } : {}),
+                    ...(typeof given.resume === 'string' && given.resume ? { resume: given.resume } : {}),
+                });
+                return json(200, { run });
+            }
+            if (id === 'runs' && sub && !subId && method === 'GET') return json(200, { run: await service.getRun(own, sub, viewer) });
+            if (id === 'runs' && sub && subId === 'events' && !parts[4] && method === 'GET') {
+                const afterGiven = url.searchParams.get('after') ?? request.headers.get('last-event-id');
+                const after = afterGiven !== null && /^\d+$/.test(afterGiven) ? Number(afterGiven) : undefined;
+                const stream = service.events(own, sub, viewer, after, request.signal);
+                // The first item read here: a run not found or a runner too old is an error, not an empty stream.
+                const first = await stream.next();
+                const encoder = new TextEncoder();
+                const line = (item: PackageRunStreamItem) => (item.type === 'event'
+                    ? `id: ${item.event.seq}\nevent: ${item.event.type}\ndata: ${JSON.stringify(item.event)}\n\n`
+                    : `event: run\ndata: ${JSON.stringify(item.run)}\n\n`);
+                let alive: ReturnType<typeof setInterval> | undefined;
+                const body = new ReadableStream<Uint8Array>({
+                    async start(controller) {
+                        alive = setInterval(() => controller.enqueue(encoder.encode(': ping\n\n')), 15_000);
+                        try {
+                            if (!first.done) controller.enqueue(encoder.encode(line(first.value)));
+                            for (let next = await stream.next(); !next.done; next = await stream.next()) controller.enqueue(encoder.encode(line(next.value)));
+                        } catch {
+                            // The runner went away: the browser asks again from the last event.
+                        } finally {
+                            clearInterval(alive);
+                            controller.close();
+                        }
+                    },
+                    cancel() {
+                        clearInterval(alive);
+                        void stream.return(undefined);
+                    },
+                });
+                return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } });
+            }
+            if (id === 'runs' && sub && (subId === 'cancel' || subId === 'approve' || subId === 'reject') && !parts[4] && method === 'POST') {
+                if (subId === 'cancel') return json(200, { run: await service.cancelRun(own, sub, viewer) });
+                const given = await body(request);
+                const ids = Array.isArray(given.ids) ? given.ids.filter((item): item is string => typeof item === 'string') : undefined;
+                const reason = typeof given.reason === 'string' ? given.reason.slice(0, 500) : undefined;
+                return json(200, { run: await service.decideRun(own, sub, viewer, { approved: subId === 'approve', by: identity.user.id, ...(ids ? { ids } : {}), ...(reason ? { reason } : {}) }) });
+            }
+            if (id === 'forget-chat' && !sub && method === 'POST') {
+                const chat = (await body(request)).chat;
+                if (typeof chat !== 'string' || !chat) throw new HttpError(400, 'chat');
+                return json(200, { sessions: await service.forgetChat(own, chat) });
             }
             return json(404, { error: 'not found' });
         }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { findSubagentManifest, registerCrossAgentTools, registerPackageDestination, registerSubagents, subagentAppOptions, type SubagentManifest } from '../../src';
-import { chatPackageId, getChatPackageTools, setChatPackages, type ChatPackagesLabels } from '../../src/domain/chatPackages';
+import { chatPackageId, getChatPackageTools, notifyRunDecided, runCard, runCardData, setChatPackages, withRun, withRunEvent, type ChatPackagesLabels } from '../../src/domain/chatPackages';
 import { zodOfAgentSchema } from '../../src/domain/agentSchemaZod';
 import type { AgentRun } from '../../src/domain/agentRun';
 import type { AgentSchema } from '../../src/domain/agentSchema';
@@ -158,5 +158,93 @@ describe('the packages of other apps in the chat', () => {
         expect(schema.safeParse({ n: 0 }).success).toBe(false);
         expect(schema.safeParse({ tags: [] }).success).toBe(false);
         expect(schema.safeParse({ n: 1, kind: 'c' }).success).toBe(false);
+    });
+});
+
+// CR-056: a run on the runner launched without waiting, followed by its stream; in the background the chat goes on.
+describe('runs on the runner followed in the chat', () => {
+    type Item = { type: 'event'; event: { seq: number; at: string; type: string; [key: string]: unknown } } | { type: 'run'; run: AgentRun };
+    /** A backend of 0.66: launches, streams what the test gives, one list per stream asked. */
+    function launching(streams: Item[][], launched: AgentRun = run({ status: 'queued', runner: { runId: 'run_1', runnerId: 'r1' } })) {
+        const asked: Array<number | undefined> = [];
+        const client = {
+            run: vi.fn(async () => run({})),
+            launch: vi.fn(async () => launched),
+            getRun: vi.fn(async () => run({ status: 'ok', result: { category: 'cold' }, runner: { runId: 'run_1', runnerId: 'r1' } })),
+            runEvents: vi.fn(async function* (_id: string, after?: number) {
+                asked.push(after);
+                for (const item of streams.shift() ?? []) yield item;
+            }),
+            approveRun: vi.fn(async () => run({ status: 'running' })),
+            rejectRun: vi.fn(async () => run({ status: 'running' })),
+            cancelRun: vi.fn(async () => run({ status: 'cancelled' })),
+        };
+        return { client, asked };
+    }
+    const ev = (seq: number, type: string, more: Record<string, unknown> = {}): Item => ({ type: 'event', event: { seq, at: '', type, ...more } });
+    const done = (more: Partial<AgentRun> = {}): Item => ({ type: 'run', run: run({ status: 'ok', result: { category: 'hot' }, confidence: 0.9, runner: { runId: 'run_1', runnerId: 'r1' }, ...more }) });
+
+    it('waits for the outcome, shows the tools it calls, and the card follows it', async () => {
+        const { client } = launching([[ev(1, 'status', { status: 'running' }), ev(2, 'tool-call', { id: 'c1', tool: 'crm/lookup' }), ev(3, 'tool-result', { id: 'c1', tool: 'crm/lookup', status: 'ok' }), ev(4, 'status', { status: 'ok' }), done()]]);
+        setChatPackages(state, client, labels);
+        const { turn, steps, cards } = turnOf(findSubagentManifest('crm__classifier')!, { command: 'classify', input: { text: 'Quote' } });
+        const outcome = await turn;
+        expect(client.launch).toHaveBeenCalledWith({ kind: 'agent', name: 'crm/classifier', input: { text: 'Quote' }, command: 'classify' });
+        expect(outcome).toMatchObject({ result: { category: 'hot' } });
+        expect(steps).toEqual(expect.arrayContaining([{ id: 'c1', label: 'crm/lookup', status: 'done' }]));
+        const card = cards.at(-1) as { id: string; data: { agenticoRun: Record<string, unknown> } };
+        expect(card.id).toBe('package-run-run_1');
+        expect(card.data.agenticoRun).toMatchObject({ runId: 'run_1', status: 'ok', after: 4, tools: [{ id: 'c1', tool: 'crm/lookup', status: 'ok' }], result: { category: 'hot' } });
+    });
+
+    it('in the background the chat goes on at once; the card is there to follow it', async () => {
+        const { client } = launching([]);
+        setChatPackages(state, { ...client, launch: vi.fn(async () => run({ status: 'queued', runner: { runId: 'run_9', runnerId: 'r1', background: true } })) }, { ...labels, launched: 'In background: {runId}' });
+        const { turn, cards } = turnOf(findSubagentManifest('crm__classifier')!, { command: 'classify', input: { text: 'Quote', background: true } });
+        expect(await turn).toMatchObject({ text: 'In background: run_9', result: { runId: 'run_9' } });
+        expect(cards).toEqual([{ id: 'package-run-run_9', title: 'Classifier', data: { agenticoRun: { runId: 'run_9', kind: 'agent', name: 'crm/classifier', label: 'Classifier', status: 'queued', background: true } } }]);
+    });
+
+    it('a run that holds writes waits for the person, then goes on from its last event', async () => {
+        const { client, asked } = launching([
+            [ev(1, 'status', { status: 'running' }), ev(2, 'approval-required', { write: { id: 'w1', tool: 'crm/notify', input: { to: 'x' }, status: 'pending' } }), ev(3, 'status', { status: 'needs-approval' }), done({ status: 'needs-approval' })],
+            [ev(4, 'status', { status: 'running' }), ev(5, 'status', { status: 'ok' }), done()],
+        ]);
+        setChatPackages(state, client, labels);
+        const { turn, cards } = turnOf(findSubagentManifest('crm__classifier')!, { command: 'classify', input: { text: 'Quote' } });
+        await vi.waitFor(() => expect((cards.at(-1) as any).data.agenticoRun.writes).toHaveLength(1));
+        notifyRunDecided('run_1');
+        expect(await turn).toMatchObject({ result: { category: 'hot' } });
+        expect(asked).toEqual([undefined, 3]);
+    });
+
+    it('a tool in the background answers with its run and has its card; otherwise it waits for its output', async () => {
+        const { client } = launching([[ev(1, 'status', { status: 'ok' }), done({ result: { id: 'c-1' } })]], run({ status: 'queued', runner: { runId: 'run_1', runnerId: 'r1' } }));
+        setChatPackages(state, client, labels);
+        const lookup = getChatPackageTools().find((tool) => tool.name === 'crm__lookup')!;
+        expect(await lookup.execute({ name: 'Acme' })).toEqual({ id: 'c-1' });
+        expect(client.launch).toHaveBeenLastCalledWith({ kind: 'tool', name: 'crm/lookup', input: { name: 'Acme' } });
+        const out = await lookup.execute({ name: 'Acme', background: true });
+        expect(out).toMatchObject({ runId: 'run_1', background: true });
+        expect(lookup.card!({}, out)).toMatchObject({ id: 'package-run-run_1', data: { agenticoRun: { kind: 'tool', background: true } } });
+    });
+
+    it('the agents "harness" of the app are in the chat, with a backend that launches', () => {
+        const harness: PackagesState = { ...state, packages: [...state.packages, view({ name: 'cms/builder', owner: 'cms', own: true, label: 'Builder', execution: 'harness', tools: ['cms/read_sitemap'] })] };
+        setChatPackages(harness, launching([]).client, labels);
+        expect(findSubagentManifest('cms__builder')?.label).toBe('Builder · cms');
+        expect(findSubagentManifest('cms__own')).toBeUndefined();
+        setChatPackages(harness, client(), labels);
+        expect(findSubagentManifest('cms__builder')).toBeUndefined();
+    });
+
+    it('the card of a run follows its events: tools, writes, status, outcome', () => {
+        let data = runCardData(runCard({ runId: 'r', kind: 'agent', name: 'crm/x', label: 'X', status: 'queued' }))!;
+        data = withRunEvent(data, { seq: 1, at: '', type: 'tool-call', id: 'c1', tool: 'crm/lookup' });
+        data = withRunEvent(data, { seq: 2, at: '', type: 'tool-result', id: 'c1', tool: 'crm/lookup', status: 'held' });
+        data = withRunEvent(data, { seq: 3, at: '', type: 'status', status: 'running' });
+        expect(data).toMatchObject({ status: 'running', after: 3, tools: [{ id: 'c1', status: 'held' }] });
+        expect(withRun(data, run({ status: 'error', detail: 'timeout' }))).toMatchObject({ status: 'error', error: 'timeout' });
+        expect(runCardData({ data: { other: 1 } })).toBeNull();
     });
 });

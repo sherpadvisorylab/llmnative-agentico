@@ -192,6 +192,29 @@ export function createActivity(options: AgentActivityOptions) {
 
     // ── The activity log ──
 
+    /**
+     * CR-056: whether a run goes into the review queue: a trigger's below the threshold or with writes held back, and
+     * every run on the runner whose writes wait for a person (the chat shows it too).
+     */
+    const queued = (run: AgentRun, caller: AgentRunRequest['caller']) => options.queue !== false
+        && ((caller.kind === 'trigger' && (run.status === 'below-threshold' || run.status === 'needs-approval')) || (Boolean(run.runner) && run.status === 'needs-approval'));
+
+    const reviewOf = (id: string, run: AgentRun, context: AgentRunContext): AgentReview => ({
+        id: `r-${id}`,
+        activityId: id,
+        agent: run.agent,
+        command: run.command,
+        reason: run.status === 'needs-approval' ? 'needs-approval' : 'below-threshold',
+        ...(context.organization ? { organization: context.organization } : {}),
+        ...(context.project ? { project: context.project } : {}),
+        ...(context.refs ? { refs: context.refs } : {}),
+        status: 'open',
+        at: run.at,
+    });
+
+    /** CR-056: who runs the decisions on the writes a runner holds (the packages of the server). */
+    let runnerDecision: ((row: AgentActivity, decision: { approved: boolean; by: string; reason?: string }) => Promise<void>) | null = null;
+
     /** A run, written as one row (and into the queue when a trigger's needs a person). Never throws. */
     async function record(run: AgentRun, request: AgentRunRequest, input: Record<string, unknown>): Promise<AgentActivity | null> {
         try {
@@ -207,19 +230,8 @@ export function createActivity(options: AgentActivityOptions) {
                 ...runCost(run, options.pricing),
                 ...(trial ? { trial: true } : {}),
             });
-            if (!trial && options.queue !== false && request.caller.kind === 'trigger' && (run.status === 'below-threshold' || run.status === 'needs-approval')) {
-                const review: AgentReview = {
-                    id: `r-${id}`,
-                    activityId: id,
-                    agent: run.agent,
-                    command: run.command,
-                    reason: run.status,
-                    ...(request.context?.organization ? { organization: request.context.organization } : {}),
-                    ...(request.context?.project ? { project: request.context.project } : {}),
-                    ...(request.context?.refs ? { refs: request.context.refs } : {}),
-                    status: 'open',
-                    at: run.at,
-                };
+            if (!trial && queued(run, request.caller)) {
+                const review = reviewOf(id, run, request.context ?? {});
                 await records.put(REVIEWS, review);
                 row.reviewId = review.id;
             }
@@ -227,6 +239,36 @@ export function createActivity(options: AgentActivityOptions) {
             return row;
         } catch (failure) {
             log('agent activity not saved', { agent: run.agent, error: String(failure) });
+            return null;
+        }
+    }
+
+    /**
+     * CR-056: the outcome of a run on the runner that came later (or changed: queued, running, waiting for a person,
+     * ended), written on its row. Waiting for a person puts it in the queue; ended, its review still open is closed
+     * (decided in the chat). Never throws.
+     */
+    async function update(id: string, run: AgentRun, decidedBy?: string): Promise<AgentActivity | null> {
+        try {
+            const row = await records.get<AgentActivity>(ACTIVITY, id);
+            if (!row) return null;
+            const { preview: _preview, replayed: _replayed, activityId: _activityId, reviewId: _reviewId, ...kept } = run;
+            const next: AgentActivity = json({ ...row, ...kept, id, at: row.at, caller: row.caller, context: row.context, input: row.input, ...runCost(run, options.pricing) });
+            if (!row.trial && !row.reviewId && queued(run, row.caller)) {
+                const review = reviewOf(id, run, row.context);
+                await records.put(REVIEWS, review);
+                next.reviewId = review.id;
+            } else if (row.reviewId && run.status !== 'needs-approval' && run.status !== 'queued' && run.status !== 'running') {
+                const review = await records.get<AgentReview>(REVIEWS, row.reviewId);
+                if (review?.status === 'open' && review.reason === 'needs-approval') {
+                    const approved = (run.writes ?? []).some((write) => write.status === 'done' || write.status === 'failed');
+                    await records.put(REVIEWS, { ...review, status: approved ? 'approved' : 'discarded', decidedBy: decidedBy ?? 'chat', decidedAt: now().toISOString() });
+                }
+            }
+            await records.put(ACTIVITY, next);
+            return next;
+        } catch (failure) {
+            log('agent activity not updated', { agent: run.agent, error: String(failure) });
             return null;
         }
     }
@@ -568,7 +610,11 @@ export function createActivity(options: AgentActivityOptions) {
     async function approve(id: string, viewer: AgentActivityViewer, by: string): Promise<AgentReview> {
         const { review, row } = await openReview(id, viewer);
         const applied: NonNullable<AgentReview['applied']> = [];
-        if (review.reason === 'needs-approval') {
+        // CR-056: writes a runner holds run there; the agent answers again and its outcome comes on the row.
+        if (review.reason === 'needs-approval' && row.runner) {
+            if (!runnerDecision) throw new AgentActivityError('conflict', 'no runner to decide');
+            await runnerDecision(row, { approved: true, by });
+        } else if (review.reason === 'needs-approval') {
             const request: AgentRunRequest = { agent: row.agent, command: row.command, input: row.input, context: row.context, caller: { kind: 'user', id: by } };
             for (const write of row.writes ?? []) {
                 const tool = options.tools?.find((item) => item.name === write.tool);
@@ -597,8 +643,13 @@ export function createActivity(options: AgentActivityOptions) {
         return decided({ ...review, status: 'corrected', decidedBy: by, decidedAt: now().toISOString(), correctionId: correction.id }, row);
     }
 
-    async function discard(id: string, viewer: AgentActivityViewer, by: string): Promise<AgentReview> {
+    async function discard(id: string, viewer: AgentActivityViewer, by: string, reason?: string): Promise<AgentReview> {
         const { review, row } = await openReview(id, viewer);
+        // CR-056: the writes a runner holds are skipped there, with why.
+        if (review.reason === 'needs-approval' && row.runner) {
+            if (!runnerDecision) throw new AgentActivityError('conflict', 'no runner to decide');
+            await runnerDecision(row, { approved: false, by, ...(reason ? { reason } : {}) });
+        }
         return decided({ ...review, status: 'discarded', decidedBy: by, decidedAt: now().toISOString() }, row);
     }
 
@@ -772,6 +823,9 @@ export function createActivity(options: AgentActivityOptions) {
 
     return {
         record,
+        update,
+        /** CR-056: who runs the decisions on the writes a runner holds. */
+        setRunnerDecision: (decide: typeof runnerDecision) => { runnerDecision = decide; },
         list,
         get,
         purge,

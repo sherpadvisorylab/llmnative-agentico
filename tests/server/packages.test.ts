@@ -5,10 +5,10 @@
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { RunnerError, type RunnerPackage, type RunnerRunRequest } from '@llmnative/runner/client';
+import { RunnerError, type RunnerPackage, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord, type RunnerRunRequest } from '@llmnative/runner/client';
 import {
-    agentPackageOf, createAgenticoServer, defineToolPackage, memoryStores, packPackage, packageFiles, packageVersion,
-    type AgentSpec, type AgenticoIdentity, type AppPackage, type RunnerConnection,
+    agentPackageOf, checkPackage, createAgenticoServer, defineToolPackage, memoryStores, packPackage, packageFiles, packageVersion,
+    type AgentPackage, type AgentSpec, type AgenticoIdentity, type AppPackage, type RunnerConnection,
 } from '../../src/server';
 
 const classifier: AgentSpec = {
@@ -34,6 +34,30 @@ function fakeRunner() {
     const active = new Map<string, { agents: string[]; tools: string[] }>();
     const configs = new Map<string, Record<string, string>>();
     const runs: Array<{ tenant: string; request: RunnerRunRequest }> = [];
+    // CR-056 (runner 2.8): the runs in the background, their events, the decisions, the work areas taken away.
+    const background = new Map<string, { record: RunnerRunRecord; events: RunnerRunEvent[] }>();
+    const decisions: Array<{ runId: string; approved: boolean; ids?: string[]; reason?: string }> = [];
+    const sessionsDeleted: string[] = [];
+    let since2_8 = true;
+    let made = 0;
+    const emit = (runId: string, event: Record<string, unknown>) => {
+        const item = background.get(runId)!;
+        item.events.push({ seq: item.events.length + 1, at: '', ...event } as RunnerRunEvent);
+        if (event.type === 'status') item.record = { ...item.record, status: event.status as RunnerRunRecord['status'], ...(event.result ? { result: event.result as RunnerRun } : {}) };
+    };
+    /** The test says how a run in the background goes. */
+    const drive = {
+        tool: (runId: string, tool: string) => { emit(runId, { type: 'tool-call', id: `c${tool}`, tool, input: {} }); emit(runId, { type: 'tool-result', id: `c${tool}`, tool, status: 'ok' }); },
+        hold: (runId: string, tool: string, input: Record<string, unknown>) => {
+            const write = { id: 'w1', tool, input, status: 'pending' as const };
+            emit(runId, { type: 'tool-result', id: 'cw', tool, status: 'held' });
+            emit(runId, { type: 'status', status: 'needs-approval', result: { runId, status: 'needs-approval', output: { confidence: 0.8, reason: 'held', result: { kind: 'lead' } }, writes: [write] } });
+        },
+        finish: (runId: string, output: unknown = { confidence: 0.9, reason: 'done', result: { kind: 'lead' } }, writes?: RunnerRun['writes']) => emit(runId, {
+            type: 'status', status: 'ok',
+            result: { runId, status: 'ok', output, usage: { inputTokens: 20, outputTokens: 5 }, paidBy: { provider: 'claude-code', account: 't:a1', kind: 'subscription' }, model: 'sonnet', ...(writes ? { writes } : {}) },
+        }),
+    };
     const tenants: Array<{ id: string; name: string; createdAt: string }> = [];
     /** Keys: `rk_platform_<app>` for an app, `rk_tenant_<tenant>_<n>` for a tenant (old ones lack the new permissions). */
     const old = new Set<string>();
@@ -99,17 +123,62 @@ function fakeRunner() {
                 configs.set(`${tenant}:${name}`, { ...configs.get(`${tenant}:${name}`), ...values } as Record<string, string>);
                 return this.toolConfig!(name);
             },
-            async run(request) {
+            async run(request, how) {
                 const tenant = tenantCall(key);
                 const list = active.get(tenant) ?? { agents: [], tools: [] };
                 if (!(request.kind === 'agent' ? list.agents : list.tools).includes(request.name)) throw new RunnerError(409, 'not-active');
                 runs.push({ tenant, request });
+                if (how?.async && since2_8) {
+                    const runId = `run_bg${++made}`;
+                    background.set(runId, { record: { runId, tenant, kind: request.kind, name: request.name, status: 'queued', createdAt: '' }, events: [] });
+                    emit(runId, { type: 'status', status: 'queued' });
+                    return { runId, status: 'queued' as const };
+                }
                 if (request.kind === 'tool') return { runId: 'run_t', status: 'ok', output: { summary: `short: ${String(request.input.text)}` } };
                 return { runId: 'run_a', status: 'ok', output: { confidence: 0.9, reason: 'a quote', result: { kind: 'lead' } }, usage: { inputTokens: 10, outputTokens: 3 }, paidBy: { provider: 'claude-code', account: 't:a1', kind: 'subscription' }, model: 'sonnet' };
             },
+            async getRun(runId) {
+                tenantCall(key);
+                const item = background.get(runId);
+                if (!item) throw new RunnerError(404, 'no-run');
+                return item.record;
+            },
+            async *runEvents(runId, after = 0, signal) {
+                tenantCall(key);
+                let seen = after;
+                for (;;) {
+                    const item = background.get(runId)!;
+                    for (const event of item.events.filter((one) => one.seq > seen)) {
+                        seen = event.seq;
+                        yield event;
+                    }
+                    const status = item.record.status;
+                    if (status !== 'queued' && status !== 'running') return;
+                    if (signal?.aborted) return;
+                    await new Promise((resolve) => setTimeout(resolve, 5));
+                }
+            },
+            async approveRun(runId, writes) {
+                tenantCall(key);
+                decisions.push({ runId, approved: true, ...(writes?.ids ? { ids: writes.ids } : {}) });
+                emit(runId, { type: 'status', status: 'running' });
+                return background.get(runId)!.record;
+            },
+            async rejectRun(runId, writes) {
+                tenantCall(key);
+                decisions.push({ runId, approved: false, ...(writes?.reason ? { reason: writes.reason } : {}) });
+                emit(runId, { type: 'status', status: 'running' });
+                return background.get(runId)!.record;
+            },
+            async cancelRun(runId) {
+                tenantCall(key);
+                emit(runId, { type: 'status', status: 'cancelled', result: { runId, status: 'cancelled' } });
+                return background.get(runId)!.record;
+            },
+            async deleteSession(session) { tenantCall(key); sessionsDeleted.push(session); return true; },
         };
     };
-    return { connection, packages, active, configs, runs, old };
+    return { connection, packages, active, configs, runs, old, background, drive, decisions, sessionsDeleted, before2_8: () => { since2_8 = false; } };
 }
 
 /** The files of a package archive: gunzip, then the headers of the tar. */
@@ -162,10 +231,17 @@ function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { 
 }
 
 describe('packages of the app', () => {
-    it('a declarative agent of the app becomes a package; one with tools or memory does not yet', () => {
+    it('a declarative agent of the app becomes a package; one with tools that are packages is an agent harness; with memory it is not', () => {
         const made = agentPackageOf(classifier);
         expect(made).toMatchObject({ package: { kind: 'agent', name: 'classifier', version: '3.0.0', defaults: { threshold: 0.7 } } });
-        expect(agentPackageOf(withTools)).toEqual({ skipped: 'uses tools (runner phase R2)' });
+        expect(agentPackageOf(withTools)).toEqual({ skipped: 'uses tools that are not packages: read_page' });
+        // CR-056: its tools packages, it is an agent harness with them (another app's named <app>/<name>).
+        const harness = agentPackageOf({ ...withTools, tools: ['read_page', 'crm/lookup'] }, ['read_page']);
+        expect(harness).toMatchObject({ package: { execution: 'harness', tools: ['read_page', 'crm/lookup'] } });
+        const harnessFiles = packageFiles({ ...(harness as { package: AgentPackage }).package, skills: { sitemap: '# Reading a sitemap' } });
+        expect(JSON.parse(String(harnessFiles[0].data))).toMatchObject({ execution: 'harness', tools: ['read_page', 'crm/lookup'] });
+        expect(harnessFiles.at(-1)).toEqual({ path: 'skills/sitemap/SKILL.md', data: '# Reading a sitemap' });
+        expect(checkPackage({ ...(harness as { package: AgentPackage }).package, execution: 'model' })).toEqual(['helper: an agent with tools is execution "harness"']);
         expect(agentPackageOf({ ...classifier, memory: 'read' })).toEqual({ skipped: 'uses the memory' });
         // The answer the runner checks is the envelope: confidence, reason, result.
         const files = packageFiles((made as { package: AppPackage }).package);
@@ -194,7 +270,7 @@ describe('packages on the runner', () => {
         expect(connected.status).toBe(201);
         expect([...runner.packages.keys()].sort()).toEqual(['agent:cms/classifier', 'tool:cms/read_sitemap']);
         const report = (await cms.stores.records.list<any>('agentico_package_sync'))[0];
-        expect(report, JSON.stringify(report)).toMatchObject({ created: ['cms/read_sitemap', 'cms/classifier'], skipped: [{ name: 'helper', reason: 'uses tools (runner phase R2)' }] });
+        expect(report, JSON.stringify(report)).toMatchObject({ created: ['cms/read_sitemap', 'cms/classifier'], skipped: [{ name: 'helper', reason: 'uses tools that are not packages: read_page' }] });
 
         // A deploy: the same records, a new server with a tool changed and the agent gone.
         const again = serverOf('cms', runner, { packages: [sitemap('1.1.0')] }, cms.stores);
@@ -294,5 +370,114 @@ describe('packages on the runner', () => {
         expect((await mcp('tools/list')).result.tools.map((tool: any) => tool.name)).toEqual(['crm.summarize']);
         const called = await mcp('tools/call', { name: 'crm.summarize', arguments: { text: 'hello' } });
         expect(called.result.structuredContent).toEqual({ summary: 'short: hello' });
+    });
+});
+
+describe('CR-056: runs on the runner without waiting', () => {
+    /** A server of the CMS on a runner, the organization acme on it, the classifier on. */
+    async function ready() {
+        const runner = fakeRunner();
+        const cms = serverOf('cms', runner, { code: [classifier], packages: [sitemap()] });
+        const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+        await cms.server.fleet('cms').assign('acme', entry.id);
+        await cms.call(cms.admin, 'GET', '/packages');
+        const events = async (as: AgenticoIdentity, runId: string, after?: number) => {
+            const response = await cms.server.handle(new Request(`https://cms.example/api/packages/runs/${runId}/events${after !== undefined ? `?after=${after}` : ''}`));
+            void as;
+            const text = await response.text();
+            return { status: response.status, type: response.headers.get('content-type'), blocks: text.split('\n\n').filter((block) => block.includes('data: ')).map((block) => ({ event: /event: (.*)/.exec(block)?.[1], id: /id: (.*)/.exec(block)?.[1], data: JSON.parse(block.slice(block.indexOf('data: ') + 6)) })) };
+        };
+        return { runner, cms, entry, events };
+    }
+    const launch = (cms: Awaited<ReturnType<typeof ready>>['cms'], body: Record<string, unknown> = {}) => cms.call(cms.member, 'POST', '/packages/runs', { kind: 'agent', name: 'cms/classifier', input: { subject: 'Quote' }, ...body });
+    const rowOf = async (cms: Awaited<ReturnType<typeof ready>>['cms'], id: string) => (await cms.stores.records.get<any>('agentico_activity', id));
+
+    it('launched at once and on the activity log; its stream goes to the browser as it is; its outcome goes on the log', async () => {
+        const { runner, cms, events } = await ready();
+        const launched = await launch(cms, { chat: 'chat-1' });
+        expect(launched.json.run).toMatchObject({ status: 'queued', agent: 'cms/classifier', runner: { runId: 'run_bg1' } });
+        expect(runner.runs[0].request.options).toMatchObject({ session: expect.stringMatching(/^c[0-9a-f]{40}$/) });
+        const id = launched.json.run.activityId;
+        expect(await rowOf(cms, id)).toMatchObject({ status: 'queued', caller: { kind: 'chat', id: 'ana' } });
+        runner.drive.tool('run_bg1', 'cms/read_sitemap');
+        runner.drive.finish('run_bg1');
+        cms.call(cms.member, 'GET', '/packages'); // who reads the stream is the member
+        const read = await events(cms.member, 'run_bg1');
+        expect(read.type).toBe('text/event-stream');
+        expect(read.blocks.map((block) => block.event)).toEqual(['status', 'tool-call', 'tool-result', 'status', 'run']);
+        expect(read.blocks.slice(0, 4).map((block) => block.id)).toEqual(['1', '2', '3', '4']);
+        expect(read.blocks.at(-1)!.data).toMatchObject({ status: 'ok', result: { kind: 'lead' }, confidence: 0.9, usage: { model: 'sonnet', paidBy: { provider: 'claude-code' } }, activityId: id });
+        expect(await rowOf(cms, id)).toMatchObject({ status: 'ok', result: { kind: 'lead' }, usage: { inputTokens: 20 } });
+        // Asked again from an event on: only what came after, then the outcome.
+        expect((await events(cms.member, 'run_bg1', 3)).blocks.map((block) => block.event)).toEqual(['status', 'run']);
+    });
+
+    it('writes held for a person: in the queue and in the chat; a decision in one place closes the other', async () => {
+        const { runner, cms } = await ready();
+        const first = (await launch(cms)).json.run;
+        runner.drive.hold('run_bg1', 'cms/publish', { pages: 3 });
+        const held = (await cms.call(cms.member, 'GET', '/packages/runs/run_bg1')).json.run;
+        expect(held).toMatchObject({ status: 'needs-approval', writes: [{ id: 'w1', tool: 'cms/publish', input: { pages: 3 }, status: 'pending' }], reviewId: `r-${first.activityId}` });
+        // Approved in the chat: the runner runs it; once over, the review is closed.
+        await cms.call(cms.member, 'POST', '/packages/runs/run_bg1/approve', {});
+        expect(runner.decisions).toEqual([{ runId: 'run_bg1', approved: true }]);
+        runner.drive.finish('run_bg1', undefined, [{ id: 'w1', tool: 'cms/publish', input: { pages: 3 }, status: 'done', output: { url: 'u' } }]);
+        expect((await cms.call(cms.member, 'GET', '/packages/runs/run_bg1')).json.run.status).toBe('ok');
+        expect(await cms.stores.records.get<any>('agentico_reviews', `r-${first.activityId}`)).toMatchObject({ status: 'approved', decidedBy: 'ana' });
+
+        // Rejected from the queue, with why: the runner skips it.
+        const second = (await launch(cms)).json.run;
+        runner.drive.hold('run_bg2', 'cms/publish', { pages: 1 });
+        await cms.call(cms.member, 'GET', '/packages/runs/run_bg2');
+        const reviews = (await cms.call(cms.admin, 'GET', '/agents/-/reviews')).json.reviews;
+        expect(reviews.map((review: any) => review.id)).toEqual([`r-${second.activityId}`]);
+        const discarded = await cms.call(cms.admin, 'POST', `/agents/-/reviews/r-${second.activityId}/discard`, { reason: 'not today' });
+        expect(discarded.json.review).toMatchObject({ status: 'discarded' });
+        expect(runner.decisions.at(-1)).toEqual({ runId: 'run_bg2', approved: false, reason: 'not today' });
+    });
+
+    it('cancelled from the card; another member does not see it, an admin does', async () => {
+        const { cms } = await ready();
+        await launch(cms);
+        const other: AgenticoIdentity = { user: { id: 'bob' }, role: 'member', app: 'cms', organization: 'acme' };
+        expect((await cms.call(other, 'GET', '/packages/runs/run_bg1')).status).toBe(404);
+        expect((await cms.call(cms.admin, 'GET', '/packages/runs/run_bg1')).json.run.status).toBe('queued');
+        const cancelled = await cms.call(cms.member, 'POST', '/packages/runs/run_bg1/cancel', {});
+        expect(cancelled.json.run.status).toBe('cancelled');
+        expect(await rowOf(cms, cancelled.json.run.activityId)).toMatchObject({ status: 'cancelled' });
+    });
+
+    it('work areas: the chat\'s, one of its own in the background, that of the run it resumes; gone with the chat', async () => {
+        const { runner, cms } = await ready();
+        await launch(cms, { chat: 'chat-1' });
+        await launch(cms, { chat: 'chat-1' });
+        await launch(cms, { chat: 'chat-1', background: true });
+        await launch(cms, { chat: 'chat-1', resume: 'run_bg3' });
+        const sessions = runner.runs.map((run) => run.request.options?.session);
+        expect(sessions[0]).toBe(sessions[1]);
+        expect(sessions[2]).toMatch(/^j[0-9a-f]{24}$/);
+        expect(sessions[3]).toBe(sessions[2]);
+        // A tool runs once the person approved it in the chat: never held again.
+        await cms.call(cms.admin, 'PUT', '/packages/config/cms/read_sitemap', { values: { token: 't' } });
+        await cms.call(cms.member, 'POST', '/packages/runs', { kind: 'tool', name: 'cms/read_sitemap', input: { url: 'x' } });
+        expect(runner.runs.at(-1)!.request.options).toEqual({ holdWrites: false });
+        expect((await cms.call(cms.member, 'POST', '/packages/forget-chat', { chat: 'chat-1' })).json).toEqual({ sessions: 2 });
+        expect(runner.sessionsDeleted.sort()).toEqual([sessions[0], sessions[2]].sort());
+        expect((await launch(cms, { resume: 'run_nope' })).status).toBe(404);
+    });
+
+    it('an outcome that came while nobody looked goes on the log at the next start; a runner before 2.8 answers at once', async () => {
+        const { runner, cms } = await ready();
+        const run = (await launch(cms)).json.run;
+        runner.drive.finish('run_bg1');
+        const again = serverOf('cms', runner, { code: [classifier], packages: [sitemap()] }, cms.stores);
+        await again.call(again.member, 'GET', '/packages');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(await rowOf(cms, run.activityId)).toMatchObject({ status: 'ok', result: { kind: 'lead' } });
+
+        runner.before2_8();
+        const at = await launch(cms);
+        expect(at.json.run).toMatchObject({ status: 'ok', result: { kind: 'lead' } });
+        expect(await rowOf(cms, at.json.run.activityId)).toMatchObject({ status: 'ok' });
     });
 });

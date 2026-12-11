@@ -3,7 +3,7 @@
 // state. CR-031: with the names of the organization the platform key is paired for the app (runner 2.0) and the
 // tenant is the organization, shared with the other apps of the suite; before, it was paired with the project and
 // owned `<project>` and `<project>-…` (runner 1.2).
-import { RunnerClient, RunnerError, type RunnerActivePackages, type RunnerKey, type RunnerPackage, type RunnerPackageKind, type RunnerPairingPoll, type RunnerPairingRequest, type RunnerPermission, type RunnerRun, type RunnerRunRequest, type RunnerStatus, type RunnerTenant, type RunnerToolConfigView } from '@llmnative/runner/client';
+import { RunnerClient, RunnerError, type RunnerActivePackages, type RunnerKey, type RunnerPackage, type RunnerPackageKind, type RunnerPairingPoll, type RunnerPairingRequest, type RunnerPermission, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord, type RunnerRunRequest, type RunnerStatus, type RunnerTenant, type RunnerToolConfigView } from '@llmnative/runner/client';
 import { checkCoolify, CoolifyError, installOverSsh, updateOnCoolify, type InstallProgress, type SshTarget } from '@llmnative/runner/setup';
 import type { AgenticoRecords, AgenticoSecrets } from './ports';
 
@@ -107,7 +107,14 @@ export interface RunnerConnection {
     setTenantPackages?(active: RunnerActivePackages): Promise<RunnerActivePackages>;
     toolConfig?(name: string): Promise<RunnerToolConfigView>;
     setToolConfig?(name: string, values: Record<string, string | null>): Promise<RunnerToolConfigView>;
-    run?(request: RunnerRunRequest): Promise<RunnerRun>;
+    run?(request: RunnerRunRequest, how?: { wait?: number; async?: boolean }): Promise<RunnerRun | { runId: string; status: 'queued' | 'running' }>;
+    // CR-056 (runner 2.8): the runs in the background, their events, the writes they hold, the work areas. Absent before.
+    getRun?(runId: string): Promise<RunnerRunRecord>;
+    runEvents?(runId: string, after?: number, signal?: AbortSignal): AsyncIterable<RunnerRunEvent>;
+    approveRun?(runId: string, writes?: { ids?: string[]; inputs?: Record<string, Record<string, unknown>> }): Promise<RunnerRunRecord>;
+    rejectRun?(runId: string, writes?: { ids?: string[]; reason?: string }): Promise<RunnerRunRecord>;
+    cancelRun?(runId: string): Promise<RunnerRunRecord>;
+    deleteSession?(session: string): Promise<boolean>;
 }
 
 /** CR-034: an update of a runner by itself (runner 2.5): running, done, or failed with why (the previous version back). */

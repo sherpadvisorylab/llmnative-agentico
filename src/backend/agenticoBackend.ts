@@ -114,7 +114,40 @@ export interface AgenticoPackagesClient {
     run(kind: PackageKind, name: string, input: Record<string, unknown>, command?: string): Promise<AgentRun>;
     /** The platform sends the packages of the app to its runners again. */
     sync(): Promise<PackageSyncReport[]>;
+    /**
+     * CR-056: launches a package on the runner without waiting (`queued`/`running`, or its outcome from a runner before
+     * 2.8). `chat`: the chat it is launched from (the work area of an agent); `background`: a work area of its own;
+     * `resume`: the runId of an earlier run whose work area it goes on with.
+     */
+    launch?(request: AgenticoPackageLaunch): Promise<AgentRun>;
+    /** CR-056: a launched run as it is now. */
+    getRun?(runId: string): Promise<AgentRun>;
+    /** CR-056: the events of a launched run as they come (from `after` on), then its outcome. */
+    runEvents?(runId: string, after?: number, signal?: AbortSignal): AsyncIterable<AgenticoRunStreamItem>;
+    cancelRun?(runId: string): Promise<AgentRun>;
+    /** CR-056: runs the writes the run holds (all, or those named). */
+    approveRun?(runId: string, ids?: string[]): Promise<AgentRun>;
+    /** CR-056: skips the writes the run holds, with why. */
+    rejectRun?(runId: string, reason?: string, ids?: string[]): Promise<AgentRun>;
+    /** CR-056: the work areas of the runs of a chat go (it was archived). */
+    forgetChat?(chat: string): Promise<void>;
 }
+
+/** CR-056: a package launched on the runner. */
+export interface AgenticoPackageLaunch {
+    kind: PackageKind;
+    name: string;
+    input: Record<string, unknown>;
+    command?: string;
+    chat?: string;
+    background?: boolean;
+    resume?: string;
+}
+
+/** CR-056: an event of a run on the runner, as the runner says it. */
+export type AgenticoRunEvent = { seq: number; at: string; type: string; status?: string; [key: string]: unknown };
+/** CR-056: what the stream of a run gives: its events, then its outcome. */
+export type AgenticoRunStreamItem = { type: 'event'; event: AgenticoRunEvent } | { type: 'run'; run: AgentRun };
 
 export type AgenticoToolConfig = { fields: Array<{ name: string; label?: string; secret: boolean; required: boolean; given: boolean }>; missing: string[] };
 
@@ -284,6 +317,44 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
         return parsed as T;
     }
 
+    /** CR-056: the server-sent events of a run, read as they come; nothing kept but the line being read. */
+    async function* runEvents(runId: string, after?: number, signal?: AbortSignal): AsyncGenerator<AgenticoRunStreamItem> {
+        const query = after !== undefined ? `?after=${after}` : '';
+        const response = await fetchImpl(`${base}/packages/runs/${encodeURIComponent(runId)}/events${query}`, { headers: { ...(await options.headers?.()) }, ...(signal ? { signal } : {}) });
+        if (!response.ok || !response.body) {
+            let code = `http-${response.status}`;
+            try {
+                const parsed = await response.json() as { error?: string };
+                if (parsed.error) code = parsed.error;
+            } catch {
+                // Said by its status.
+            }
+            throw new AgenticoBackendError(response.status, code, {});
+        }
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        for (;;) {
+            const { done, value } = await reader.read();
+            buffer += decoder.decode(value ?? new Uint8Array(), { stream: !done });
+            const blocks = buffer.split('\n\n');
+            buffer = done ? '' : blocks.pop() ?? '';
+            for (const block of blocks) {
+                const lines = block.split('\n');
+                const name = lines.find((line) => line.startsWith('event:'))?.slice(6).trim();
+                const data = lines.filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n');
+                if (!data) continue;
+                try {
+                    const parsed = JSON.parse(data) as unknown;
+                    yield name === 'run' ? { type: 'run', run: parsed as AgentRun } : { type: 'event', event: parsed as AgenticoRunEvent };
+                } catch {
+                    // Not an event.
+                }
+            }
+            if (done) return;
+        }
+    }
+
     const connections = (namespace?: string): AIConnectionStore => {
         const query = namespace ? `?namespace=${encodeURIComponent(namespace)}` : '';
         const provider = (id: string) => `/connections/${encodeURIComponent(id)}`;
@@ -374,6 +445,13 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
             setToolConfig: (name, values) => call<AgenticoToolConfig>('PUT', `/packages/config/${name.split('/').map(encodeURIComponent).join('/')}`, { values }),
             run: async (kind, name, input, command) => (await call<{ run: AgentRun }>('POST', '/packages/run', { kind, name, input, ...(command ? { command } : {}) })).run,
             sync: async () => (await call<{ reports: PackageSyncReport[] }>('POST', '/packages/sync')).reports,
+            launch: async (request) => (await call<{ run: AgentRun }>('POST', '/packages/runs', request)).run,
+            getRun: async (runId) => (await call<{ run: AgentRun }>('GET', `/packages/runs/${encodeURIComponent(runId)}`)).run,
+            runEvents: (runId, after, signal) => runEvents(runId, after, signal),
+            cancelRun: async (runId) => (await call<{ run: AgentRun }>('POST', `/packages/runs/${encodeURIComponent(runId)}/cancel`, {})).run,
+            approveRun: async (runId, ids) => (await call<{ run: AgentRun }>('POST', `/packages/runs/${encodeURIComponent(runId)}/approve`, ids?.length ? { ids } : {})).run,
+            rejectRun: async (runId, reason, ids) => (await call<{ run: AgentRun }>('POST', `/packages/runs/${encodeURIComponent(runId)}/reject`, { ...(reason ? { reason } : {}), ...(ids?.length ? { ids } : {}) })).run,
+            forgetChat: async (chat) => { await call('POST', '/packages/forget-chat', { chat }); },
         },
         chats: () => ({
             load: async (scopeId) => (await call<{ chats: EntityChatSnapshot[] }>('GET', `/chats?scope=${encodeURIComponent(scopeId)}`)).chats,

@@ -41,7 +41,11 @@ export interface ToolPackage {
     files: Record<string, string | Uint8Array>;
 }
 
-/** An agent as a package: the part that reasons (instructions, input and output), run by the model of the organization. */
+/**
+ * An agent as a package: the part that reasons (instructions, input and output). `model` (default): one answer of the
+ * model of the organization. CR-056 (runner 2.8): `harness`, it works with its tools (and skills) in Claude Code or
+ * opencode on the runner.
+ */
 export interface AgentPackage {
     kind: 'agent';
     name: string;
@@ -50,7 +54,16 @@ export interface AgentPackage {
     description: string;
     defaults?: { effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'; threshold?: number };
     commands: Array<{ name: string; summary: string; instruction: string; inputSchema: AgentSchema; outputSchema: AgentSchema }>;
+    /** CR-056: default `model`; `harness` for an agent with tools. */
+    execution?: 'model' | 'harness';
+    /** CR-056: the tool packages it uses: `<name>` of the app, or `<app>/<name>` of another (20 at most). */
+    tools?: string[];
+    /** CR-056: its skills, by name: the text of `skills/<name>/SKILL.md`. */
+    skills?: Record<string, string>;
 }
+
+/** CR-056: the tools an agent of the runner may use at most. */
+export const MAX_AGENT_TOOLS = 20;
 
 export type AppPackage = ToolPackage | AgentPackage;
 
@@ -94,14 +107,18 @@ export function envelopeOf(command: Pick<AgentSpecCommand, 'outputSchema' | 'env
 }
 
 /**
- * An agent of the registry as a package, when it can be one in this phase: every command declarative, no tools (they
- * come with agents "harness"), no memory (Agentico gives it, not the runner). Else why not.
+ * An agent of the registry as a package, when it can be one: every command declarative, no memory (Agentico gives it,
+ * not the runner). CR-056: one with tools is an agent `harness` when each of its tools is a tool package (`toolPackages`:
+ * the names of those of the app; `<app>/<name>` is another app's). Else why not.
  */
-export function agentPackageOf(spec: AgentSpec): { package: AgentPackage } | { skipped: string } {
+export function agentPackageOf(spec: AgentSpec, toolPackages: readonly string[] = []): { package: AgentPackage } | { skipped: string } {
     const name = packageName(spec.id);
     if (!NAME.test(name)) return { skipped: 'a name the runner does not take' };
     if (spec.commands.some((command) => typeof command.instruction !== 'string')) return { skipped: 'written in code' };
-    if (spec.tools?.length) return { skipped: 'uses tools (runner phase R2)' };
+    const tools = spec.tools ?? [];
+    const notPackages = tools.filter((tool) => !tool.includes('/') && !toolPackages.includes(tool));
+    if (notPackages.length) return { skipped: `uses tools that are not packages: ${notPackages.join(', ')}` };
+    if (tools.length > MAX_AGENT_TOOLS) return { skipped: `uses more than ${MAX_AGENT_TOOLS} tools` };
     if (spec.memory && spec.memory !== 'none') return { skipped: 'uses the memory' };
     const effort = spec.defaults?.effort;
     return {
@@ -121,6 +138,7 @@ export function agentPackageOf(spec: AgentSpec): { package: AgentPackage } | { s
                 inputSchema: command.inputSchema,
                 outputSchema: envelopeOf(command),
             })),
+            ...(tools.length ? { execution: 'harness' as const, tools: [...tools] } : {}),
         }),
     };
 }
@@ -133,10 +151,11 @@ export function packageFiles(pkg: AppPackage): Array<{ path: string; data: strin
         return [{ path: 'agentico.json', data: JSON.stringify(manifest, null, 2) }, ...Object.entries(files).map(([path, data]) => ({ path, data }))];
     }
     const commands = pkg.commands.map(({ instruction, ...command }) => ({ ...command, instruction: `prompts/${command.name}.md` }));
-    const manifest = { kind: 'agent', name: pkg.name, version: pkg.version, label: pkg.label, description: pkg.description, execution: 'model', defaults: pkg.defaults ?? {}, commands, tools: [] };
+    const manifest = { kind: 'agent', name: pkg.name, version: pkg.version, label: pkg.label, description: pkg.description, execution: pkg.execution ?? 'model', defaults: pkg.defaults ?? {}, commands, tools: pkg.tools ?? [] };
     return [
         { path: 'agentico.json', data: JSON.stringify(manifest, null, 2) },
         ...pkg.commands.map((command) => ({ path: `prompts/${command.name}.md`, data: command.instruction })),
+        ...Object.entries(pkg.skills ?? {}).map(([skill, text]) => ({ path: `skills/${skill}/SKILL.md`, data: text })),
     ];
 }
 
@@ -148,7 +167,15 @@ export function checkPackage(pkg: AppPackage): string[] {
     if (pkg.kind === 'tool') {
         if (!pkg.command.length) problems.push(`${pkg.name}: command`);
         if (!['node24', 'python3'].includes(pkg.runtime)) problems.push(`${pkg.name}: runtime node24 or python3`);
-    } else if (!pkg.commands.length) problems.push(`${pkg.name}: at least one command`);
+    } else {
+        if (!pkg.commands.length) problems.push(`${pkg.name}: at least one command`);
+        const tools = pkg.tools ?? [];
+        // CR-056: as the runner says it — tools for an agent `harness` only, 20 at most.
+        if (tools.length && pkg.execution !== 'harness') problems.push(`${pkg.name}: an agent with tools is execution "harness"`);
+        if (tools.length > MAX_AGENT_TOOLS) problems.push(`${pkg.name}: ${MAX_AGENT_TOOLS} tools at most`);
+        for (const tool of tools) if (!/^([a-z0-9][a-z0-9-]{0,62}\/)?[a-z][a-z0-9_-]{0,62}$/.test(tool)) problems.push(`${pkg.name}: tool ${tool}: <name> or <app>/<name>`);
+        for (const skill of Object.keys(pkg.skills ?? {})) if (!NAME.test(skill)) problems.push(`${pkg.name}: skill ${skill}: a-z, 0-9, _ and -`);
+    }
     return problems;
 }
 
@@ -171,6 +198,10 @@ export interface PackageView {
     active: boolean;
     /** Tool: what it does outside; agent: false (its output is applied by the app). */
     writes: boolean;
+    /** CR-056: an agent `harness` (it works with its tools on the runner). */
+    execution?: 'model' | 'harness';
+    /** CR-056: the tools of an agent, `<owner>/<name>`. */
+    tools?: string[];
     runtime?: ToolRuntime;
     commands?: Array<{ name: string; summary: string; inputSchema: AgentSchema; outputSchema: AgentSchema }>;
     inputSchema?: AgentSchema;

@@ -161,9 +161,18 @@ function PackageModal({ t, pkg, editable, onSaved, onClose }: {
                     {pkg.own ? <Badge variant="light">{t.packagesOwn}</Badge> : <Badge variant="light">{pkg.owner}</Badge>}
                     {pkg.kind === 'tool' && <Badge variant={pkg.writes ? 'warning' : 'light'}>{pkg.writes ? t.toolsWrite : t.toolsRead}</Badge>}
                     {pkg.runtime && <Badge variant="light">{pkg.runtime}</Badge>}
+                    {pkg.kind === 'agent' && pkg.execution === 'harness' && <Badge variant="info">{t.packagesWithTools}</Badge>}
                     <StateBadges t={t} pkg={pkg} />
                 </span>
                 {pkg.problem && <Alert variant="warning">{pkg.problem}</Alert>}
+                {/* CR-056: the tools an agent works with (switched on with it). */}
+                {pkg.kind === 'agent' && (pkg.tools?.length ?? 0) > 0 && (
+                    <section className="flex flex-col gap-1" data-section="tools">
+                        {section(t.packagesAgentTools)}
+                        <p className="font-mono text-xs">{pkg.tools!.join(', ')}</p>
+                        <p className="text-xs text-muted-foreground">{t.packagesAgentToolsHelp}</p>
+                    </section>
+                )}
                 {pkg.status === 'ready' && (
                     <Form appearance="empty" showNotice={false} defaultValues={{ active: pkg.active ? 'true' : '' }} onSubmit={() => false}>
                         <Switch name="active" label={t.packagesActive} valueChecked="true" disabled={!editable} onChange={({ value }) => { setActive(Boolean(value)); setConfirming(null); }} />

@@ -61,13 +61,13 @@
 | [CR-053](#cr-053--endpoint-mcp-dellapp) | Endpoint MCP dell'app | Alta | CR-052 | 🔄 |
 | [CR-054](#cr-054--pacchetti-sul-runner-registrazione-catalogo-con-lo-switch-attivo-lancio-sul-runner) | Pacchetti sul runner: registrazione, catalogo con lo switch Attivo, lancio sul runner | Alta | runner 2.7.0, CR-053 | 🔄 |
 | [CR-055](#cr-055--i-pacchetti-di-altre-app-nella-chat) | I pacchetti di altre app nella chat | Alta | CR-054 | 🔄 |
-| [CR-056](#cr-056--agenti-con-tools-sul-runner-lanci-in-background-dalla-chat-approvazioni) | Agenti con tools sul runner, lanci in background dalla chat, approvazioni | Alta | CR-055, runner 2.8.0 | ⬜ |
+| [CR-056](#cr-056--agenti-con-tools-sul-runner-lanci-in-background-dalla-chat-approvazioni) | Agenti con tools sul runner, lanci in background dalla chat, approvazioni | Alta | CR-055, runner 2.8.0 | 🔄 |
 
 ---
 
 ## CR-056 — Agenti con tools sul runner, lanci in background dalla chat, approvazioni
 
-**Stato:** ⬜ todo
+**Stato:** 🔄 in progress (rilasciata in 0.66.0 l'11/12/2026; da provare con un runner vero)
 **Priorità:** Alta
 **Dipende da:** CR-055 (0.65.0), runner 2.8.0
 **Fase:** A2 del runner a pacchetti (`docs/architettura-runner-pacchetti.md` §15)
@@ -178,6 +178,35 @@ Agentico non usa ancora niente di tutto questo:
   background, il lancio riparte dai file di quel lavoro; cancellata la chat, le aree sul runner non ci sono più.
 - [ ] AC6 — Una connessione caduta a metà lancio si ricollega senza perdere eventi.
 - [ ] AC7 — Con un runner 2.7 la chat e i lanci sono quelli di 0.65.
+
+### Stato dell'implementazione (11/12/2026)
+
+- Dominio: `AgentPackage` con `execution`, `tools` (al massimo 20) e `skills`; `agentPackageOf(spec, toolPackages)` fa un
+  agente `harness` di uno con tools che sono pacchetti (altrimenti escluso con i tools che non lo sono);
+  `AgentRunStatus` con `queued`, `running`, `cancelled`; `AgentRun.runner` (runId, runner, area di lavoro);
+  `AgentWrite` con id, stato, uscita.
+- Server (`server/packages.ts`): `launch` (`?async=true` sul runner, riga del registro subito, lancio tenuto in
+  `agentico_package_runs`), `events` (lo stream del runner girato com'è, l'esito nel registro quando passa),
+  `getRun`, `cancelRun`, `decideRun`, `forgetChat`, `ensureSettled` all'avvio. Aree di lavoro: `c<hash>` per
+  organizzazione e chat, `j<casuale>` per un lancio in background, quella del lancio ripreso con `resume`. Un tool
+  lanciato dalla chat parte con `holdWrites: false` (la persona l'ha già approvato). Registro (`activity.update`):
+  ogni `needs-approval` di un lancio sul runner entra in Da rivedere; approva / scarta dalla coda vanno al runner;
+  finito il lancio la revisione ancora aperta si chiude con chi ha deciso.
+- Route: `POST /packages/runs`, `GET /packages/runs/<id>`, `GET /packages/runs/<id>/events` (server-sent events,
+  `after` / `Last-Event-ID`, ping ogni 15 s), `POST /packages/runs/<id>/cancel|approve|reject`,
+  `POST /packages/forget-chat`; `discard` della coda prende `reason`.
+- Browser: `backend.packages.launch|getRun|runEvents|cancelRun|approveRun|rejectRun|forgetChat`. In chat il sotto
+  agente remoto e il tool di un pacchetto hanno `background` (e l'agente `resume`); senza, il turno segue lo stream
+  fino all'esito, anche dopo una decisione sulle scritture (`followRun`, riprende dall'ultimo evento dopo un taglio).
+  La scheda del lancio (`RunnerRunCard`, riconosciuta da `data.agenticoRun`) segue il lancio da sola, mostra tools e
+  scritture con Approva / Rifiuta (motivo) e Annulla, e si salva con la chat (`useAgent().updateCard`); finito un
+  lancio in background, il modello riceve l'esito col messaggio dopo. Gli agenti `harness` dell'app sono in chat
+  (solo con un backend che lancia). Archiviare una chat toglie le sue aree di lavoro sul runner. Catalogo: badge
+  "Con tools" e i tools dell'agente.
+- Test: `tests/server/packages.test.ts` (lancio, stream, esito nel registro, approvazioni in chat e dalla coda,
+  annulla, visibilità, aree di lavoro, esito alla ripartenza, runner 2.7), `tests/unit/chatPackages.test.ts`
+  (segue lo stream, background, attesa della decisione, tools, agenti harness, scheda), `tests/unit/runnerRunCard.test.tsx`.
+  Non provata con un runner vero (fase Prove).
 
 ---
 

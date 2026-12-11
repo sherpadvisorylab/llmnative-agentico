@@ -21,7 +21,7 @@ export type { AgentCode, AgentEntry, AgentRegistry, AgentScope, AgentViewer } fr
 export { AGENT_SCHEMA_KEYWORDS, agentSchemaError, checkAgentSchema, toAgentSchema, type AgentSchema } from '../domain/agentSchema';
 export { agentSpecContent, agentSpecHash, agentFingerprint, canonicalJson, checkAgentSpec, DEFAULT_ENVELOPE } from '../domain/agentSpec';
 export type { AgentSpec, AgentSpecCommand, AgentDefaults, AgentEnvelope, AgentTrigger } from '../domain/agentSpec';
-export type { AgentAttempt, AgentCaller, AgentPaidBy, AgentRun, AgentRunContext, AgentRunError, AgentRunRequest, AgentRunStatus, AgentRunUsage, AgentWrite } from '../domain/agentRun';
+export type { AgentAttempt, AgentCaller, AgentPaidBy, AgentRun, AgentRunContext, AgentRunError, AgentRunRequest, AgentRunStatus, AgentRunUsage, AgentRunnerRef, AgentWrite } from '../domain/agentRun';
 export type { AgenticoMigration, AgenticoMigrationOptions, MemoryMove, NamespaceMove } from './migrate';
 export { ACTIVITY, ALERTS, BUDGETS, CORRECTIONS, GUIDELINES, MODELS, PROPOSALS, REVIEWS, REVIEWER_AGENT, AgentActivityError, createActivity, reviewerCard } from './activity';
 export type { AgentActivityFilter, AgentActivityLog, AgentActivityOptions, AgentActivityViewer } from './activity';
