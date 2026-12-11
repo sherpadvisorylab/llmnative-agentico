@@ -61,6 +61,123 @@
 | [CR-053](#cr-053--endpoint-mcp-dellapp) | Endpoint MCP dell'app | Alta | CR-052 | 🔄 |
 | [CR-054](#cr-054--pacchetti-sul-runner-registrazione-catalogo-con-lo-switch-attivo-lancio-sul-runner) | Pacchetti sul runner: registrazione, catalogo con lo switch Attivo, lancio sul runner | Alta | runner 2.7.0, CR-053 | 🔄 |
 | [CR-055](#cr-055--i-pacchetti-di-altre-app-nella-chat) | I pacchetti di altre app nella chat | Alta | CR-054 | 🔄 |
+| [CR-056](#cr-056--agenti-con-tools-sul-runner-lanci-in-background-dalla-chat-approvazioni) | Agenti con tools sul runner, lanci in background dalla chat, approvazioni | Alta | CR-055, runner 2.8.0 | ⬜ |
+
+---
+
+## CR-056 — Agenti con tools sul runner, lanci in background dalla chat, approvazioni
+
+**Stato:** ⬜ todo
+**Priorità:** Alta
+**Dipende da:** CR-055 (0.65.0), runner 2.8.0
+**Fase:** A2 del runner a pacchetti (`docs/architettura-runner-pacchetti.md` §15)
+
+### Motivazione
+
+Il runner 2.8.0 (fase R2) esegue agenti `harness` che lavorano con i loro tools, lanci in background con stato ed
+eventi in stream, e tiene ferme per una persona le azioni che scrivono (`needs-approval`, `approve`/`reject`).
+Agentico non usa ancora niente di tutto questo:
+
+- un agente dell'app che usa tools non diventa un pacchetto (`agentPackageOf`: "uses tools (runner phase R2)");
+- ogni lancio sul runner è sincrono (`POST packages/run` → `/v1/run` senza `wait`): la chat aspetta senza vedere cosa
+  succede, e un lavoro lungo non può continuare dopo la chiusura della pagina;
+- un esito `needs-approval` del runner non ha un posto dove una persona lo decida.
+
+### Come funziona oggi
+
+- `defineAgentPackage` e `agentPackageOf` producono solo agenti `execution: "model"` senza tools; `packageFiles`
+  scrive `execution: 'model'` e `tools: []`.
+- `backend.packages.run(kind, name, input, command)` → server `POST /packages/run` → runner `POST /v1/run` sincrono;
+  l'esito è un `AgentRun` (registro, costi).
+- La coda Da rivedere riceve solo i lanci dei **trigger** `below-threshold` o `needs-approval` (`activity.record`);
+  l'approvazione fa partire le scritture tenute in attesa dal server di Agentico (`AgentWrite`).
+- In chat (CR-055) un pacchetto di un'altra app è un sotto agente remoto o un tool: il passo aspetta la risposta.
+- I messaggi delle chat sul runner passano già in stream dal server di Agentico (proxy delle route di una persona);
+  nel CMS la funzione `agentico` ha un timeout di 60 minuti.
+- Il runner 2.8 scrive gli eventi di ogni lancio in background su disco (`tenants/<t>/runs/<id>.events.jsonl`, tenuti
+  `RUN_RETENTION_DAYS`) e li dà in stream (`GET /v1/runs/<id>/events`, server-sent events con `seq`), da capo o da
+  un evento in poi (`after`, `Last-Event-ID`).
+
+### Scope
+
+1. **Agenti con tools come pacchetti.** `defineAgentPackage` accetta `execution: 'model' | 'harness'`, `tools`
+   (pacchetti tool: `<nome>` dell'app o `<app>/<nome>` di un'altra) e `skills` (file `skills/<nome>/SKILL.md`).
+   `agentPackageOf` fa di un agente del registro con tools un pacchetto `harness` quando ogni suo tool è un pacchetto
+   tool; altrimenti resta escluso con il motivo (un tool scritto in codice che non è un pacchetto). `packageFiles` e
+   `checkPackage` scrivono e controllano `execution`, `tools` (al massimo 20) e skills. Il catalogo (Sotto agenti)
+   mostra "con tools" e quali; accendere un agente `harness` con un tool spento lo dice, come il runner
+   (`tool-not-active`).
+2. **Ogni lancio sul runner lavora in stream.** `backend.packages.run(…, { background?: boolean, session?: string })`:
+   il server lancia sul runner con `?async=true`, scrive subito il lancio nel registro (stato `queued` o `running`,
+   `runId` del runner) e risponde con il `runId`. Nuove route del server:
+   - `GET /packages/runs/<id>/events`: lo stream del runner girato al browser così com'è, una riga alla volta, senza
+     tenerlo in memoria (lo stesso schema del proxy delle chat); accetta `after` / `Last-Event-ID` e li passa al
+     runner, così un browser che perde la connessione (rete, timeout della funzione) si ricollega da dove era;
+   - `GET /packages/runs/<id>`: stato ed esito, letti dal runner;
+   - `POST /packages/runs/<id>/cancel|approve|reject`.
+
+   `AgentRunStatus` aggiunge `queued`, `running`, `cancelled`. Il client: `packages.runEvents(id, after?)` (iteratore
+   asincrono), `packages.getRun`, `cancelRun`, `approveRun`, `rejectRun`.
+3. **Il registro si aggiorna dallo stream.** Quando nello stream che il server gira passa l'evento finale (o
+   `needs-approval`), il server scrive l'esito nel registro (costi, chi ha pagato, scritture in attesa). Se nessuno
+   ascolta quando il lancio finisce, l'esito entra alla prima lettura (`GET /packages/runs/<id>`, la card riaperta,
+   Attività, Da rivedere) e con un giro all'avvio del server sui lanci ancora aperti: una sola richiesta al runner, che
+   l'esito lo tiene. Niente processi in ascolto, niente letture a intervalli.
+4. **La chat.** Il passo di un pacchetto sul runner è una card di lancio che segue lo stream: stato (in coda, in corso),
+   tools chiamati con il loro esito, e alla fine l'esito con le azioni di sempre (card del risultato, applica con la
+   destinazione registrata). La card è salvata nel thread: riaprendo la chat o la pagina si ricollega allo stream
+   dall'ultimo evento, o mostra l'esito arrivato a pagina chiusa. Dalla card si annulla un lancio in coda o in corso.
+   - Senza `background` la conversazione aspetta l'esito (il modello lo riceve come risposta del passo).
+   - **In background** (parametro `background` del sotto agente remoto e del tool di un pacchetto, che il modello usa
+     solo se la persona lo chiede) la conversazione va avanti subito; la card resta e si aggiorna.
+5. **Approvazioni.** Un lancio che arriva a `needs-approval` mostra nella card della chat le scritture in attesa (tool,
+   ingresso) con Approva / Rifiuta (motivo), anche riaprendo la chat dopo; lo stesso lancio entra nella coda Da
+   rivedere, dove si decide anche a chat chiusa. La decisione va al runner (`approve`/`reject`), l'agente riceve
+   l'esito e dà la risposta finale, che lo stream porta a card, registro e coda. Una decisione presa in un posto chiude
+   l'altro.
+6. **Le aree di lavoro degli agenti `harness`.** Un agente `harness` lanciato in chat senza `background` usa come
+   `session` l'id del thread: i turni dopo ritrovano i file della chat. Un lancio in background ha una sua linea di
+   lavoro (`session` propria, salvata nella card): se in chat si chiede di riprendere quel lavoro, il lancio dopo usa la
+   stessa e riparte dai suoi file, senza mescolarli con quelli della chat. Cancellare la chat cancella sul runner le aree
+   del thread e dei suoi lavori (`DELETE /v1/sessions/<id>`); il runner le toglie comunque dopo `WORKSPACE_TTL_HOURS`.
+7. **Senza runner 2.8** (runner più vecchio, `capabilities.runs` assente): niente stream né parametro `background`,
+   nessun agente `harness` nel catalogo della chat; i lanci restano sincroni come in 0.65.
+
+### Fuori scope
+
+- Workflow e trigger come pacchetti (A3).
+- Migrare gli agenti delle app ai pacchetti (M-CMS, M-Playbook, M-CRM).
+- La modalità interattiva del runner (una scrittura chiesta mentre il lancio continua): in chat si decide sulla card a
+  lancio fermo (`needs-approval`).
+
+### Decisioni dell'utente (11/12/2026)
+
+1. **Il background lo chiede la persona.** Il modello della chat non manda in background di sua iniziativa.
+2. **Lo stato viaggia in stream.** Il runner scrive gli eventi su disco e li dà in stream; il server di Agentico li gira
+   così come sono a chi ascolta e scrive l'esito nel registro quando passa l'evento finale; chi si ricollega riprende
+   dall'ultimo evento. Se nessuno ascolta, l'esito entra alla prima lettura o al giro all'avvio. Nessun software di
+   terze parti, niente in memoria oltre alle connessioni aperte.
+3. **Ogni `needs-approval` del runner va in Da rivedere**, non solo quelli dei trigger, e la scelta compare anche in
+   chat sulla card del lancio.
+4. **Aree di lavoro:** quella del thread per i lanci in chat, una propria per ogni lavoro in background (ripresa quando
+   in chat si chiede di continuarlo).
+
+### Criteri di accettazione
+
+- [ ] AC1 — Un agente dell'app con tools che sono pacchetti diventa un pacchetto `harness` registrato sul runner; il
+  catalogo lo mostra con i suoi tools; acceso con i tools attivi gira dalla chat e la card mostra in diretta i tools
+  chiamati e l'esito.
+- [ ] AC2 — Chiesto in chat "fallo in background", il lancio parte sul runner, la chat continua e la card ne segue lo
+  stream; chiusa e riaperta la pagina, la card si ricollega o mostra l'esito; il lancio è nel registro con costi e chi
+  ha pagato, anche se è finito a pagina chiusa.
+- [ ] AC3 — Un lancio con una scrittura di un tool arriva a `needs-approval`: la card e la coda Da rivedere mostrano la
+  scrittura; Approva la esegue sul runner e l'agente dà la risposta finale; Rifiuta la salta con il motivo; la
+  decisione presa in un posto chiude l'altro.
+- [ ] AC4 — Un lancio in coda o in corso si annulla dalla card.
+- [ ] AC5 — Un secondo lancio di un agente `harness` dalla stessa chat ritrova i file del primo; ripreso un lavoro in
+  background, il lancio riparte dai file di quel lavoro; cancellata la chat, le aree sul runner non ci sono più.
+- [ ] AC6 — Una connessione caduta a metà lancio si ricollega senza perdere eventi.
+- [ ] AC7 — Con un runner 2.7 la chat e i lanci sono quelli di 0.65.
 
 ---
 
