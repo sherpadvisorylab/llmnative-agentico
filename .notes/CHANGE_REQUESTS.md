@@ -59,7 +59,78 @@
 | [CR-051](#cr-051--una-pagina-ha-più-percorsi) | Una pagina ha più percorsi | Alta | CR-050 | ✅ |
 | [CR-052](#cr-052--pagina-mcp-accesso-pubblico-e-chiavi-del-server-mcp-dellapp) | Pagina MCP: accesso pubblico e chiavi del server MCP dell'app | Alta | CR-049, CR-050 | ✅ |
 | [CR-053](#cr-053--endpoint-mcp-dellapp) | Endpoint MCP dell'app | Alta | CR-052 | 🔄 |
-| [CR-054](#cr-054--pacchetti-sul-runner-registrazione-catalogo-con-lo-switch-attivo-lancio-sul-runner) | Pacchetti sul runner: registrazione, catalogo con lo switch Attivo, lancio sul runner | Alta | runner 2.7.0, CR-053 | ⬜ |
+| [CR-054](#cr-054--pacchetti-sul-runner-registrazione-catalogo-con-lo-switch-attivo-lancio-sul-runner) | Pacchetti sul runner: registrazione, catalogo con lo switch Attivo, lancio sul runner | Alta | runner 2.7.0, CR-053 | 🔄 |
+| [CR-055](#cr-055--i-pacchetti-di-altre-app-nella-chat) | I pacchetti di altre app nella chat | Alta | CR-054 | ⬜ |
+
+---
+
+## CR-055 — I pacchetti di altre app nella chat
+
+**Stato:** ⬜ todo
+**Priorità:** Alta
+**Dipende da:** CR-054 (0.64.0), runner 2.7.0
+
+### Motivazione
+
+Con CR-054 un'organizzazione accende i pacchetti di altre app sul suo runner e li lancia da codice (`POST packages/run`,
+`where`) o via MCP, ma la chat non li vede: l'orchestratore offre solo i sotto agenti registrati nel browser dell'app
+(`registerSubagents`) e i suoi tools (`registerCrossAgentTools`). È la parte mancante di CR-054 AC4 ("gira sul runner
+da chat").
+
+### Come funziona oggi
+
+- L'orchestratore della chat genera un passaggio per ogni (sotto agente, comando) del registro del browser; quali sono
+  offerti su una pagina lo dicono le regole delle Pagine (CR-050/051), il resto si carica con `load_tools` (CR-033).
+- Un passaggio apre il sotto agente: raccoglie i dati con i suoi tools, costruisce il prompt, l'uscita va alla sua
+  destinazione (`resultDestination`) dopo l'approvazione se scrive (CR-008).
+- I tools dell'app nella chat girano nel browser.
+
+### Scope
+
+1. **Catalogo della chat.** All'apertura la chat legge `backend.packages.get()` e aggiunge i pacchetti **di altre app**,
+   `ready` e **attivi** per l'organizzazione (quelli dell'app ci sono già come sotto agenti e tools: niente doppioni).
+   Nomi `<app>/<nome>`, etichetta `<label> · <app>`. Riletto quando cambia l'Attivo.
+2. **Agenti di altre app come sotto agenti remoti.** Un passaggio per comando, con lo schema di ingresso del
+   pacchetto: il modello della chat riempie l'ingresso dalla conversazione e dai dati della pagina, poi
+   `packages.run('agent', …)`. Il lancio è un `AgentRun` come gli altri (registro, costi, Da rivedere); in chat un
+   passo con lo stato e l'esito: `result` come card (campi dallo schema di uscita), `confidence` e `reason`; sotto la
+   soglia la card lo dice.
+3. **Tools di altre app come tools della chat.** Un pacchetto tool attivo diventa un tool dell'orchestratore con i suoi
+   schemi; l'esecuzione è `packages.run('tool', …)` sul runner. Un tool che scrive (`effect: write`) chiede
+   l'approvazione della persona come i tools rischiosi (CR-008) prima di partire.
+4. **Pagine.** Le regole delle Pagine possono offrire anche i pacchetti attivi (`<app>/<nome>`) nell'elenco dei sotto
+   agenti; un pacchetto non offerto su una pagina si carica con `load_tools`. Un pacchetto spento o tolto dal runner
+   sparisce dalla chat e la regola lo segnala come le altre voci sconosciute.
+5. **Senza runner** (o runner che non risponde): i pacchetti di altre app non compaiono; una chat già aperta che lancia
+   un pacchetto riceve un esito `error` leggibile, non un'eccezione.
+6. **Cosa fa l'app dell'uscita.** Di default l'uscita resta in chat (card e testo per il modello, che può usarla nei
+   passi dopo). L'app può registrare una destinazione per un pacchetto (`registerPackageDestination('<app>/<nome>',
+   destinazione)`): allora la card ha l'azione di applicarla, con l'approvazione se scrive.
+
+### Fuori scope
+
+- Agenti `harness` e lanci asincroni sul runner (fase R2): un lancio in chat aspetta la risposta.
+- I sotto agenti del browser del CMS come pacchetti (P1).
+- Pacchetti nella chat di un'app senza backend (`backend.packages` assente): nessun cambiamento.
+
+### Decisioni dell'utente (11/12/2026)
+
+1. **In chat basta l'Attivo dell'organizzazione più le Pagine**, come per i sotto agenti dell'app: nessuno switch "in
+   chat" a parte.
+2. **Un'uscita senza destinazione resta in chat** come card in sola lettura; il modello la usa nei passi dopo. Con una
+   destinazione registrata per il pacchetto (`registerPackageDestination`) la card ha l'azione di applicarla.
+3. **Il modello lo pagano gli account del runner dell'organizzazione**, come per ogni lancio sul runner (`paidBy`
+   nell'esito); il modello della chat non cambia.
+
+### Criteri di accettazione
+
+- [ ] AC1 — Un agente di un'altra app, attivo per l'organizzazione, compare in chat (sulle pagine che lo offrono o con
+  `load_tools`), gira sul runner e l'esito è un passo con la card del risultato e il lancio nel registro.
+- [ ] AC2 — Un tool di un'altra app attivo è usabile dalla chat; se scrive chiede prima l'approvazione.
+- [ ] AC3 — Un pacchetto non attivo, rotto o di un'organizzazione senza runner non compare in chat; i pacchetti
+  dell'app non compaiono due volte.
+- [ ] AC4 — Con una destinazione registrata per il pacchetto, la card applica l'uscita con la destinazione dell'app.
+- [ ] AC5 — Un'app senza runner o senza `backend.packages` ha la chat di prima.
 
 ---
 
@@ -170,7 +241,7 @@ runner, mostra il catalogo con lo switch Attivo, decide dove gira un lancio e ti
 - Test: `tests/server/packages.test.ts` (runner finto condiviso da due app), `tests/unit/packagesSection.test.tsx`.
 - AC4 in parte: un agente di un'altra app gira sul runner da un lancio (`POST packages/run`, MCP) e un agente
   dell'app con `where`; **manca la chat** (i pacchetti di altre app non sono ancora offerti come sotto agenti nella
-  chat). I sotto agenti del browser del CMS sono codice e non diventano pacchetti (P1). Il container dei tools va
+  chat): CR-055. I sotto agenti del browser del CMS sono codice e non diventano pacchetti (P1). Il container dei tools va
   provato su un runner vero con Docker.
 
 ---
