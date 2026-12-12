@@ -64,6 +64,61 @@
 | [CR-056](#cr-056--agenti-con-tools-sul-runner-lanci-in-background-dalla-chat-approvazioni) | Agenti con tools sul runner, lanci in background dalla chat, approvazioni | Alta | CR-055, runner 2.8.0 | 🔄 |
 | [CR-057](#cr-057--workflow-e-trigger-come-pacchetti-dellapp-attivazione-per-organizzazione-esiti-nel-registro) | Workflow e trigger come pacchetti dell'app, attivazione per organizzazione, esiti nel registro | Alta | CR-056, runner 2.9.0 | 🔄 |
 | [CR-058](#cr-058--i-risultati-dei-pacchetti-dellapp-arrivano-dove-arrivano-quelli-del-browser) | I risultati dei pacchetti dell'app arrivano dove arrivano quelli del browser | Alta | CR-055, CR-056, CR-057 | 🔄 |
+| [CR-059](#cr-059--workflow-che-preparano-il-container-dellagente-gruppi-fallimenti-consecutivi) | Workflow che preparano il container dell'agente, gruppi, fallimenti consecutivi | Alta | CR-057, runner 2.10.0 | ⬜ |
+
+---
+
+## CR-059 — Workflow che preparano il container dell'agente, gruppi, fallimenti consecutivi
+
+**Stato:** ⬜ todo (scritta il 12/12/2026, strada A di M-Playbook approvata)
+**Priorità:** Alta
+**Dipende da:** CR-057 (0.67.0), runner 2.10.0 (fase R4, issue #7 di llmnative-runner)
+**Fase:** A4 del runner a pacchetti (`docs/architettura-runner-pacchetti.md` §10 e §15; `playbook/docs/m-playbook-analisi.md`)
+
+### Motivazione
+
+M-Playbook ha mostrato che gli agenti del Playbook non si esprimono come "il repository è l'ingresso, la
+pubblicazione la fanno gli hooks" (§10 dell'architettura, punto "da verificare"). Lavorano come uno sviluppatore, nel
+repository, con un token con i loro permessi e con il CLI del repository. L'utente ha scelto la strada A: il runner
+(R4, 2.10.0) fa preparare a un workflow il container dell'agente, e aggiunge i gruppi, i fallimenti consecutivi, la
+durata di una run e le opzioni per oggetto.
+
+Agentico deve saperlo dichiarare, controllare e mostrare: oggi `WorkflowPackage` non ha `hooks.prepare` né quelle
+regole, e `checkPackage` non le conosce.
+
+### Scope
+
+1. **Il pacchetto workflow.**
+   - `WorkflowPackage.hooks.prepare?: string[]`.
+   - `rules.maxPerGroup?`, `rules.failuresToError?` e `rules.runMinutes?`: interi ≥ 1.
+   - `packageFiles` le scrive nel manifest come il runner le prende.
+   - `checkPackage` rifiuta ciò che il runner rifiuterebbe.
+2. **L'eccezione dichiarata.** Un workflow con `prepare` dà all'agente variabili e il repository: nella scheda
+   **Workflow** il dettaglio lo dice, con la sua frase:
+   - *Prepara il container dell'agente: il repository e le variabili che dà, con i segreti mascherati*;
+   - accenderlo chiede conferma, con quella frase, oltre alla conferma degli agenti e dei tool che accende.
+3. **Le regole nel dettaglio** del workflow: gruppi (`maxPerGroup`), fallimenti prima dell'errore
+   (`failuresToError`), durata di una run (`runMinutes`).
+4. **Il registro.** Un lancio saltato perché il gruppo è pieno, e un fallimento sotto la soglia, non sono esiti
+   (nessuna riga di errore, nessun Da rivedere). Lo è il fallimento che arriva alla soglia, con il numero di tentativi.
+5. **`@llmnative/runner` ^2.10.0**, documenti (README, `llms.txt`, architettura §8 e §10, l'eccezione nella sezione
+   sicurezza §11).
+
+### Fuori scope
+
+- Il pacchetto workflow `playbook` e l'agente generico: sono del Playbook (M-Playbook, dopo questa CR).
+- Il passaggio di account o modello a credito finito durante una run di un workflow (fuori scope anche in R4).
+
+### Criteri di accettazione
+
+1. **AC1:** `defineWorkflowPackage` con `hooks.prepare` e le tre regole: `packageFiles` scrive il manifest come lo
+   prende il runner 2.10, e `checkPackage` rifiuta valori < 1 e un `prepare` vuoto.
+2. **AC2:** La scheda Workflow mostra che il workflow prepara il container dell'agente e le tre regole. Accenderlo
+   chiede la conferma con la frase dell'eccezione.
+3. **AC3:** Nel registro: un salto per gruppo pieno e un fallimento sotto la soglia non sono righe di esito; il
+   fallimento alla soglia è una riga di errore con i tentativi.
+4. **AC4:** Un workflow senza `prepare` e senza le nuove regole si comporta come in 0.67/0.68.
+5. **AC5:** Test unitari di definizione, controllo, scheda e registro; tsc, build e vitest puliti.
 
 ---
 
