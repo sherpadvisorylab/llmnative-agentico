@@ -8,7 +8,7 @@
 import { interpolate, proxyFetch } from '@llmnative/react';
 import { z } from 'zod';
 import type { AgentDefinition, AgentTool } from '../agentDefinition';
-import { getChatSubagents, findSubagentManifest } from '../subagentRegistry';
+import { getChatSubagents, findSubagentManifest, packageTwinOf } from '../subagentRegistry';
 import { getChatPackageTools } from '../chatPackages';
 import { renderRegistryCli } from '../cli/renderManifestCli';
 import { createCrossAgentTools } from '../crossAgentTools';
@@ -101,13 +101,15 @@ export interface OrchestratorLabels {
 
 /** The subagents the orchestrator offers — in its catalog and in its tools alike: the ones the routing
  * offers on the current path (CR-023, all without routing), but one for a page only (onlyWhenAnchored,
- * CR-003) only when the conversation is scoped to it. The scoped subagent is always offered. */
+ * CR-003) only when the conversation is scoped to it. The scoped subagent is always offered. CR-058: an agent on the
+ * runner of the app is offered where its twin of the browser is (`cms/theme` where `theme` is). */
 function offeredSubagents(params: Pick<OrchestratorAgentParams, 'scopedSubagentId' | 'route' | 'off'>, loaded: readonly string[] = []) {
     const allowed = params.route?.subagentIds ?? null;
     return getChatSubagents().filter((manifest) => {
-        if (params.scopedSubagentId === manifest.id) return true;
+        const twin = packageTwinOf(manifest.id);
+        if (params.scopedSubagentId === manifest.id || (twin && params.scopedSubagentId === twin)) return true;
         if (manifest.onlyWhenAnchored || params.off?.includes(manifest.id)) return false;
-        return allowed === null || allowed.includes(manifest.id) || loaded.includes(manifest.id);
+        return allowed === null || allowed.includes(manifest.id) || loaded.includes(manifest.id) || Boolean(twin && allowed.includes(twin));
     });
 }
 

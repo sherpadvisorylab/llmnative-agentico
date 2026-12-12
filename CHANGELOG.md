@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-12-12
+
+### Added (CR-058)
+- The card of a run of an agent on the runner offers, once its result came (`ok`), where it may go — as a run in the
+  foreground: the destinations of its package (`registerPackageDestination`), the components open of its twin of the
+  browser, JSON. A destination gets `{ input, command }` of the launch, the fields of `input` and the
+  `pinnedEntityId` of the component open; the ones applied are saved with the card (`ChatRunCardData.applied`,
+  `input`, `command`). Nothing below the threshold, after an error, for a tool.
+- A package of the app and the subagent of the browser with its name are one agent (`cms/theme` ↔ `theme`, no
+  declaration): a run of the package reaches the components of the subagent (`useSubagentComponentContext`), in the
+  foreground and from the card, and the orchestrator offers the package where it offers the subagent (page anchored
+  to it, routing). Never for a package of another app. `packageTwinOf`, `componentSubagentOf`, `resultMetaOf`;
+  `setPackageSubagents(…, own)`.
+
 ## [0.67.0] - 2026-12-12
 
 ### Added (CR-057, runner 2.9)

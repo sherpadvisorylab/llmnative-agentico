@@ -6,7 +6,7 @@ import { useAgent, type AgentActivityEntry } from './useAgent';
 import { useAgentico } from './AgenticoContext';
 import type { SubagentManifest } from '../domain/subagentManifest';
 import { getDestinationRegistry } from '../domain/destinationRegistry';
-import { subagentAppOptions } from '../domain/subagentRegistry';
+import { componentSubagentOf, isPackageSubagent, resultMetaOf, subagentAppOptions } from '../domain/subagentRegistry';
 import type { ResultDestination } from '../domain/resultDestination';
 import { ResultDestinationPicker } from './ResultDestinationPicker';
 import { getSubagentReport, type SubagentSelection } from './reports/subagentReportRegistry';
@@ -150,7 +150,8 @@ export function SubagentRunner({
         // invece di scrivere silenziosamente sull'entità sbagliata perché il modello ha ignorato
         // il vincolo nel prompt. Nessun anchor pinnato (es. run partito da un contesto senza
         // componente vivo) → `undefined`, nessun controllo aggiuntivo.
-        const pinnedEntityId = sidebar.componentAnchors.find((a) => a.subagentId === manifest.id && a.pinnedEntityId)?.pinnedEntityId;
+        // CR-058: an agent on the runner of the app reaches the components of its twin of the browser.
+        const pinnedEntityId = sidebar.componentAnchors.find((a) => a.subagentId === componentSubagentOf(manifest.id) && a.pinnedEntityId)?.pinnedEntityId;
         const registry = getDestinationRegistry();
         autoIds.forEach((id) => {
             const destination = registry[id];
@@ -161,7 +162,7 @@ export function SubagentRunner({
                 dataProvider: scope.dataProvider,
                 storageProvider: scope.storageProvider,
                 proxyFetch,
-            }, { ...params, pinnedEntityId })
+            }, resultMetaOf(manifest.id, params, pinnedEntityId))
                 // Un auto-apply riuscito CON un id (es. redirects: {id: hostId}) è, per
                 // definizione, l'entità che questo giro ha scritto — commitEntityChat generico
                 // qui invece che duplicato nel componente di ogni subagent (a differenza di
@@ -223,13 +224,18 @@ export function SubagentRunner({
     // dell'effect sotto, ma restano comunque props di ResultDestinationPicker dentro
     // `panelExtra`: un riferimento nuovo a ogni render sarebbe fragile (basterebbe aggiungerli
     // un giorno alle dipendenze per riaprire lo stesso loop).
+    // CR-058: an agent on the runner of the app (`cms/theme`) reaches the components of its twin of the browser (`theme`),
+    // with the fields of its input in `meta` and the entity of the component open (a destination may refuse another).
+    const anchorsSubagentId = componentSubagentOf(manifest.id);
     const matchingAnchors = useMemo(
-        () => sidebar.componentAnchors.filter((a) => a.subagentId === manifest.id && a.onResult),
-        [sidebar.componentAnchors, manifest.id],
+        () => sidebar.componentAnchors.filter((a) => a.subagentId === anchorsSubagentId && a.onResult),
+        [sidebar.componentAnchors, anchorsSubagentId],
     );
+    const pinnedForPackage = isPackageSubagent(manifest.id) ? sidebar.componentAnchors.find((a) => a.subagentId === anchorsSubagentId && a.pinnedEntityId)?.pinnedEntityId : undefined;
+    const resultMeta = useMemo(() => resultMetaOf(manifest.id, params, pinnedForPackage), [manifest.id, params, pinnedForPackage]);
     const liveAnchorDestination = useMemo(
-        () => buildLiveAnchorDestination(matchingAnchors, params, taskId),
-        [matchingAnchors, params, taskId],
+        () => buildLiveAnchorDestination(matchingAnchors, resultMeta, taskId),
+        [matchingAnchors, resultMeta, taskId],
     );
     const pickerExtraDestinations = useMemo(
         () => (liveAnchorDestination ? [liveAnchorDestination, ...(extraDestinations ?? [])] : extraDestinations),
@@ -361,7 +367,7 @@ export function SubagentRunner({
                         <p className="text-xs text-destructive">Salvataggio automatico non riuscito: {autoApplyError}</p>
                     )}
                     <ResultDestinationPicker
-                        manifest={manifest} result={filteredResult} meta={params} taskId={taskId}
+                        manifest={manifest} result={filteredResult} meta={resultMeta} taskId={taskId}
                         initiallyApplied={appliedIds} onApplied={handleDestinationApplied}
                         extraDestinations={pickerExtraDestinations}
                     />
@@ -373,7 +379,7 @@ export function SubagentRunner({
         // asincrono non faceva mai ri-registrare l'`agent` fresco in sidebar.openTask, e la
         // tendina di selezione modello restava vuota per l'intera durata del task.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [agent.activity, agent.running, agent.error, agent.canContinue, agent.selectedModel, agent.modelsByProvider, agent.hasProviders, agent.remoteModels, sidebar.openTask, sidebar.componentAnchors, taskId, manifest, params, result, filteredResult, selection, appliedIds, extraDestinations, precedingActivity, autoApplyError, controls.content, controls.actions, controls.commands]);
+    }, [agent.activity, agent.running, agent.error, agent.canContinue, agent.selectedModel, agent.modelsByProvider, agent.hasProviders, agent.remoteModels, sidebar.openTask, sidebar.componentAnchors, taskId, manifest, params, resultMeta, result, filteredResult, selection, appliedIds, extraDestinations, precedingActivity, autoApplyError, controls.content, controls.actions, controls.commands]);
 
     useEffect(() => {
         return () => { sidebar.closeTask(taskId); };

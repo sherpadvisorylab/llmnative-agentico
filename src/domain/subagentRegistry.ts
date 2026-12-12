@@ -28,6 +28,8 @@ let packageSubagents: ReadonlyArray<SubagentManifest<any, any, any>> = [];
 let packageDestinations: Readonly<Record<string, string[]>> = {};
 /** CR-055: the name of the package of each subagent of `packageSubagents`, by its id. */
 let packageNames: Readonly<Record<string, string>> = {};
+/** CR-058: the ids of `packageSubagents` that are packages of the app itself. */
+let ownPackageIds: ReadonlySet<string> = new Set();
 const warned = new Set<string>();
 
 /** Chiamata dall'host UNA VOLTA, a livello di modulo (non dentro un componente React) — un
@@ -83,10 +85,42 @@ export function getChatSubagents(): ReadonlyArray<SubagentManifest<any, any, any
     return packageSubagents.length ? [...registry, ...packageSubagents.filter((m) => !registry.some((own) => own.id === m.id))] : registry;
 }
 
-/** CR-055: set by Agentico from the packages of the organization (`names`: the package of each, by id). */
-export function setPackageSubagents(manifests: ReadonlyArray<SubagentManifest<any, any, any>>, names: Readonly<Record<string, string>>): void {
+/**
+ * CR-055: set by Agentico from the packages of the organization (`names`: the package of each, by id). CR-058: `own`,
+ * the ids of those that are packages of the app.
+ */
+export function setPackageSubagents(manifests: ReadonlyArray<SubagentManifest<any, any, any>>, names: Readonly<Record<string, string>>, own: readonly string[] = []): void {
     packageSubagents = manifests;
     packageNames = names;
+    ownPackageIds = new Set(own);
+}
+
+/** CR-058: whether a subagent is an agent on the runner (a package), not one of the browser. */
+export const isPackageSubagent = (id: string) => Boolean(packageNames[id]) && packageSubagents.some((manifest) => manifest.id === id);
+
+/**
+ * CR-058: the subagent of the browser a package of the app is (`<app>/<name>` ↔ `<name>`, when the app registered a
+ * subagent with that name), else none. A package of another app never is one of the app, whatever its name.
+ */
+export function packageTwinOf(id: string): string | undefined {
+    const name = packageNames[id];
+    if (!name || !ownPackageIds.has(id)) return undefined;
+    const own = name.slice(name.indexOf('/') + 1);
+    return registry.some((manifest) => manifest.id === own) ? own : undefined;
+}
+
+/** CR-058: the subagent whose components take the result of a subagent: its twin of the browser, else itself. */
+export const componentSubagentOf = (id: string) => packageTwinOf(id) ?? id;
+
+/**
+ * CR-058: what a destination and a component receive with a result: the parameters of the run, and for an agent on
+ * the runner also the fields of its input (`meta.url`, as from the subagent of the browser). `pinnedEntityId`: the
+ * entity of the component open, when there is one.
+ */
+export function resultMetaOf(id: string, params: Record<string, unknown>, pinnedEntityId?: string): Record<string, unknown> {
+    const input = isPackageSubagent(id) && params.input && typeof params.input === 'object' && !Array.isArray(params.input) ? params.input as Record<string, unknown> : {};
+    const { background: _background, resume: _resume, ...fields } = input;
+    return { ...fields, ...params, ...(pinnedEntityId ? { pinnedEntityId } : {}) };
 }
 
 /**

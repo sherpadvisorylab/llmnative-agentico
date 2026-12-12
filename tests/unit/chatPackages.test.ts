@@ -202,7 +202,7 @@ describe('runs on the runner followed in the chat', () => {
         setChatPackages(state, { ...client, launch: vi.fn(async () => run({ status: 'queued', runner: { runId: 'run_9', runnerId: 'r1', background: true } })) }, { ...labels, launched: 'In background: {runId}' });
         const { turn, cards } = turnOf(findSubagentManifest('crm__classifier')!, { command: 'classify', input: { text: 'Quote', background: true } });
         expect(await turn).toMatchObject({ text: 'In background: run_9', result: { runId: 'run_9' } });
-        expect(cards).toEqual([{ id: 'package-run-run_9', title: 'Classifier', data: { agenticoRun: { runId: 'run_9', kind: 'agent', name: 'crm/classifier', label: 'Classifier', status: 'queued', background: true } } }]);
+        expect(cards).toEqual([{ id: 'package-run-run_9', title: 'Classifier', data: { agenticoRun: { runId: 'run_9', kind: 'agent', name: 'crm/classifier', label: 'Classifier', status: 'queued', input: { text: 'Quote' }, command: 'classify', background: true } } }]);
     });
 
     it('a run that holds writes waits for the person, then goes on from its last event', async () => {

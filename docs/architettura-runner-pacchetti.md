@@ -283,6 +283,15 @@ Un tool non gira mai nel processo del runner: un pacchetto è codice.
 L'esito ha lo stesso contratto di oggi (`AgentRun`: `ok`, `below-threshold`, `needs-approval`, `error`, con usage e
 costi).
 
+Il risultato di un sotto agente dell'app sul runner arriva dove arriva quello del browser (CR-058):
+- **Stesso nome, stesso agente.** Un pacchetto dell'app e il sotto agente del browser con il suo nome sono lo stesso
+  agente (`cms/theme` ↔ `theme`).
+- **Componenti aperti.** Il risultato raggiunge i componenti aperti del sotto agente (l'elenco che apre un tema già
+  compilato, l'editor che si riempie).
+- **Orchestratore.** L'orchestratore offre il pacchetto dove offre il sotto agente.
+- **Run in background.** La card di una run in background offre, a risultato arrivato, le destinazioni del pacchetto,
+  i componenti aperti e JSON.
+
 ### 7.3 Lanciare
 
 | Metodo e percorso | Cosa fa |
@@ -442,8 +451,8 @@ Prima il sistema di base, poi la migrazione delle app, poi le prove (§13).
 | R2 | runner | Agenti `harness` che usano i loro tools; lanci asincroni con stato ed eventi; azioni in attesa e `approve`; coda e limiti. | rilasciata (runner 2.8.0) |
 | A2 | Agentico | Pacchetti agente con tools; "fallo in background" dalla chat: il lancio parte sul runner, la chat ne segue lo stato e mostra l'esito anche dopo aver chiuso la pagina; approvazioni delle azioni in attesa. | rilasciata (0.66.0) |
 | R3 | runner | Dispatcher: trigger `webhook` e `schedule`, workflow deterministici con hooks. | rilasciata (runner 2.9.0) |
-| A3 | Agentico | Workflow e trigger come pacchetti dell'app; la loro attivazione per organizzazione; esiti nel registro. | Implementata in 0.67.0 (CR-057), da pubblicare |
-| M-CMS | CMS | Tutti i sotto agenti (tema, html-to-liquid, redirects) e i tools di raccolta come pacchetti, prodotti dalla build; destinazioni del CMS per le uscite (issue #3 del CMS). | da fare |
+| A3 | Agentico | Workflow e trigger come pacchetti dell'app; la loro attivazione per organizzazione; esiti nel registro. | rilasciata (0.67.0, CR-057) |
+| M-CMS | CMS | Tutti i sotto agenti (tema, html-to-liquid, redirects) e i tools di raccolta come pacchetti, prodotti dalla build; destinazioni del CMS per le uscite (issue #3 del CMS); i risultati arrivano ai componenti del CMS e dalla card delle run in background (CR-058 di Agentico). | fatta nel CMS (branch `feat/agentico-pannello`); CR-058 rilasciata (0.68.0) |
 | M-Playbook | Playbook | Ruoli e tools in pacchetti, workflow `playbook` sul dispatcher (i workflow che ascoltano GitHub); il modulo di oggi resta finché il nuovo percorso non fa tutto. | da fare |
 | M-CRM | CRM | I suoi agenti e tools come pacchetti; destinazioni del CRM per le uscite. | da fare |
 | Prove | tutte | Ricollegare i runner (registrazione reale); app per app accendere e usare agenti e tools delle altre app dalla chat, poi in background chiesto in chat, poi con trigger e workflow. | da fare |

@@ -53,6 +53,11 @@ export interface ChatRunCardData {
     confidence?: number;
     reason?: string;
     error?: string;
+    /** CR-058: the input and command of an agent launched (what its destinations receive). */
+    input?: Record<string, unknown>;
+    command?: string;
+    /** CR-058: the destinations applied to its result, by id. */
+    applied?: string[];
 }
 
 /** CR-056: the card of a run: what it is and where it is (the card follows the rest by itself). */
@@ -230,7 +235,7 @@ export function packageSubagent(pkg: PackageView, client: ChatPackagesClient, la
                         const chat = chatOf();
                         run = await client.launch({ kind: 'agent', name: pkg.name, input: params.input ?? {}, ...(params.command ? { command: params.command } : {}), ...(chat ? { chat } : {}), ...(params.background ? { background: true } : {}), ...(params.resume ? { resume: params.resume } : {}) });
                         if (run.runner && !isRunSettled(run.status)) {
-                            const start: ChatRunCardData = { runId: run.runner.runId, kind: 'agent', name: pkg.name, label: pkg.label, status: run.status, ...(params.background ? { background: true } : {}) };
+                            const start: ChatRunCardData = { runId: run.runner.runId, kind: 'agent', name: pkg.name, label: pkg.label, status: run.status, input: params.input ?? {}, ...(params.command ? { command: params.command } : {}), ...(params.background ? { background: true } : {}) };
                             onCard?.(runCard(start));
                             if (params.background) {
                                 onStep({ ...step, status: 'done' });
@@ -356,7 +361,8 @@ export function setChatPackages(state: PackagesState | null, client: ChatPackage
     // CR-056: an agent "harness" needs runs that wait for a person, followed by their stream (runner 2.8).
     const offered = client ? chatPackagesOf(state).filter((pkg) => pkg.execution !== 'harness' || Boolean(client.launch)) : [];
     const agents = offered.filter((pkg) => pkg.kind === 'agent' && pkg.commands?.length).map((pkg) => packageSubagent(pkg, client!, labels));
-    setPackageSubagents(agents, Object.fromEntries(offered.filter((pkg) => pkg.kind === 'agent').map((pkg) => [chatPackageId(pkg.name), pkg.name])));
+    const offeredAgents = offered.filter((pkg) => pkg.kind === 'agent');
+    setPackageSubagents(agents, Object.fromEntries(offeredAgents.map((pkg) => [chatPackageId(pkg.name), pkg.name])), offeredAgents.filter((pkg) => pkg.own).map((pkg) => chatPackageId(pkg.name)));
     tools = offered.filter((pkg) => pkg.kind === 'tool').map((pkg) => packageTool(pkg, client!, labels));
     version++;
     for (const listener of listeners) listener();

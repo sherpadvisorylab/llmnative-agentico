@@ -1,11 +1,18 @@
 // CR-056: the card of a run on the runner in the chat. It follows the run by itself, from where its stream was: what it
 // does (the tools it calls), the writes it holds with Approve / Reject, Cancel while it is not over, then its outcome.
 // Saved with the chat as it changes (`onCardUpdate`), so a chat opened again shows the outcome, or follows the run again
-// from its last event. In the background, the model hears the outcome with the next message.
-import React, { useEffect, useRef, useState } from 'react';
+// from its last event. In the background, the model hears the outcome with the next message. CR-058: once an agent gave
+// its result, the card offers where it may go, as a run in the foreground does (the destinations of its package, the
+// components open of its twin of the browser, JSON); the ones applied are saved with the card.
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ActionButton, Badge, Card, ChatMarkdown, Input, LoadingButton, interpolate } from '@llmnative/react';
 import { isRunSettled, type AgentRun } from '../domain/agentRun';
-import { fieldsText, followRun, getChatPackagesClient, notifyRunDecided, runCardData, withRun, type ChatRunCardData } from '../domain/chatPackages';
+import { chatPackageId, chatPackagesVersion, fieldsText, followRun, getChatPackagesClient, notifyRunDecided, runCardData, subscribeChatPackages, withRun, type ChatRunCardData } from '../domain/chatPackages';
+import { componentSubagentOf, findSubagentManifest, resultMetaOf } from '../domain/subagentRegistry';
+import type { SubagentManifest } from '../domain/subagentManifest';
+import { useAgentico } from './AgenticoContext';
+import { buildLiveAnchorDestination } from './liveAnchorDestination';
+import { ResultDestinationPicker } from './ResultDestinationPicker';
 import type { AgentCardPart } from '../domain/messageParts';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
 import type { AgentActivityLogQuestions } from './AgentActivityLog';
@@ -32,6 +39,23 @@ function noteOf(data: ChatRunCardData): string {
     return `[The run in the background "${data.label}" (${data.runId}) ended: ${data.status}${data.error ? ` (${data.error})` : ''}${result}]`;
 }
 
+/** CR-058: where the result of an agent on the runner may go, from its card (as from a run in the foreground). */
+function RunDestinations({ manifest, data, onApplied }: { manifest: SubagentManifest<any, any, any>; data: ChatRunCardData; onApplied: (destinationId: string) => void }) {
+    const sidebar = useAgentico();
+    const twin = componentSubagentOf(manifest.id);
+    const anchors = sidebar.componentAnchors.filter((anchor) => anchor.subagentId === twin && anchor.onResult);
+    const pinned = sidebar.componentAnchors.find((anchor) => anchor.subagentId === twin && anchor.pinnedEntityId)?.pinnedEntityId;
+    const meta = resultMetaOf(manifest.id, { input: data.input ?? {}, ...(data.command ? { command: data.command } : {}) }, pinned);
+    const live = buildLiveAnchorDestination(anchors, meta, sidebar.task?.id ?? '');
+    return (
+        <ResultDestinationPicker
+            manifest={manifest} result={data.result} meta={meta}
+            initiallyApplied={data.applied} onApplied={(destinationId) => onApplied(destinationId)}
+            {...(live ? { extraDestinations: [live] } : {})}
+        />
+    );
+}
+
 export function RunnerRunCard({ entry, part, questions }: { entry: AgentActivityEntry; part: AgentCardPart; questions?: AgentActivityLogQuestions }) {
     const t = useAgenticoI18n();
     const saved = runCardData(part)!;
@@ -42,16 +66,16 @@ export function RunnerRunCard({ entry, part, questions }: { entry: AgentActivity
     const client = getChatPackagesClient();
     // The last state saved with the chat: saved again only when it says something new.
     const savedStatus = useRef(saved.status);
-    const save = (next: ChatRunCardData) => {
+    const save = (next: ChatRunCardData, force = false) => {
         if (!questions?.onCardUpdate) return;
-        const changed = next.status !== savedStatus.current || (next.writes?.length ?? 0) !== (saved.writes?.length ?? 0);
+        const changed = force || next.status !== savedStatus.current || (next.writes?.length ?? 0) !== (saved.writes?.length ?? 0);
         if (!changed) return;
         savedStatus.current = next.status;
         const ended = over(next.status);
         questions.onCardUpdate(entry.id, part.id, {
             data: { agenticoRun: next },
             ...(ended ? { outcome: { status: next.status === 'error' ? 'error' as const : next.status === 'cancelled' ? 'dismissed' as const : 'done' as const, text: statusOf(t, next).label } } : {}),
-        }, ended && next.background ? noteOf(next) : undefined);
+        }, ended && next.background && !force ? noteOf(next) : undefined);
     };
 
     // Follows the run while it is not over: from its last event, again after a cut, after a decision on its writes.
@@ -85,6 +109,14 @@ export function RunnerRunCard({ entry, part, questions }: { entry: AgentActivity
     };
 
     const status = statusOf(t, data);
+    // CR-058: the subagent of the package, once the chat has it (the packages are read again after a reload).
+    useSyncExternalStore(subscribeChatPackages, chatPackagesVersion);
+    const manifest = data.kind === 'agent' && data.status === 'ok' && data.result !== undefined ? findSubagentManifest(chatPackageId(data.name)) : undefined;
+    const applied = (destinationId: string) => {
+        const next = { ...data, applied: [...new Set([...(data.applied ?? []), destinationId])] };
+        setData(next);
+        save(next, true);
+    };
     const pending = (data.writes ?? []).filter((write) => write.status === 'pending' || !write.status);
     const writeLabel = (write: NonNullable<ChatRunCardData['writes']>[number]) => ({
         pending: t.packagesRunWritePending, done: t.packagesRunWriteDone, failed: t.packagesRunWriteFailed, rejected: t.packagesRunWriteRejected,
@@ -142,6 +174,7 @@ export function RunnerRunCard({ entry, part, questions }: { entry: AgentActivity
             )}
             {over(data.status) && data.result !== undefined && <ChatMarkdown content={fieldsText(data.result)} className="break-words text-xs leading-relaxed text-foreground" />}
             {over(data.status) && data.reason && <p className="text-xs text-muted-foreground">{data.reason}</p>}
+            {manifest && <RunDestinations manifest={manifest} data={data} onApplied={applied} />}
             {failure && <p className="text-xs text-destructive">{failure}</p>}
         </Card>
     );

@@ -63,12 +63,141 @@
 | [CR-055](#cr-055--i-pacchetti-di-altre-app-nella-chat) | I pacchetti di altre app nella chat | Alta | CR-054 | 🔄 |
 | [CR-056](#cr-056--agenti-con-tools-sul-runner-lanci-in-background-dalla-chat-approvazioni) | Agenti con tools sul runner, lanci in background dalla chat, approvazioni | Alta | CR-055, runner 2.8.0 | 🔄 |
 | [CR-057](#cr-057--workflow-e-trigger-come-pacchetti-dellapp-attivazione-per-organizzazione-esiti-nel-registro) | Workflow e trigger come pacchetti dell'app, attivazione per organizzazione, esiti nel registro | Alta | CR-056, runner 2.9.0 | 🔄 |
+| [CR-058](#cr-058--i-risultati-dei-pacchetti-dellapp-arrivano-dove-arrivano-quelli-del-browser) | I risultati dei pacchetti dell'app arrivano dove arrivano quelli del browser | Alta | CR-055, CR-056, CR-057 | 🔄 |
+
+---
+
+## CR-058 — I risultati dei pacchetti dell'app arrivano dove arrivano quelli del browser
+
+**Stato:** 🔄 in progress (rilasciata in 0.68.0 il 12/12/2026; da provare con un runner vero)
+**Priorità:** Alta
+**Dipende da:** CR-055 (destinazioni dei pacchetti), CR-056 (lanci in background, `RunnerRunCard`), CR-057
+**Fase:** migrazione delle app al runner a pacchetti (M-CMS, issue #3 del CMS; poi M-Playbook e M-CRM)
+
+### Motivazione
+
+Con M-CMS il CMS dà al runner i suoi tre agenti come pacchetti `harness` (`cms/redirects`, `cms/theme`,
+`cms/html-to-liquid`). Ogni agente dà lo stesso risultato del sottoagente del browser con lo stesso nome, con gli
+stessi schemi. Due cose però non arrivano dove arrivano nel browser.
+
+1. **Un lancio in background non offre le destinazioni.** Il risultato di un lancio in background arriva più tardi,
+   nella card della run (`RunnerRunCard`). La card mostra i campi del risultato, ma non le destinazioni registrate per
+   il pacchetto (`registerPackageDestination`). Il mapping dei redirect fatto in background non si può salvare
+   sull'host né esportare, e chi lo vuole deve rilanciarlo in primo piano. È il criterio AC4 di M-CMS.
+2. **Il risultato non raggiunge i componenti aperti dell'app.** Nel browser il risultato di `theme` e di
+   `html-to-liquid` arriva ai componenti aperti che lo aspettano (`useSubagentComponentContext`):
+   - un elenco apre un tema o un component nuovo già compilato, passando i dati con lo stato della navigazione;
+   - un editor aperto riempie i suoi campi.
+
+   Il sottoagente di un pacchetto ha un altro id (`cms__theme`), quindi `SubagentRunner` non trova componenti
+   (filtra per `manifest.id`). Una destinazione non può sostituirli: restituisce solo `{ id?, href? }`, non lo stato
+   di una navigazione né il form aperto. Il risultato del runner resta nella card della chat.
+
+### Come funziona oggi
+
+- `subagentAppOptions(manifest)`: per un sottoagente di un pacchetto dà solo
+  `destinationIds: packageDestinations[<app>/<nome>]`. `ResultDestinationPicker` le offre alla fine di una run in
+  primo piano, con `meta` = i parametri del pacchetto (`{ input, command }`).
+- `SubagentRunner`: i componenti che ricevono il risultato sono
+  `sidebar.componentAnchors.filter((a) => a.subagentId === manifest.id && a.onResult)`, offerti come destinazione
+  "dal vivo" (`buildLiveAnchorDestination`). Il `pinnedEntityId` di un componente arriva a `meta`, così una
+  destinazione rifiuta un'entità sbagliata.
+- `RunnerRunCard`: a run finita mostra `fieldsText(data.result)` e l'esito; non sa di quale sottoagente sia la run, né
+  le sue destinazioni. Nella chat un lancio in background lascia anche il messaggio "the run … ended" per
+  l'orchestratore.
+
+### Scope
+
+1. **Destinazioni nella card della run.** Quando una run di un pacchetto agente finisce con un risultato
+   (`done`, non `below-threshold` né errore), `RunnerRunCard` offre le stesse destinazioni di una run in primo piano:
+   - le destinazioni di `registerPackageDestination` del pacchetto;
+   - quella dei componenti aperti (punto 2);
+   - `json-export`.
+
+   `meta` è uguale a quello di una run in primo piano: i parametri del lancio (`{ input, command }`) e il
+   `pinnedEntityId` del componente aperto. Una destinazione applicata resta segnata nella card, anche quando la chat
+   si riapre (lo stato della card lo tiene). Una run di un tool non cambia.
+2. **I componenti dell'app ricevono il risultato del suo pacchetto, per nome.** Un pacchetto agente dell'app è lo
+   stesso agente del sottoagente del browser che ha il suo nome: `cms/theme` è `theme` del CMS. Agentico li collega
+   da solo, senza dichiarazioni, quando:
+   - il pacchetto è dell'app (`own`);
+   - l'app ha registrato un sottoagente con quel nome.
+
+   Una run del pacchetto, in primo piano o nella card del punto 1, offre come destinazione "dal vivo" i componenti
+   aperti di quel sottoagente, come oggi fa `SubagentRunner` per il sottoagente stesso:
+   - stesso `onResult(result, meta, taskId)`;
+   - `meta` con il `pinnedEntityId` del componente aperto.
+
+   `meta` porta anche i campi di `input` al primo livello, perché i componenti leggono `meta.url` e
+   `meta.siteHostname`; i parametri `background` e `resume` restano fuori. Un pacchetto di un'altra app non
+   raggiunge mai i componenti di questa, anche con lo stesso nome.
+3. **L'agente del runner dove c'è il suo gemello.** Una pagina ancorata a un sottoagente (`scopedSubagentId`) e il
+   routing che offre un sottoagente offrono anche il pacchetto collegato. Il contesto della pagina (l'`agenticoHint` e
+   il `contextInfo` dei componenti aperti) è già nel prompt dell'orchestratore, qualunque dei due scelga.
+4. **Documentazione**: README, `llms` del pacchetto, architettura (`docs/architettura-runner-pacchetti.md`).
+
+### Fuori scope
+
+- Applicare un risultato da solo (`autoApplyDestinationIds`) per i pacchetti: la persona sceglie sempre dalla card.
+- I risultati dei workflow (CR-057): restano nel registro, non hanno una card nella chat.
+- Scegliere tra l'agente del browser e quello del runner con lo stesso nome: per ora la chat li offre tutti e due.
+
+### Decisioni dell'utente (12/12/2026)
+
+1. Il pacchetto e il sottoagente del browser si collegano per nome (`<app>/<nome>` dell'app ↔ `<nome>`), senza
+   dichiarazioni.
+2. Se con un runner acceso la chat debba offrire solo l'agente del runner si decide ai test delle app (fase 4), con
+   tempi e qualità reali dei due: fino ad allora restano tutti e due.
+
+### Criteri di accettazione
+
+1. **AC1:** Un pacchetto con destinazioni registrate viene lanciato in background dalla chat. A run finita la card
+   offre quelle destinazioni e `json-export`. Applicarne una riceve `{ input, command }` del lancio e resta segnata
+   dopo aver riaperto la chat.
+2. **AC2:** Una run finita in `below-threshold`, in errore o annullata non offre destinazioni; nemmeno una run di un
+   tool.
+3. **AC3:** Con un elenco di temi aperto, il risultato di `cms/theme` (in primo piano o in
+   background) apre un tema nuovo già compilato, come il sottoagente del browser. Con un editor aperto ne riempie i
+   campi, e `meta.url` è quello dell'input.
+4. **AC4:** Con un editor aperto su un'entità (`pinnedEntityId`), la destinazione riceve quel `pinnedEntityId` anche
+   dalla card della run. Il salvataggio dei redirect su un host diverso viene rifiutato.
+5. **AC5:** Un pacchetto senza un sottoagente dell'app con il suo nome, e un pacchetto di un'altra app, si
+   comportano come in 0.67 (salvo le destinazioni nella card).
+6. **AC6:** Test unitari per la card (destinazioni, stati, stato persistito), il collegamento ai componenti e il
+   `meta`; tsc, build e vitest puliti.
+
+### Implementazione (0.68.0, 12/12/2026)
+
+- `domain/subagentRegistry.ts`:
+  - `setPackageSubagents(manifests, names, own)` riceve anche gli id dei pacchetti dell'app;
+  - `packageTwinOf(id)` dà il sotto agente del browser con il nome del pacchetto (solo per un pacchetto dell'app, solo
+    se l'app lo ha registrato), `componentSubagentOf(id)` il sotto agente i cui componenti ricevono il risultato;
+  - `resultMetaOf(id, params, pinnedEntityId?)` dà i parametri e, per un pacchetto, anche i campi di `input` (senza
+    `background` e `resume`) e il `pinnedEntityId`.
+- `SubagentRunner`: i componenti, il `pinnedEntityId` e il `meta` di destinazioni e componenti passano da queste
+  funzioni. Un sotto agente del browser riceve lo stesso `meta` di prima.
+- `agenticoOrchestratorAgent`: il pacchetto è offerto dove è offerto il suo gemello (pagina ancorata, routing).
+- `chatPackages`: la card di una run di un agente tiene `input`, `command` e `applied`.
+- `RunnerRunCard`: a run finita `ok` con un risultato offre `ResultDestinationPicker` con:
+  - le destinazioni del pacchetto;
+  - la destinazione dei componenti aperti;
+  - JSON.
+
+  Una destinazione applicata viene salvata con la card. La card legge di nuovo i pacchetti quando cambiano.
+- Test: `tests/unit/packageResults.test.tsx`:
+  - il gemello, solo per l'app;
+  - `meta`;
+  - l'offerta dell'orchestratore;
+  - la card, con le destinazioni, il componente aperto, lo stato salvato e i casi senza destinazioni.
+
+  Il test della card in background (`chatPackages.test.ts`) ora si aspetta input e comando. In tutto 64 file e 374
+  test; tsc e build puliti.
 
 ---
 
 ## CR-057 — Workflow e trigger come pacchetti dell'app, attivazione per organizzazione, esiti nel registro
 
-**Stato:** 🔄 in progress (implementata in 0.67.0 il 12/12/2026; da pubblicare e provare con un runner vero)
+**Stato:** 🔄 in progress (rilasciata in 0.67.0 il 12/12/2026; da provare con un runner vero)
 **Priorità:** Alta
 **Dipende da:** CR-056 (0.66.0), runner 2.9.0
 **Fase:** A3 del runner a pacchetti (`docs/architettura-runner-pacchetti.md` §15)
