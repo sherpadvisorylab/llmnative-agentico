@@ -147,8 +147,13 @@ export interface AgentRun {
      * takes before `onError` (`of`). Under it the object is tried again: a retry, not an outcome.
      */
     workflowFailures?: { count: number; of: number };
+    /** A run of a workflow out of credit (runner 2.11): no failure, the object waits; `until`, when credit comes back. */
+    waitsForCredit?: { until?: string };
     at: string;
 }
 
 /** CR-059: a run of a workflow that failed under `rules.failuresToError`: the object is tried again, it is no outcome. */
 export const isWorkflowRetry = (run: Pick<AgentRun, 'workflowFailures'>) => Boolean(run.workflowFailures && run.workflowFailures.count < run.workflowFailures.of);
+
+/** A run of a workflow that is no outcome: tried again (CR-059) or waiting for credit (runner 2.11). */
+export const isWorkflowWait = (run: Pick<AgentRun, 'workflowFailures' | 'waitsForCredit'>) => isWorkflowRetry(run) || Boolean(run.waitsForCredit);

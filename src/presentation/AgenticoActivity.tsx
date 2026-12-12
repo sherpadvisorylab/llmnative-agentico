@@ -15,7 +15,9 @@ function useClient(backend: AgenticoBackend): AgenticoActivityClient | null {
     return backend.activity ?? null;
 }
 
-function statusBadge(t: AgenticoDict, run: Pick<AgentRun, 'status' | 'confidence' | 'workflowFailures'>) {
+function statusBadge(t: AgenticoDict, run: Pick<AgentRun, 'status' | 'confidence' | 'workflowFailures' | 'waitsForCredit'>) {
+    // Runner 2.11: a run of a workflow out of credit is no error: its object waits.
+    if (run.waitsForCredit) return <Badge variant="light">{run.waitsForCredit.until ? interpolate(t.workflowWaitsCreditUntil, { until: run.waitsForCredit.until.slice(0, 16).replace('T', ' ') }) : t.workflowWaitsCredit}</Badge>;
     // CR-059: a run of a workflow tried again is no error; the one at the threshold says after how many attempts.
     const failures = run.workflowFailures;
     if (failures && failures.count < failures.of) return <Badge variant="light">{interpolate(t.workflowRetry, { count: String(failures.count), of: String(failures.of) })}</Badge>;

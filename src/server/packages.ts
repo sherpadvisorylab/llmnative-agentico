@@ -710,7 +710,7 @@ export function createPackages(deps: {
             statusOf = 'needs-approval';
             writes.push({ tool: `${launch.workflow.name} · apply`, input: { ...(launch.workflow.object ? { object: launch.workflow.object } : {}), output: (ran.output ?? null) as unknown }, id: 'apply', status: 'pending' });
         }
-        return { ...run, status: statusOf, at: launch.at, runner, ...(writes.length ? { writes } : {}), ...(launch.activityId ? { activityId: launch.activityId } : {}), ...(launch.failures ? { workflowFailures: launch.failures } : {}) };
+        return { ...run, status: statusOf, at: launch.at, runner, ...(writes.length ? { writes } : {}), ...(launch.activityId ? { activityId: launch.activityId } : {}), ...(launch.failures ? { workflowFailures: launch.failures } : {}), ...(launch.workflow && ran.status === 'no-credit' ? { waitsForCredit: ran.until ? { until: ran.until } : {} } : {}) };
     }
 
     /** CR-059: how many failed runs in a row a workflow of the app takes before `onError` (1: each failure is one). */
@@ -730,6 +730,8 @@ export function createPackages(deps: {
         const of = await failuresToErrorOf(launch.workflow!.name);
         if (of <= 1) return;
         const id = `${launch.namespace}|${launch.workflow!.name}|${object}`;
+        // Out of credit is no failure for the runner 2.11: the count stays as it was.
+        if (status === 'no-credit') return;
         const kept = await records.get<{ id: string; count: number }>(WORKFLOW_FAILURES, id);
         if (status === 'ok' || status === 'below-threshold' || status === 'needs-approval') {
             if (kept) await records.delete(WORKFLOW_FAILURES, id);

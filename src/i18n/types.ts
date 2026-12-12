@@ -727,6 +727,8 @@ export interface AgenticoDict {
     workflowFailuresToError: string;
     workflowRunMinutes: string;
     workflowRetry: string;
+    workflowWaitsCredit: string;
+    workflowWaitsCreditUntil: string;
     workflowFailedAfter: string;
     workflowPendingApplies: string;
     workflowColWhen: string;

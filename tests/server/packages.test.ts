@@ -74,6 +74,8 @@ function fakeRunner() {
         awaitApply: (runId: string) => { pendingApplies.add(runId); },
         /** CR-059: a run that failed. */
         fail: (runId: string) => emit(runId, { type: 'status', status: 'error', result: { runId, status: 'error', error: 'invalid-output' } }),
+        /** A run out of credit (runner 2.11: no failure of a workflow). */
+        noCredit: (runId: string) => emit(runId, { type: 'status', status: 'no-credit', result: { runId, status: 'no-credit', until: '2026-12-12T15:00:00.000Z' } }),
         tool: (runId: string, tool: string) => { emit(runId, { type: 'tool-call', id: `c${tool}`, tool, input: {} }); emit(runId, { type: 'tool-result', id: `c${tool}`, tool, status: 'ok' }); },
         hold: (runId: string, tool: string, input: Record<string, unknown>) => {
             const write = { id: 'w1', tool, input, status: 'pending' as const };
@@ -764,9 +766,10 @@ describe('CR-057: the workflows on the runner', () => {
 
     it('CR-059 AC3: a failure under failuresToError is a retry, not an error of the log; the one at the threshold is, with its attempts; a success starts again', async () => {
         const { runner, cms, tell, rowOfRun } = await ready({ failuresToError: 3 });
-        const run = async (outcome: 'fail' | 'ok') => {
+        const run = async (outcome: 'fail' | 'ok' | 'no-credit') => {
             const runId = runner.drive.workflow('acme', 'cms/triage', 'issue-7');
             if (outcome === 'fail') runner.drive.fail(runId);
+            else if (outcome === 'no-credit') runner.drive.noCredit(runId);
             else runner.drive.finish(runId);
             expect(await tell({ event: 'finished', runId })).toBe(204);
             return runId;
@@ -774,7 +777,11 @@ describe('CR-057: the workflows on the runner', () => {
         const first = await run('fail');
         expect(await rowOfRun(first)).toMatchObject({ status: 'error', workflowFailures: { count: 1, of: 3 } });
         await run('ok');
-        const again = [await run('fail'), await run('fail'), await run('fail')];
+        // A run out of credit is no failure (runner 2.11): it neither counts nor starts the count again.
+        const ran = [await run('fail'), await run('no-credit'), await run('fail'), await run('fail')];
+        expect(await rowOfRun(ran[1]!)).toMatchObject({ status: 'error', waitsForCredit: { until: '2026-12-12T15:00:00.000Z' } });
+        expect((await rowOfRun(ran[1]!)).workflowFailures).toBeUndefined();
+        const again = ran.filter((_, index) => index !== 1);
         expect((await rowOfRun(again[1]!)).workflowFailures).toEqual({ count: 2, of: 3 });
         expect((await rowOfRun(again[2]!)).workflowFailures).toEqual({ count: 3, of: 3 });
         const errors = (await cms.call(cms.admin, 'GET', '/agents/-/activity?status=error')).json.activity;

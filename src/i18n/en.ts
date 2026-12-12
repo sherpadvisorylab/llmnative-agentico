@@ -661,6 +661,8 @@ export const agenticoEn: AgenticoDict = {
     workflowFailuresToError: "Tried again up to {count} times before the error",
     workflowRunMinutes: "A run lasts at most {minutes} minutes",
     workflowRetry: "Retry {count} of {of}",
+    workflowWaitsCredit: "Waits for credit",
+    workflowWaitsCreditUntil: "Waits for credit until {until} UTC",
     workflowFailedAfter: "after {count} attempts",
     workflowPendingApplies: "{count} waiting for someone to approve applying them: decide them in the queue.",
     workflowColWhen: "When",

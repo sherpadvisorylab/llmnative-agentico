@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.69.1] - 2026-12-12
+
+### Fixed
+- A run of a workflow out of credit (runner 2.11: no failure of a workflow) is no longer counted for
+  `rules.failuresToError`: the count stays as it was. It carries `waitsForCredit { until? }`, is shown with the badge
+  "Waits for credit" (until when, when known) and stays out of the errors of the activity log (`isWorkflowWait`).
+
 ## [0.69.0] - 2026-12-12
 
 ### Added (CR-059)
