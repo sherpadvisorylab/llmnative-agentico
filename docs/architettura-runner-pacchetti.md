@@ -469,6 +469,7 @@ Prima il sistema di base, poi la migrazione delle app, poi le prove (§13).
 | A3 | Agentico | Workflow e trigger come pacchetti dell'app; la loro attivazione per organizzazione; esiti nel registro. | rilasciata (0.67.0, CR-057) |
 | A4 | Agentico | `prepare` e le nuove regole nei pacchetti workflow; l'eccezione detta e confermata nella scheda; i tentativi nel registro (CR-059). | rilasciata (0.69.0, CR-059) |
 | M-CMS | CMS | Tutti i sotto agenti (tema, html-to-liquid, redirects) e i tools di raccolta come pacchetti, prodotti dalla build; destinazioni del CMS per le uscite (issue #3 del CMS); i risultati arrivano ai componenti del CMS e dalla card delle run in background (CR-058 di Agentico). | fatta nel CMS (branch `feat/agentico-pannello`); CR-058 rilasciata (0.68.0) |
-| M-Playbook | Playbook | Ruoli e tools in pacchetti, workflow `playbook` sul dispatcher (i workflow che ascoltano GitHub); il modulo di oggi resta finché il nuovo percorso non fa tutto. | da fare |
-| M-CRM | CRM | I suoi agenti e tools come pacchetti; destinazioni del CRM per le uscite. | da fare |
+| R5 | runner | Più modelli per agente in ordine (`options.models`), il primo con credito; un workflow senza credito attende, non fallisce (issue #8). | rilasciata (runner 2.11.0) |
+| M-Playbook | Playbook | Ruoli e tools in pacchetti, workflow `playbook` sul dispatcher (i workflow che ascoltano GitHub); il modulo di oggi resta finché il nuovo percorso non fa tutto. | fatta (Playbook `7b36c5a`, `4d04dea`; Agentico 0.69.1) |
+| M-CRM | CRM | I suoi agenti e tools come pacchetti; destinazioni del CRM per le uscite. | fatta nel CRM (PR #446 verso develop; Agentico 0.69.2) |
 | Prove | tutte | Ricollegare i runner (registrazione reale); app per app accendere e usare agenti e tools delle altre app dalla chat, poi in background chiesto in chat, poi con trigger e workflow. | da fare |
