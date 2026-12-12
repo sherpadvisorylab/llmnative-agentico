@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.69.2] - 2026-12-12
+
+### Fixed
+- An agent of the registry made a package (`agentPackageOf`) answers in the envelope of the runner (`confidence`,
+  `reason`, `result`) even when its command names another (`envelope`): the runner reads `confidence` for the threshold
+  and Agentico `result` for the answer, which the chat gives to the destinations of the package. The envelope of the
+  app stays the one of its registry (its runs in Agentico).
+
 ## [0.69.1] - 2026-12-12
 
 ### Fixed

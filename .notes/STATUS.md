@@ -7,7 +7,7 @@
 
 | Area | Verified real state | Target / gap |
 |------|---------------------|--------------|
-| Package | `@llmnative/agentico` 0.68.0 (CR-058, results of the packages of the app where those of the browser go; 0.67.0 published on npm on 2026-12-12); 0.69.0 (CR-059, workflows that prepare the container of their agent, runner ^2.10.0); 0.69.1 (a run of a workflow out of credit waits, no failure), entries `.` and `./server`. Peers: `@llmnative/react` ^3.24.0, `react`/`react-dom` ^19.2, `zod` ^3.24; dependencies `zod-to-json-schema`, `@llmnative/runner` ^2.10.0. | — |
+| Package | `@llmnative/agentico` 0.68.0 (CR-058, results of the packages of the app where those of the browser go; 0.67.0 published on npm on 2026-12-12); 0.69.0 (CR-059, workflows that prepare the container of their agent, runner ^2.10.0); 0.69.1 (a run of a workflow out of credit waits, no failure); 0.69.2 (an agent made a package answers in the envelope of the runner), entries `.` and `./server`. Peers: `@llmnative/react` ^3.24.0, `react`/`react-dom` ^19.2, `zod` ^3.24; dependencies `zod-to-json-schema`, `@llmnative/runner` ^2.10.0. | — |
 | Host contract | Registration APIs (subagents, destinations, reports, cross-agent tools), prompt pack, chat store key, `<AgenticoProvider scope>`, `agentico` i18n namespace. No host-specific code in the package. | — |
 | Hosts | `llmnative-cms` (migrated from its internal `src/agentico`), `llmnative-playbook` (planned). | Playbook integration. |
 | UI | Composed with `@llmnative/react` components, except three hand-rolled controls inherited from the CMS. | CR-002. |

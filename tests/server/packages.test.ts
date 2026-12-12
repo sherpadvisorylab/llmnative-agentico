@@ -332,6 +332,9 @@ describe('packages of the app', () => {
         expect(manifest).toMatchObject({ kind: 'agent', execution: 'model', tools: [], commands: [{ name: 'classify', instruction: 'prompts/classify.md', outputSchema: { required: ['confidence', 'reason', 'result'] } }] });
         expect(files[1]).toEqual({ path: 'prompts/classify.md', data: 'Say whether it is a lead.' });
         expect([packageVersion('1.2'), packageVersion('v4 beta')]).toEqual(['1.2.0', '0.0.0-v4-beta']);
+        // An envelope of the app with other names: the package still answers in the one of the runner.
+        const named = agentPackageOf({ ...classifier, commands: classifier.commands.map((command) => ({ ...command, envelope: { confidence: 'confidenza', reason: 'motivo', result: 'dati' } })) });
+        expect((named as { package: AgentPackage }).package.commands[0].outputSchema).toMatchObject({ required: ['confidence', 'reason', 'result'] });
     });
 
     it('the archive and its digest are the ones the runner computes', async () => {

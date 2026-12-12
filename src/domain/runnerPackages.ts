@@ -202,7 +202,9 @@ export function agentPackageOf(spec: AgentSpec, toolPackages: readonly string[] 
                 summary: command.summary || command.name,
                 instruction: command.instruction!,
                 inputSchema: command.inputSchema,
-                outputSchema: envelopeOf(command),
+                // The runner reads its own envelope (`confidence` for the threshold, `result` for the answer): an envelope
+                // of the app with other names stays of its registry, the package answers in the one of the runner.
+                outputSchema: envelopeOf({ outputSchema: command.outputSchema }),
             })),
             ...(tools.length ? { execution: 'harness' as const, tools: [...tools] } : {}),
         }),
