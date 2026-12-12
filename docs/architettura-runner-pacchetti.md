@@ -356,6 +356,14 @@ Il motore che lo esegue è del runner, generico: eventi, routing, coda, claim, l
 specifico di una fonte (le etichette di GitHub, la CI) è negli `hooks` del pacchetto. Gli `hooks` sono l'unico punto
 che legge e scrive dati esterni, con la configurazione del tenant (es. la GitHub App dell'organizzazione).
 
+Dal runner 2.10 (fase R4, CR-059) un workflow ha anche un hook **`prepare`**: gira subito prima dell'agente di un
+oggetto e dà al suo container un repository (clonato nell'area di lavoro, il token letto da una variabile) e delle
+variabili, con i segreti mascherati in tutto ciò che la run dice. L'agente lavora come uno sviluppatore, con i suoi
+comandi. Le regole aggiungono i **gruppi** (`maxPerGroup`: per esempio una sola pull request aperta per repository),
+i **fallimenti di fila** prima di `onError` (`failuresToError`: sotto la soglia l'oggetto riprova al prossimo evento,
+e nel registro è un nuovo tentativo, non un esito) e la **durata** di una run (`runMinutes`). Ogni oggetto può
+avere il suo modello (`options`).
+
 ### 8.3 Trigger
 
 | Tipo | Come arriva | Esempio |
@@ -393,9 +401,10 @@ girare da un orario con un altro comando. Cambia chi lo lancia e con quale ingre
   solo ciò che usa, gli agenti si riusano fuori dal workflow, il motore serve anche altri casi.
 - **Stesso risultato di oggi** se il dispatcher generico copre tutto quello che fa il dispatcher di Playbook. Per
   questo Playbook si sposta per ultimo; fino ad allora il suo modulo resta com'è.
-- **Da verificare**: gli agenti di Playbook oggi lavorano sul repository e pubblicano da soli (commit, push). Con il
-  principio §3.1 il repository è l'ingresso (montato nel container) e la pubblicazione la fanno gli hooks del workflow
-  sull'uscita. Va visto se tutto il lavoro di oggi si esprime così.
+- **Verificato (M-Playbook, 12/12/2026)**: gli agenti di Playbook lavorano sul repository e pubblicano da soli
+  (commit, push, il CLI del repository): non si esprimono come "repository in ingresso, pubblicazione negli hooks".
+  Strada A scelta dall'utente: l'hook `prepare` del workflow prepara il container dell'agente (runner 2.10, CR-059),
+  il CLI del repository resta com'è (`playbook/docs/m-playbook-analisi.md`).
 
 ## 11. Sicurezza
 
@@ -406,6 +415,11 @@ girare da un orario con un altro comando. Cambia chi lo lancia e con quale ingre
 - Una chiave di piattaforma registra e toglie solo i pacchetti della sua app; una chiave di tenant attiva e lancia
   solo per il suo tenant.
 - Ogni registrazione, attivazione e lancio va nel log del runner, senza ingressi né segreti.
+- **Eccezione dichiarata (CR-059, runner 2.10):** un workflow con `prepare` dà al container del suo agente un token
+  (con i permessi che il workflow gli dà, a scadenza) e delle variabili. La risposta di `prepare` non è mai salvata,
+  i valori segreti sono mascherati negli eventi, nel risultato, in `apply` e nei log. Agentico lo dice nella scheda
+  del workflow e chiede conferma per accenderlo. Con i suoi comandi l'agente vede anche l'ambiente di Claude Code:
+  rischio noto, lo stesso del dispatcher di oggi.
 
 ## 12. Decisioni precedenti che cambiano
 
@@ -451,7 +465,9 @@ Prima il sistema di base, poi la migrazione delle app, poi le prove (§13).
 | R2 | runner | Agenti `harness` che usano i loro tools; lanci asincroni con stato ed eventi; azioni in attesa e `approve`; coda e limiti. | rilasciata (runner 2.8.0) |
 | A2 | Agentico | Pacchetti agente con tools; "fallo in background" dalla chat: il lancio parte sul runner, la chat ne segue lo stato e mostra l'esito anche dopo aver chiuso la pagina; approvazioni delle azioni in attesa. | rilasciata (0.66.0) |
 | R3 | runner | Dispatcher: trigger `webhook` e `schedule`, workflow deterministici con hooks. | rilasciata (runner 2.9.0) |
+| R4 | runner | Hook `prepare` (repository e variabili nel container dell'agente), gruppi, fallimenti di fila, durata, modello per oggetto (issue #7). | rilasciata (runner 2.10.0) |
 | A3 | Agentico | Workflow e trigger come pacchetti dell'app; la loro attivazione per organizzazione; esiti nel registro. | rilasciata (0.67.0, CR-057) |
+| A4 | Agentico | `prepare` e le nuove regole nei pacchetti workflow; l'eccezione detta e confermata nella scheda; i tentativi nel registro (CR-059). | rilasciata (0.69.0, CR-059) |
 | M-CMS | CMS | Tutti i sotto agenti (tema, html-to-liquid, redirects) e i tools di raccolta come pacchetti, prodotti dalla build; destinazioni del CMS per le uscite (issue #3 del CMS); i risultati arrivano ai componenti del CMS e dalla card delle run in background (CR-058 di Agentico). | fatta nel CMS (branch `feat/agentico-pannello`); CR-058 rilasciata (0.68.0) |
 | M-Playbook | Playbook | Ruoli e tools in pacchetti, workflow `playbook` sul dispatcher (i workflow che ascoltano GitHub); il modulo di oggi resta finché il nuovo percorso non fa tutto. | da fare |
 | M-CRM | CRM | I suoi agenti e tools come pacchetti; destinazioni del CRM per le uscite. | da fare |

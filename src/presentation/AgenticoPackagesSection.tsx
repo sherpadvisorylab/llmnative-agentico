@@ -140,8 +140,10 @@ function PackageModal({ t, pkg, editable, onSaved, onClose }: {
                 const on = list(error.details.switchOn);
                 const agents = list(error.details.agents);
                 const workflows = list(error.details.workflows);
-                setConfirming(on.length
-                    ? { on: true, text: interpolate(t.packagesNeedsConfirmationOn, { items: on.join(', ') }) }
+                // CR-059: a workflow that prepares the container of its agents says it, and is confirmed with that.
+                const prepares = error.details.prepares === true;
+                setConfirming(on.length || prepares
+                    ? { on: true, text: [on.length ? interpolate(t.packagesNeedsConfirmationOn, { items: on.join(', ') }) : '', prepares ? t.workflowPrepares : ''].filter(Boolean).join(' ') }
                     : { on: false, text: [agents.length ? interpolate(t.packagesNeedsConfirmation, { agents: agents.join(', ') }) : '', workflows.length ? interpolate(t.packagesNeedsConfirmationWorkflows, { workflows: workflows.join(', ') }) : ''].filter(Boolean).join(' ') });
                 return;
             }

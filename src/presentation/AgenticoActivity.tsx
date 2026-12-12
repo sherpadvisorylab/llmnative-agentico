@@ -15,7 +15,11 @@ function useClient(backend: AgenticoBackend): AgenticoActivityClient | null {
     return backend.activity ?? null;
 }
 
-function statusBadge(t: AgenticoDict, run: Pick<AgentRun, 'status' | 'confidence'>) {
+function statusBadge(t: AgenticoDict, run: Pick<AgentRun, 'status' | 'confidence' | 'workflowFailures'>) {
+    // CR-059: a run of a workflow tried again is no error; the one at the threshold says after how many attempts.
+    const failures = run.workflowFailures;
+    if (failures && failures.count < failures.of) return <Badge variant="light">{interpolate(t.workflowRetry, { count: String(failures.count), of: String(failures.of) })}</Badge>;
+    if (failures && run.status === 'error') return <Badge variant="danger">{`${t.activityStatusError} · ${interpolate(t.workflowFailedAfter, { count: String(failures.count) })}`}</Badge>;
     const label = { ok: t.activityStatusOk, 'below-threshold': t.activityStatusBelow, 'needs-approval': t.activityStatusApproval, error: t.activityStatusError, queued: t.activityStatusQueued, running: t.activityStatusRunning, cancelled: t.activityStatusCancelled }[run.status];
     const variant = ({ ok: 'success', 'below-threshold': 'warning', 'needs-approval': 'info', error: 'danger', queued: 'light', running: 'info', cancelled: 'light' } as const)[run.status];
     return <Badge variant={variant}>{typeof run.confidence === 'number' ? `${label} ${run.confidence.toFixed(2)}` : label}</Badge>;

@@ -720,6 +720,14 @@ export interface AgenticoDict {
     workflowRuns: string;
     workflowRunsEmpty: string;
     workflowRunsHelp: string;
+    workflowPrepares: string;
+    workflowPreparesHelp: string;
+    workflowRules: string;
+    workflowMaxPerGroup: string;
+    workflowFailuresToError: string;
+    workflowRunMinutes: string;
+    workflowRetry: string;
+    workflowFailedAfter: string;
     workflowPendingApplies: string;
     workflowColWhen: string;
     workflowColAgent: string;

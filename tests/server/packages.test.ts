@@ -29,12 +29,13 @@ const summarize = defineToolPackage({
 });
 
 /** CR-057: a workflow of the CMS: its triage of new objects goes to the classifier, its `apply` waits for a person. */
-const triage = (rules: Record<string, unknown> = { approveApply: true }) => defineWorkflowPackage({
+const triage = (rules: Record<string, unknown> = { approveApply: true }, extra: Partial<Parameters<typeof defineWorkflowPackage>[0]> = {}) => defineWorkflowPackage({
     name: 'triage', version: '1.0.0', label: 'Triage', description: 'Triages the issues.', runtime: 'node24',
     hooks: { verify: ['node', 'hooks/verify.mjs'], select: ['node', 'hooks/select.mjs'], apply: ['node', 'hooks/apply.mjs'] },
     triggers: [{ id: 'github', type: 'webhook', description: 'An issue changed' }, { id: 'nightly', type: 'schedule', cron: '0 2 * * *' }, { id: 'manual', type: 'run' }],
     routing: [{ state: 'new', agent: 'classifier' }], rules, agents: ['classifier'], tools: ['read_sitemap'],
     files: { 'hooks/verify.mjs': '', 'hooks/select.mjs': '', 'hooks/apply.mjs': '' },
+    ...extra,
 });
 
 /** A runner of 2.7 shared by every app: packages by owner, tenants, what each switched on, the configuration of tools. */
@@ -71,6 +72,8 @@ function fakeRunner() {
             return runId;
         },
         awaitApply: (runId: string) => { pendingApplies.add(runId); },
+        /** CR-059: a run that failed. */
+        fail: (runId: string) => emit(runId, { type: 'status', status: 'error', result: { runId, status: 'error', error: 'invalid-output' } }),
         tool: (runId: string, tool: string) => { emit(runId, { type: 'tool-call', id: `c${tool}`, tool, input: {} }); emit(runId, { type: 'tool-result', id: `c${tool}`, tool, status: 'ok' }); },
         hold: (runId: string, tool: string, input: Record<string, unknown>) => {
             const write = { id: 'w1', tool, input, status: 'pending' as const };
@@ -564,9 +567,9 @@ describe('CR-056: runs on the runner without waiting', () => {
 
 describe('CR-057: the workflows on the runner', () => {
     /** A server of the CMS with a public address, on a runner; acme on it; the tool configured. */
-    async function ready(rules?: Record<string, unknown>) {
+    async function ready(rules?: Record<string, unknown>, extra?: Parameters<typeof triage>[1]) {
         const runner = fakeRunner();
-        const cms = serverOf('cms', runner, { code: [classifier], packages: [sitemap(), triage(rules)] }, memoryStores(), { publicUrl: 'https://cms.example/api/' });
+        const cms = serverOf('cms', runner, { code: [classifier], packages: [sitemap(), triage(rules, extra)] }, memoryStores(), { publicUrl: 'https://cms.example/api/' });
         const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
         await cms.server.fleet('cms').assign('acme', entry.id);
         await cms.call(cms.admin, 'PUT', '/packages/config/cms/read_sitemap', { values: { token: 't' } });
@@ -723,5 +726,69 @@ describe('CR-057: the workflows on the runner', () => {
         expect(launched.status).toBe(202);
         expect(launched.json).toEqual({ launched: [{ key: 'issue-2', runId: expect.any(String), agent: 'cms/classifier' }], skipped: [{ key: 'old', reason: 'claimed' }] });
         expect(await rowOfRun(launched.json.launched[0].runId)).toMatchObject({ status: 'queued', caller: { id: 'workflow:cms/triage:manual' } });
+    });
+
+    // ── CR-059: workflows that prepare the container of their agent, groups, failures in a row ──
+
+    const prepareHooks = { verify: ['node', 'hooks/verify.mjs'], select: ['node', 'hooks/select.mjs'], apply: ['node', 'hooks/apply.mjs'], prepare: ['node', 'hooks/prepare.mjs'] };
+
+    it('CR-059 AC1: prepare and the three rules go in the manifest as the runner 2.10 takes them; what it refuses is said first', () => {
+        const flow = triage({ maxPerGroup: 1, failuresToError: 3, runMinutes: 30 }, { hooks: prepareHooks });
+        expect(JSON.parse(String(packageFiles(flow)[0].data))).toMatchObject({ hooks: { prepare: ['node', 'hooks/prepare.mjs'] }, rules: { maxPerGroup: 1, failuresToError: 3, runMinutes: 30 } });
+        expect(checkPackage(flow)).toEqual([]);
+        expect(checkPackage(triage({ maxPerGroup: 0, failuresToError: 0, runMinutes: 90 }, { hooks: { ...prepareHooks, prepare: [] } }))).toEqual([
+            'triage: hooks.prepare: a command of 1 to 20 words',
+            'triage: rules.maxPerGroup: 1 to 100',
+            'triage: rules.failuresToError: 1 to 20',
+            'triage: rules.runMinutes must not be over rules.claimMinutes',
+        ]);
+        // AC4: without them, the manifest of 0.67.
+        expect(JSON.parse(String(packageFiles(triage())[0].data)).hooks).toEqual({ verify: ['node', 'hooks/verify.mjs'], select: ['node', 'hooks/select.mjs'], apply: ['node', 'hooks/apply.mjs'] });
+    });
+
+    it('CR-059 AC2: the card says it prepares the container and its rules; switching it on is confirmed with that, even with all it uses on', async () => {
+        const { runner, cms } = await ready({ maxPerGroup: 1, failuresToError: 3, runMinutes: 30 }, { hooks: prepareHooks });
+        const view = (await cms.call(cms.admin, 'GET', '/packages')).json.packages.find((item: any) => item.kind === 'workflow');
+        expect(view).toMatchObject({ prepares: true, workflowRules: { maxPerGroup: 1, failuresToError: 3, runMinutes: 30 } });
+        await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: false });
+        expect((await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: true })).json).toEqual({ error: 'needs-confirmation', switchOn: [], prepares: true });
+        expect(runner.active.get('acme')?.workflows).toEqual([]);
+        await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: true, confirm: true });
+        expect(runner.active.get('acme')?.workflows).toEqual(['cms/triage']);
+        // AC4: one without prepare and rules says neither.
+        const plain = await ready();
+        const before = (await plain.cms.call(plain.cms.admin, 'GET', '/packages')).json.packages.find((item: any) => item.kind === 'workflow');
+        expect(before.prepares).toBeUndefined();
+        expect(before.workflowRules).toBeUndefined();
+    });
+
+    it('CR-059 AC3: a failure under failuresToError is a retry, not an error of the log; the one at the threshold is, with its attempts; a success starts again', async () => {
+        const { runner, cms, tell, rowOfRun } = await ready({ failuresToError: 3 });
+        const run = async (outcome: 'fail' | 'ok') => {
+            const runId = runner.drive.workflow('acme', 'cms/triage', 'issue-7');
+            if (outcome === 'fail') runner.drive.fail(runId);
+            else runner.drive.finish(runId);
+            expect(await tell({ event: 'finished', runId })).toBe(204);
+            return runId;
+        };
+        const first = await run('fail');
+        expect(await rowOfRun(first)).toMatchObject({ status: 'error', workflowFailures: { count: 1, of: 3 } });
+        await run('ok');
+        const again = [await run('fail'), await run('fail'), await run('fail')];
+        expect((await rowOfRun(again[1]!)).workflowFailures).toEqual({ count: 2, of: 3 });
+        expect((await rowOfRun(again[2]!)).workflowFailures).toEqual({ count: 3, of: 3 });
+        const errors = (await cms.call(cms.admin, 'GET', '/agents/-/activity?status=error')).json.activity;
+        expect(errors.map((item: any) => item.runner?.runId)).toEqual([again[2]]);
+        expect((await cms.call(cms.admin, 'GET', '/agents/-/reviews')).json.reviews).toEqual([]);
+        const card = (await cms.call(cms.member, 'GET', '/packages/workflows/cms/triage')).json.workflow;
+        expect(card.runs.find((item: any) => item.runId === again[0]).failures).toEqual({ count: 1, of: 3 });
+        // AC4: with failuresToError 1 (as before) each failure is an error, without retries.
+        const plain = await ready();
+        const runId = plain.runner.drive.workflow('acme', 'cms/triage', 'issue-8');
+        plain.runner.drive.fail(runId);
+        await plain.tell({ event: 'finished', runId });
+        const row = await plain.rowOfRun(runId);
+        expect(row.status).toBe('error');
+        expect(row.workflowFailures).toBeUndefined();
     });
 });

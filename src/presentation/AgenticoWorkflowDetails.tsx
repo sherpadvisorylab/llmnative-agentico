@@ -114,6 +114,22 @@ export function AgenticoWorkflowDetails({ t, pkg, editable }: { t: AgenticoDict;
                     <p className="text-xs text-muted-foreground">{t.workflowAgentsHelp}</p>
                 </section>
             )}
+            {pkg.prepares && (
+                <section className="flex flex-col gap-1" data-section="prepare">
+                    <Alert variant="warning">{t.workflowPrepares}</Alert>
+                    <p className="text-xs text-muted-foreground">{t.workflowPreparesHelp}</p>
+                </section>
+            )}
+            {pkg.workflowRules && (
+                <section className="flex flex-col gap-1" data-section="rules">
+                    {section(t.workflowRules)}
+                    <ul className="list-disc pl-5 text-xs">
+                        {pkg.workflowRules.maxPerGroup !== undefined && <li data-rule="maxPerGroup">{interpolate(t.workflowMaxPerGroup, { count: String(pkg.workflowRules.maxPerGroup) })}</li>}
+                        {pkg.workflowRules.failuresToError !== undefined && <li data-rule="failuresToError">{interpolate(t.workflowFailuresToError, { count: String(pkg.workflowRules.failuresToError) })}</li>}
+                        {pkg.workflowRules.runMinutes !== undefined && <li data-rule="runMinutes">{interpolate(t.workflowRunMinutes, { minutes: String(pkg.workflowRules.runMinutes) })}</li>}
+                    </ul>
+                </section>
+            )}
             {state && !state.runner && <p className="text-xs text-muted-foreground">{t.packagesNoRunner}</p>}
             {state && state.runner && !state.capable && <Alert variant="warning">{t.workflowRunnerTooOld}</Alert>}
             {state && !editable && <p className="text-xs text-muted-foreground">{t.workflowReadOnly}</p>}
@@ -186,7 +202,9 @@ export function AgenticoWorkflowDetails({ t, pkg, editable }: { t: AgenticoDict;
                                     case 'at': return <span className="text-xs">{when(run.at)}</span>;
                                     case 'agent': return <span className="font-mono text-xs">{run.agent}{run.step && run.step > 1 ? ` · ${run.step}` : ''}</span>;
                                     case 'object': return <span className="font-mono text-xs">{run.object ?? '—'}</span>;
-                                    case 'status': return <Badge variant={run.status === 'ok' ? 'success' : run.status === 'error' || run.status === 'interrupted' ? 'danger' : run.status === 'needs-approval' ? 'warning' : 'light'}>{run.status}</Badge>;
+                                    case 'status': return run.failures && run.failures.count < run.failures.of
+                                        ? <Badge variant="light">{interpolate(t.workflowRetry, { count: String(run.failures.count), of: String(run.failures.of) })}</Badge>
+                                        : <Badge variant={run.status === 'ok' ? 'success' : run.status === 'error' || run.status === 'interrupted' ? 'danger' : run.status === 'needs-approval' ? 'warning' : 'light'}>{run.status}</Badge>;
                                     default: return null;
                                 }
                             }}

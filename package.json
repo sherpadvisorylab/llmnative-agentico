@@ -1,6 +1,6 @@
 {
   "name": "@llmnative/agentico",
-  "version": "0.68.0",
+  "version": "0.69.0",
   "description": "Agentic chat orchestrator for @llmnative/react apps: a persistent panel that talks with the user and hands the work to host-registered subagents.",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
@@ -59,7 +59,7 @@
     "zod": "^3.24.1"
   },
   "dependencies": {
-    "@llmnative/runner": "^2.9.0",
+    "@llmnative/runner": "^2.10.0",
     "zod-to-json-schema": "^3.24.1"
   },
   "devDependencies": {

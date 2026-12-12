@@ -85,8 +85,12 @@ export interface WorkflowPackage {
     label: string;
     description: string;
     runtime: ToolRuntime;
-    /** The commands of the hooks, in the folder of the package (e.g. `['node', 'hooks/select.mjs']`). */
-    hooks: { verify?: string[]; select: string[]; apply?: string[] };
+    /**
+     * The commands of the hooks, in the folder of the package (e.g. `['node', 'hooks/select.mjs']`). CR-059: `prepare`
+     * (runner 2.10) gives the container of the agent a repository and variables just before its run — a declared
+     * exception: the agent gets a token, with the permissions the hook gives it; its secrets are masked.
+     */
+    hooks: { verify?: string[]; select: string[]; apply?: string[]; prepare?: string[] };
     triggers: WorkflowTrigger[];
     /** From the state of an object to the agent and command (the first whose state the object has). */
     routing?: Array<{ state: string; agent: string; command?: string }>;
@@ -102,6 +106,12 @@ export interface WorkflowPackage {
         holdWrites?: boolean | string[];
         /** `apply` waits for a person. */
         approveApply?: boolean;
+        /** CR-059: runs at once on the objects of one `group` of `select` (1 to 100; none: no limit). */
+        maxPerGroup?: number;
+        /** CR-059: failed runs in a row on an object before `apply` gets `onError` (1 to 20; 1 by default). */
+        failuresToError?: number;
+        /** CR-059: how long a run may last, minutes (1 to 1440, not over `claimMinutes`); none: no limit. */
+        runMinutes?: number;
     };
     /** The agent packages it launches: `<name>` of the app or `<app>/<name>` of another (1 to 20). */
     agents: string[];
@@ -286,6 +296,15 @@ function checkWorkflow(pkg: WorkflowPackage): string[] {
     const knows = (agent: string) => pkg.agents.some((item) => item === agent || item.endsWith(`/${agent}`) || agent.endsWith(`/${item}`));
     for (const route of pkg.routing ?? []) if (!knows(route.agent)) at(`routing ${route.state}: ${route.agent} is not one of agents`);
     if (pkg.rules?.chain && !pkg.handoff) at('rules.chain needs handoff');
+    // CR-059: as the runner 2.10 says it.
+    if (pkg.hooks?.prepare !== undefined && (!pkg.hooks.prepare.length || pkg.hooks.prepare.length > 20 || pkg.hooks.prepare.some((part) => !part.trim()))) at('hooks.prepare: a command of 1 to 20 words');
+    const whole = (value: number | undefined, min: number, max: number, where: string) => {
+        if (value !== undefined && (!Number.isInteger(value) || value < min || value > max)) at(`rules.${where}: ${min} to ${max}`);
+    };
+    whole(pkg.rules?.maxPerGroup, 1, 100, 'maxPerGroup');
+    whole(pkg.rules?.failuresToError, 1, 20, 'failuresToError');
+    whole(pkg.rules?.runMinutes, 1, 1440, 'runMinutes');
+    if (pkg.rules?.runMinutes !== undefined && pkg.rules.runMinutes > (pkg.rules.claimMinutes ?? 60)) at('rules.runMinutes must not be over rules.claimMinutes');
     return problems;
 }
 
@@ -316,6 +335,10 @@ export interface PackageView {
     agents?: string[];
     /** CR-057: the triggers of a workflow, as its manifest says them. */
     triggers?: WorkflowTrigger[];
+    /** CR-059: the workflow prepares the container of its agents (`hooks.prepare`): a repository, variables. */
+    prepares?: boolean;
+    /** CR-059: its rules of groups, failures and time, when it has them. */
+    workflowRules?: { maxPerGroup?: number; failuresToError?: number; runMinutes?: number };
     runtime?: ToolRuntime;
     commands?: Array<{ name: string; summary: string; inputSchema: AgentSchema; outputSchema: AgentSchema }>;
     inputSchema?: AgentSchema;
@@ -333,7 +356,8 @@ export interface WorkflowState {
     editable: boolean;
     triggers: Array<{ id: string; type: WorkflowTrigger['type']; enabled: boolean; url?: string; path?: string; cron?: string; default?: string; timezone?: string }>;
     pendingApplies: Array<{ runId: string; key: string; agent: string }>;
-    runs: Array<{ runId: string; status: string; agent: string; trigger?: string; object?: string; step?: number; at: string; endedAt?: string }>;
+    /** CR-059: `failures` of a run that failed: its object's failures in a row, and how many before `onError`. */
+    runs: Array<{ runId: string; status: string; agent: string; trigger?: string; object?: string; step?: number; at: string; endedAt?: string; failures?: { count: number; of: number } }>;
     runner: { id: string; name: string } | null;
     /** The runner runs workflows (2.9). */
     capable: boolean;

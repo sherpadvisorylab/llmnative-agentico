@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.69.0] - 2026-12-12
+
+### Added (CR-059)
+- Workflows that prepare the container of their agent (runner 2.10, phase A4): `WorkflowPackage.hooks.prepare` and
+  `rules.maxPerGroup`, `rules.failuresToError`, `rules.runMinutes`, written in the manifest as the runner takes them
+  and checked by `checkPackage` (1 to 100, 1 to 20, 1 to 1440 and not over `claimMinutes`, a command for
+  `prepare`).
+- The card of a workflow says it prepares the container of the agent (a declared exception: a token and variables,
+  the secrets masked) and shows its rules; switching it on asks to confirm that, also when all it uses is already on
+  (`needs-confirmation` with `prepares: true`). `PackageView.prepares`, `PackageView.workflowRules`.
+- The failures in a row of an object of a workflow are counted as the runner counts them: a run under
+  `failuresToError` says `workflowFailures: { count, of }` and is a retry (no error on the log, out of
+  `status=error`); the one at the threshold is an error with its attempts. `isWorkflowRetry`;
+  `WorkflowState.runs[].failures`.
+
+### Changed
+- `@llmnative/runner` ^2.10.0.
+
 ## [0.68.0] - 2026-12-12
 
 ### Added (CR-058)

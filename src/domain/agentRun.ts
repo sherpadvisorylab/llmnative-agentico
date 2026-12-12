@@ -142,5 +142,13 @@ export interface AgentRun {
     activityId?: string;
     /** CR-036: the review it waits for (a trigger's `below-threshold` or `needs-approval`). */
     reviewId?: string;
+    /**
+     * CR-059: a run of a workflow that failed, the failures in a row of its object (`count`) and how many the workflow
+     * takes before `onError` (`of`). Under it the object is tried again: a retry, not an outcome.
+     */
+    workflowFailures?: { count: number; of: number };
     at: string;
 }
+
+/** CR-059: a run of a workflow that failed under `rules.failuresToError`: the object is tried again, it is no outcome. */
+export const isWorkflowRetry = (run: Pick<AgentRun, 'workflowFailures'>) => Boolean(run.workflowFailures && run.workflowFailures.count < run.workflowFailures.of);

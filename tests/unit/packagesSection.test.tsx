@@ -207,6 +207,34 @@ describe('the workflows (CR-057)', () => {
         expect(dialog.textContent).not.toContain('/hooks/');
     });
 
+    it('CR-059: it says it prepares the container of the agent and its rules, confirms that to switch it on, shows a retry as such', async () => {
+        const { backend, client } = workflowBackend();
+        const prepared: PackageView = { ...flow, prepares: true, workflowRules: { maxPerGroup: 1, failuresToError: 3, runMinutes: 30 } };
+        client.get.mockResolvedValue({ packages: [prepared], runner: { id: 'r1', name: 'Runner A' }, editable: true });
+        client.setActive.mockImplementation(async (_kind: string, _name: string, active: boolean, confirm?: boolean) => {
+            if (active && !confirm) throw new AgenticoBackendError(409, 'needs-confirmation', { switchOn: [], prepares: true });
+            return { packages: [{ ...prepared, active }], runner: { id: 'r1', name: 'Runner A' }, editable: true };
+        });
+        client.workflow.mockResolvedValue({
+            name: 'cms/triage', active: false, editable: true, capable: true, runner: { id: 'r1', name: 'Runner A' }, pendingApplies: [], triggers: [],
+            runs: [{ runId: 'run_1', status: 'error', agent: 'cms/classifier', object: 'issue-7', at: '2026-12-12T10:00:00.000Z', failures: { count: 1, of: 3 } }],
+        });
+        render(<AgenticoPackagesSection kind="workflow" showEmpty />, { wrapper: wrap(backend) });
+        fireEvent.click(await screen.findByText('Triage'));
+        const dialog = await screen.findByRole('dialog', { name: 'Triage' });
+        expect(dialog.querySelector('[data-section="prepare"]')!.textContent).toContain('It prepares the container of the agent');
+        const rules = dialog.querySelector('[data-section="rules"]')!.textContent;
+        expect(rules).toContain('At most 1 at once per group');
+        expect(rules).toContain('Tried again up to 3 times before the error');
+        expect(rules).toContain('A run lasts at most 30 minutes');
+        expect(await within(dialog).findByText('Retry 1 of 3')).toBeTruthy();
+        fireEvent.click(within(dialog).getByLabelText('Active'));
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+        expect(await within(dialog).findByText(/^It prepares the container of the agent/, { selector: 'span' })).toBeTruthy();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Switch on all' }));
+        await waitFor(() => expect(client.setActive).toHaveBeenLastCalledWith('workflow', 'cms/triage', true, true));
+    });
+
     it('none: said so', async () => {
         const { backend, client } = workflowBackend();
         client.get.mockResolvedValue({ packages: [], runner: { id: 'r1', name: 'Runner A' }, editable: true });

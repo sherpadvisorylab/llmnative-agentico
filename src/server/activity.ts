@@ -5,7 +5,7 @@
 // two cases are, what makes two answers the same choice, what it does with an alert or a decision.
 import { canonicalJson, type AgentSpec, type AgentSpecCommand } from '../domain/agentSpec';
 import { agentSchemaError } from '../domain/agentSchema';
-import type { AgentPaidBy, AgentRun, AgentRunContext, AgentRunRequest } from '../domain/agentRun';
+import { isWorkflowRetry, type AgentPaidBy, type AgentRun, type AgentRunContext, type AgentRunRequest } from '../domain/agentRun';
 import {
     dayOf, fallbackRates, learningScope, learningSections, monthOf, monthlySpend, paidByKey, pickExamples, projectBudgetKey, runCost,
     type AgentActivity, type AgentAlert, type AgentBudgets, type AgentCorrection, type AgentGuidelines, type AgentPricing, type AgentProposal, type AgentReview,
@@ -287,7 +287,8 @@ export function createActivity(options: AgentActivityOptions) {
             order: { field: 'at', direction: 'desc' },
         });
         const limit = Math.min(Math.max(filter.limit ?? 100, 1), 500);
-        return rows.filter((row) => visible(row, viewer) && (filter.trials || !row.trial) && (!filter.to || row.at <= filter.to)).slice(0, limit);
+        // CR-059: a run of a workflow tried again (under `failuresToError`) is no error of the log.
+        return rows.filter((row) => visible(row, viewer) && (filter.trials || !row.trial) && (!filter.to || row.at <= filter.to) && !(filter.status === 'error' && isWorkflowRetry(row))).slice(0, limit);
     }
 
     async function get(id: string, viewer: AgentActivityViewer): Promise<AgentActivity | null> {

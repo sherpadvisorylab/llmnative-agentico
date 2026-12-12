@@ -64,13 +64,13 @@
 | [CR-056](#cr-056--agenti-con-tools-sul-runner-lanci-in-background-dalla-chat-approvazioni) | Agenti con tools sul runner, lanci in background dalla chat, approvazioni | Alta | CR-055, runner 2.8.0 | 🔄 |
 | [CR-057](#cr-057--workflow-e-trigger-come-pacchetti-dellapp-attivazione-per-organizzazione-esiti-nel-registro) | Workflow e trigger come pacchetti dell'app, attivazione per organizzazione, esiti nel registro | Alta | CR-056, runner 2.9.0 | 🔄 |
 | [CR-058](#cr-058--i-risultati-dei-pacchetti-dellapp-arrivano-dove-arrivano-quelli-del-browser) | I risultati dei pacchetti dell'app arrivano dove arrivano quelli del browser | Alta | CR-055, CR-056, CR-057 | 🔄 |
-| [CR-059](#cr-059--workflow-che-preparano-il-container-dellagente-gruppi-fallimenti-consecutivi) | Workflow che preparano il container dell'agente, gruppi, fallimenti consecutivi | Alta | CR-057, runner 2.10.0 | ⬜ |
+| [CR-059](#cr-059--workflow-che-preparano-il-container-dellagente-gruppi-fallimenti-consecutivi) | Workflow che preparano il container dell'agente, gruppi, fallimenti consecutivi | Alta | CR-057, runner 2.10.0 | ✅ rilasciata (0.69.0) |
 
 ---
 
 ## CR-059 — Workflow che preparano il container dell'agente, gruppi, fallimenti consecutivi
 
-**Stato:** ⬜ todo (scritta il 12/12/2026, strada A di M-Playbook approvata)
+**Stato:** ✅ rilasciata il 12/12/2026 (0.69.0); runner 2.10.0 pubblicato
 **Priorità:** Alta
 **Dipende da:** CR-057 (0.67.0), runner 2.10.0 (fase R4, issue #7 di llmnative-runner)
 **Fase:** A4 del runner a pacchetti (`docs/architettura-runner-pacchetti.md` §10 e §15; `playbook/docs/m-playbook-analisi.md`)
@@ -119,6 +119,19 @@ regole, e `checkPackage` non le conosce.
    fallimento alla soglia è una riga di errore con i tentativi.
 4. **AC4:** Un workflow senza `prepare` e senza le nuove regole si comporta come in 0.67/0.68.
 5. **AC5:** Test unitari di definizione, controllo, scheda e registro; tsc, build e vitest puliti.
+
+### Implementazione (12/12/2026)
+
+- `WorkflowPackage.hooks.prepare`, `rules.maxPerGroup`/`failuresToError`/`runMinutes`; `checkPackage` come il runner
+  2.10 (anche `runMinutes` ≤ `claimMinutes`).
+- `PackageView.prepares` e `workflowRules` (dal manifest del runner o dal pacchetto dichiarato); nella scheda la frase
+  dell'eccezione e le regole; `setActive` chiede conferma (`needs-confirmation` con `prepares: true`) anche quando
+  tutto ciò che usa è già acceso.
+- Registro: Agentico conta i fallimenti di fila per oggetto come il runner (`agentico_workflow_failures`), a ogni
+  run di un workflow che finisce (notifica o rilettura). `AgentRun.workflowFailures { count, of }`; sotto la soglia è
+  un nuovo tentativo (`isWorkflowRetry`): badge *Riprova n di m*, fuori da `status=error`; alla soglia errore *dopo n
+  tentativi*. Un salto per gruppo pieno e `prepare` fallito non fanno run: nessuna riga.
+- Test: `tests/server/packages.test.ts` (AC1–AC4), `tests/unit/packagesSection.test.tsx` (scheda, conferma, tentativo).
 
 ---
 
