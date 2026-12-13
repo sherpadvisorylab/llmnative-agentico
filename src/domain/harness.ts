@@ -88,6 +88,8 @@ export type HostToolTurn = {
     onQuestions(questions: AgentQuestion[], part?: { id?: string }): Promise<AgentQuestionAnswer[]>;
     onStep(step: AgentExecutorStep): void;
     onCard?(card: AgentCard): void;
+    /** CR-060: the stop of the turn, heard by a tool that works for a while. */
+    signal?: AbortSignal;
 };
 
 let toolSteps = 0;
@@ -126,7 +128,16 @@ export async function runHostTool(
     const label = tool.describeInvocation?.(values) ?? name;
     turn.onStep({ id: step, label, status: 'running' });
     try {
-        const result = await tool.execute(values);
+        // CR-060: a tool that works for a while (a sub agent in line) shows its card at once, as on the AI catalog.
+        let shown: string | null = null;
+        const result = await tool.execute(values, {
+            card: (card) => {
+                if (shown) return;
+                shown = card.id;
+                turn.onCard?.(card);
+            },
+            signal: turn.signal ?? new AbortController().signal,
+        });
         // CR-049: an answer out of the contract of the tool is an error, never given to the model.
         const wrong = toolOutputError(tool, result);
         if (wrong) {

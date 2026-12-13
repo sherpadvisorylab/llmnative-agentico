@@ -29,6 +29,12 @@ export interface LatestAttachmentsRef {
  * via useAgent, convertito in JSON Schema in quel punto — vedi mcpTool.ts). Tipicamente
  * chiude su `params`/`context` dell'agente per rieseguire il controller con argomenti
  * diversi suggeriti dall'utente in un messaggio di follow-up. */
+/** CR-060: what a tool may do while it works: show its card in the chat, hear the stop of the turn. */
+export interface AgentToolWork {
+    card(card: AgentCard): void;
+    signal: AbortSignal;
+}
+
 export interface AgentTool {
     name: string;
     description: string;
@@ -40,7 +46,11 @@ export interface AgentTool {
     outputSchema: z.ZodType;
     /** CR-049: whether the tool only reads or changes something (a write). */
     effect: 'read' | 'write';
-    execute: (input: Record<string, unknown>) => Promise<unknown>;
+    /**
+     * CR-060: `work.card` shows (once) the card of the call while it works, e.g. the card of a run on the runner that
+     * follows the run by itself; `work.signal` is the stop of the turn. A tool that does not use them is unchanged.
+     */
+    execute: (input: Record<string, unknown>, work?: AgentToolWork) => Promise<unknown>;
     /** Etichetta human-friendly per la UI mentre il tool gira (es. "Ricontrollo
      * https://example.com/about…") — puramente deterministica/locale, MAI generata
      * chiedendo al modello di narrare se stesso (inaffidabile, spreca token, e duplica

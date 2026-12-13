@@ -23,6 +23,10 @@ export interface AgenticoDict {
     orchestratorContinueWithoutAi: string;
     /** `{label}` = subagent label */
     orchestratorPreparing: string;
+    /** CR-060: tool call label while a sub agent runs in line — `{label}`. */
+    orchestratorRunning: string;
+    /** CR-060: the button of the composer of the main chat that opens the menu of the sub agents. */
+    slashSubagents: string;
     /** `{label}` = subagent label */
     orchestratorCollecting: string;
     // Activity log and run state

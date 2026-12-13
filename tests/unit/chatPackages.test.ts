@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { findSubagentManifest, registerCrossAgentTools, registerPackageDestination, registerSubagents, subagentAppOptions, type SubagentManifest } from '../../src';
-import { chatPackageId, getChatPackageTools, notifyRunDecided, runCard, runCardData, setChatPackages, withRun, withRunEvent, type ChatPackagesLabels } from '../../src/domain/chatPackages';
+import { chatPackageId, fieldsText, getChatPackageTools, notifyRunDecided, runCard, runCardData, setChatPackages, withRun, withRunEvent, type ChatPackagesLabels, type ChatRunCardData } from '../../src/domain/chatPackages';
 import { zodOfAgentSchema } from '../../src/domain/agentSchemaZod';
 import type { AgentRun } from '../../src/domain/agentRun';
 import type { AgentSchema } from '../../src/domain/agentSchema';
@@ -114,18 +114,59 @@ describe('the packages of other apps in the chat', () => {
         expect(subagentAppOptions(findSubagentManifest('crm__classifier')!)).toEqual({ destinationIds: ['lead-category'] });
     });
 
-    it('the orchestrator: a handoff per command with the command in the params, the tools in a generic chat', async () => {
+    it('the orchestrator: an agent on the runner runs in line (CR-060), the tools in a generic chat', async () => {
         registerSubagents([own]);
-        setChatPackages(state, client(), labels);
+        const runner = client();
+        setChatPackages(state, runner, labels);
         const definition = createOrchestratorAgentDefinition(orchestratorLabels);
         const params = { userGoal: 'sort it', pageContext: null, scopedSubagentId: null };
         const context = definition.buildContext(params) as OrchestratorAgentContext;
         const tools = definition.getTools!(params, context);
         expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(['theme_extract', 'crm__classifier_classify', 'crm__lookup', 'crm__notify']));
-        await tools.find((tool) => tool.name === 'crm__classifier_classify')!.execute({ text: 'Need a quote' });
-        expect(context.handoff.current).toEqual({ subagentId: 'crm__classifier', command: 'classify', params: { command: 'classify', input: { text: 'Need a quote' } } });
+        // CR-060: it runs now, its card in the chat, its outcome to the model in this turn: no handoff, no step.
+        const cards: unknown[] = [];
+        const tool = tools.find((item) => item.name === 'crm__classifier_classify')!;
+        const outcome = await tool.execute({ text: 'Need a quote' }, { card: (card) => cards.push(card), signal: new AbortController().signal });
+        expect(runner.run).toHaveBeenCalledWith('agent', 'crm/classifier', { text: 'Need a quote' }, 'classify');
+        expect(outcome).toEqual({ status: 'ok', result: { category: 'hot' }, reason: 'Asked for a quote.' });
+        expect(tool.outputSchema.safeParse(outcome).success).toBe(true);
+        expect(context.handoff.current).toBeNull();
+        expect(cards).toHaveLength(1);
+        // A sub agent of the browser is still a step (CR-033).
+        await tools.find((item) => item.name === 'theme_extract')!.execute({});
+        expect(context.handoff.current).toEqual({ subagentId: 'theme', command: 'extract', params: {} });
         expect(tools.find((tool) => tool.name === 'crm__notify')!.needsApproval).toBe(true);
         expect(tools.find((tool) => tool.name === 'crm__lookup')!.needsApproval).toBeUndefined();
+    });
+
+    it('CR-060: a run launched in line shows its card as it starts; an error goes back to the model', async () => {
+        const started: ChatRunCardData[] = [];
+        const launched = {
+            run: vi.fn(),
+            launch: vi.fn(async () => run({ status: 'running', runner: { runId: 'run-9', runnerId: 'r1' } })),
+            runEvents: async function* () { yield { type: 'run' as const, run: run({ status: 'ok', result: { category: 'cold' }, runner: { runId: 'run-9', runnerId: 'r1' } }) }; },
+            getRun: vi.fn(),
+        };
+        setChatPackages(state, launched as never, labels);
+        const definition = createOrchestratorAgentDefinition(orchestratorLabels);
+        const params = { userGoal: 'sort it', pageContext: null, scopedSubagentId: null };
+        const tool = definition.getTools!(params, definition.buildContext(params) as OrchestratorAgentContext).find((item) => item.name === 'crm__classifier_classify')!;
+        const outcome = await tool.execute({ text: 'Cold call' }, { card: (card) => { const data = runCardData(card); if (data) started.push(data); }, signal: new AbortController().signal });
+        expect(started).toEqual([expect.objectContaining({ runId: 'run-9', status: 'running', input: { text: 'Cold call' } })]);
+        expect(outcome).toMatchObject({ status: 'ok', result: { category: 'cold' } });
+
+        setChatPackages(state, { run: vi.fn(async () => { throw new Error('runner down'); }) } as never, labels);
+        const failing = createOrchestratorAgentDefinition(orchestratorLabels).getTools!(params, definition.buildContext(params) as OrchestratorAgentContext).find((item) => item.name === 'crm__classifier_classify')!;
+        expect(await failing.execute({ text: 'x' })).toEqual({ status: 'error', error: 'Failed: runner down' });
+    });
+
+    it('CR-060: a result to read: plain values on a line, rows as a table, the rest as indented JSON', () => {
+        const text = fieldsText({ total: 2, rows: [{ from: '/a', to: '/b|c' }, { from: '/x', to: '/y' }], meta: { deep: { n: 1 } } });
+        expect(text).toContain('- **total**: 2');
+        expect(text).toContain('| from | to |\n| --- | --- |\n| /a | /b\\|c |\n| /x | /y |');
+        expect(text).toContain('**meta**\n\n```json\n{\n  "deep": {\n    "n": 1\n  }\n}\n```');
+        expect(fieldsText([{ a: 1 }])).toBe('| a |\n| --- |\n| 1 |');
+        expect(fieldsText('plain')).toBe('`plain`');
     });
 
     it('the Pages decide where the agents are offered; the others are loaded on request', () => {

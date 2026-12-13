@@ -13,6 +13,7 @@ import { getChatPackageTools } from '../chatPackages';
 import { renderRegistryCli } from '../cli/renderManifestCli';
 import { createCrossAgentTools } from '../crossAgentTools';
 import { getAgenticoPrompts } from '../prompts';
+import { inlineOutcomeSchema, runInline, runsInline } from './inlineSubagent';
 import {
     buildOrchestratorPrompt,
     describeOrchestratorResponseContract,
@@ -54,6 +55,8 @@ export interface OrchestratorAgentContext {
 export interface LoadedToolsStore {
     get(): { subagentIds: string[]; toolNames: string[] };
     add(loaded: { subagentIds: string[]; toolNames: string[] }): void;
+    /** CR-060: whether a sub agent or a tool is loaded already. */
+    has?(name: string): boolean;
     version(): number;
 }
 
@@ -69,6 +72,7 @@ export function createLoadedToolsStore(onChange?: (loaded: { subagentIds: string
     return {
         get: () => loaded,
         version: () => version,
+        has: (name: string) => loaded.subagentIds.includes(name) || loaded.toolNames.includes(name),
         add(more: { subagentIds: string[]; toolNames: string[] }) {
             const subagentIds = [...new Set([...loaded.subagentIds, ...more.subagentIds])];
             const toolNames = [...new Set([...loaded.toolNames, ...more.toolNames])];
@@ -97,6 +101,8 @@ export interface OrchestratorLabels {
     collecting: string;
     /** CR-033: tool call label of `load_tools` — `{names}` = what it loads. */
     loading?: string;
+    /** CR-060: tool call label while a sub agent runs in line — `{label}` = subagent label. */
+    running?: string;
 }
 
 /** The subagents the orchestrator offers — in its catalog and in its tools alike: the ones the routing
@@ -246,16 +252,19 @@ export function createOrchestratorAgentDefinition(
                     name: `${manifest.id}_${command.name}`,
                     description: `${manifest.label}: ${command.summary}`,
                     inputSchema: command.inputSchema,
-                    // The handoff answers only that the work is queued: the result of the command comes after this turn.
-                    outputSchema: z.object({ status: z.literal('queued'), note: z.string() }),
+                    // CR-060: a sub agent in line answers with its outcome; a step (CR-033) only that the work is queued:
+                    // its result comes after this turn.
+                    outputSchema: runsInline(manifest) ? inlineOutcomeSchema : z.object({ status: z.literal('queued'), note: z.string() }),
                     effect: 'read' as const,
-                    describeInvocation: () => interpolate(labels.preparing, { label: manifest.label }),
+                    describeInvocation: () => interpolate(runsInline(manifest) ? labels.running ?? labels.preparing : labels.preparing, { label: manifest.label }),
                     describeIntent: interpolate(labels.collecting, { label: manifest.label }),
-                    async execute(input) {
+                    async execute(input, work) {
                         // What the cross-agent tools collected always wins over what the model copied.
                         const collected = manifest.withCollected ? manifest.withCollected({ ...input }, context.collected) : input;
                         // CR-055: an agent that runs elsewhere with several commands gets the command too.
                         const handoffParams = manifest.commandInParams ? { command: command.name, input: collected } : collected;
+                        // CR-060: run now, in the chat; the model hears its outcome in this same turn.
+                        if (runsInline(manifest)) return runInline(manifest, handoffParams, work);
                         context.handoff.current = { subagentId: manifest.id, command: command.name, params: handoffParams };
                         // NEVER `{ ready: true }`-like: a model seeing "ready" narrates a finished
                         // result in this same turn, before the real work (mounted after this turn)

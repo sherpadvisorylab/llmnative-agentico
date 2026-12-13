@@ -51,6 +51,24 @@ describe('a tool of the app called by a harness', () => {
         expect(spy.cards).toEqual([{ id: 'card', title: 'Published home' }]);
     });
 
+    it('CR-060: a tool that works for a while shows its card at once, once, and hears the stop of the turn', async () => {
+        const spy = turnSpy();
+        const stop = new AbortController();
+        let heard: AbortSignal | undefined;
+        const working: AgentTool = {
+            name: 'redirects', description: 'Maps', inputSchema: z.object({}), outputSchema: z.object({ status: z.string() }), effect: 'read',
+            execute: async (_input, work) => {
+                heard = work?.signal;
+                work?.card({ id: 'run-1', title: 'Redirects' });
+                work?.card({ id: 'run-1', title: 'Redirects again' });
+                return { status: 'ok' };
+            },
+        };
+        expect(await runHostTool([working], 'redirects', {}, { ...spy.turn, signal: stop.signal }, labels)).toEqual({ result: { status: 'ok' } });
+        expect(spy.cards).toEqual([{ id: 'run-1', title: 'Redirects' }]);
+        expect(heard).toBe(stop.signal);
+    });
+
     it('rejected, it does not run and the harness reads why; wrong calls are errors, never throws', async () => {
         const spy = turnSpy();
         spy.answer(['Reject', 'not today']);

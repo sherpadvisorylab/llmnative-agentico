@@ -198,10 +198,37 @@ export function setChatPackagesChat(next: (() => string | undefined) | null): vo
 
 const textOf = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value));
 
-/** The fields of a result as Markdown, one line each (objects as JSON). */
+const scalar = (value: unknown) => value === null || ['string', 'number', 'boolean'].includes(typeof value);
+const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+/** A cell of a Markdown table: one line, its pipes escaped. */
+const cell = (value: unknown) => (value === undefined ? '' : String(value)).replace(/\r?\n/g, ' ').replace(/\|/g, '\\|');
+const jsonBlock = (value: unknown) => `\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\``;
+/** CR-060: rows the chat shows as a table: objects of plain values, a few columns. */
+const TABLE_ROWS = 50;
+const TABLE_COLUMNS = 8;
+function tableOf(rows: unknown[]): string | null {
+    if (!rows.length || rows.length > TABLE_ROWS || !rows.every((row) => isRecord(row) && Object.values(row).every(scalar))) return null;
+    const columns = [...new Set(rows.flatMap((row) => Object.keys(row as Record<string, unknown>)))];
+    if (columns.length > TABLE_COLUMNS) return null;
+    return [
+        `| ${columns.map(cell).join(' | ')} |`,
+        `| ${columns.map(() => '---').join(' | ')} |`,
+        ...rows.map((row) => `| ${columns.map((column) => cell((row as Record<string, unknown>)[column])).join(' | ')} |`),
+    ].join('\n');
+}
+
+/**
+ * The fields of a result as Markdown, to read (CR-060): a plain value on its line, a list of rows as a table, anything
+ * else as indented JSON.
+ */
 export function fieldsText(result: unknown): string {
-    if (!result || typeof result !== 'object' || Array.isArray(result)) return `\`${textOf(result)}\``;
-    return Object.entries(result as Record<string, unknown>).map(([key, value]) => `- **${key}**: ${textOf(value)}`).join('\n');
+    if (Array.isArray(result)) return tableOf(result) ?? jsonBlock(result);
+    if (!isRecord(result)) return `\`${textOf(result)}\``;
+    return Object.entries(result).map(([key, value]) => {
+        if (scalar(value)) return `- **${key}**: ${textOf(value)}`;
+        const table = Array.isArray(value) ? tableOf(value) : null;
+        return `**${key}**\n\n${table ?? jsonBlock(value)}`;
+    }).join('\n\n');
 }
 
 function outcomeOf(run: AgentRun): AgentRunOutcome {

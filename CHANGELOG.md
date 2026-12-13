@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.70.0] - 2026-12-13
+
+### Added (CR-060)
+- Sub agents in line in the chat, as the chatbots of the field call one: the tool of the orchestrator of an agent on
+  the runner (a package) runs it now. Its card shows in the chat at once and follows the run (tools, writes to approve,
+  outcome, destinations); its outcome (`status`, `result`, `reason` or `error`) goes back to the model in the same
+  turn, which answers with it. No step, no *Back to the chat*. The sub agents of the browser with a report or components
+  stay steps (CR-033).
+- `AgentTool.execute(input, work?)`: `work.card` shows the card of a tool while it works, `work.signal` the stop of
+  the turn (also when a harness calls the tool, `runHostTool`). A tool that does not use them is unchanged.
+- "/" in the main chat (the composer that starts it and the one of the session) lists the sub agents the person may
+  call, grouped by app, with a button *Sub agents* next to the attachment (`@llmnative/react` 3.27.0,
+  `Chatbot.commandsButton`). The one chosen is for that request: loaded for its turn, no chip.
+- The result of a run in the chat reads well: a plain value on a line, rows as a table, the rest as indented JSON.
+
+### Changed
+- `@llmnative/react` ^3.27.0.
+
 ## [0.69.3] - 2026-12-13
 
 ### Fixed

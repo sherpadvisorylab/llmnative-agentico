@@ -8,6 +8,7 @@ import { AgenticoResizeHandle } from './AgenticoResizeHandle';
 import { AGENTICO_WIDTH, usePanelWidth, type AgenticoPanelSize } from './panelWidth';
 import { AgenticoToggle } from './AgenticoToggle';
 import { OrchestratorRunner } from './OrchestratorRunner';
+import { useSlashSubagents } from './slashSubagents';
 import { SubagentRunner } from './SubagentRunner';
 import { ManualEntryRunner } from './ManualEntryRunner';
 import { EarlierSessions } from './EarlierSessions';
@@ -161,6 +162,8 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
             selectedModel={noModel ? '' : agent.selectedModel}
             actions={task.composerActions}
             commands={task.composerCommands}
+            // CR-060: in the main chat the commands are the sub agents: a button opens them too (framework CR-165).
+            {...(task.id === ORCHESTRATOR_TASK_ID ? { commandsButton: { label: t.slashSubagents, icon: 'bot' } } : {})}
             onModelChange={agent.setSelectedModel}
             modelPlaceholder={t.selectModelPlaceholder}
             minHeight={44}
@@ -179,6 +182,8 @@ function AgenticoStarterComposer() {
     const { startOrchestrator } = useAgentico();
     const t = useAgenticoI18n();
     const [text, setText] = useState('');
+    // CR-060: "/" chooses a sub agent here too; the session loads it when it starts.
+    const commands = useSlashSubagents();
     const { hasProviders, modelsByProvider, selectedModel, setSelectedModel } = useAIModelCatalog();
     // CR-024: the models of the harness of the host, before the catalog's.
     const harness = useAgenticoHarness();
@@ -205,6 +210,8 @@ function AgenticoStarterComposer() {
             disabled={!text.trim() || modelRequired}
             onSubmit={handleSubmit}
             attachments
+            commands={commands}
+            commandsButton={{ label: t.slashSubagents, icon: 'bot' }}
             models={[...(harness?.models() ?? []), ...flattenModelOptions(modelsByProvider)]}
             selectedModel={selectedModel}
             onModelChange={setSelectedModel}

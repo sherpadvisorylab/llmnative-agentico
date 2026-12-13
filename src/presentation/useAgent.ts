@@ -951,7 +951,10 @@ export function useAgent<TParams, TContext, TResult>(
                         return { toolCallId: call.id, name: call.name, output: `Tool sconosciuto: ${call.name}`, isError: true };
                     }
                     try {
-                        const output = await tool.execute(call.input);
+                        // CR-060: a tool that works for a while (a sub agent run in line) shows its card at once, once.
+                        const cardId = `card-${call.id}`;
+                        const showCard = (card: AgentCard) => setActivity((prev) => (prev.some((entry) => entry.id === cardId) ? prev : [...prev, { id: cardId, kind: 'thinking', label: '', status: 'done', parts: [{ ...card, type: 'card' }] }]));
+                        const output = await tool.execute(call.input, { card: showCard, signal: controller.signal });
                         // CR-049: an answer out of the contract of the tool is an error, never given to the model.
                         const wrong = toolOutputError(tool, output);
                         if (wrong) {
@@ -961,7 +964,7 @@ export function useAgent<TParams, TContext, TResult>(
                         setEntryStatus(call.id, 'done');
                         // CR-014: what the tool prepared, as a card of the chat with its actions.
                         const card = tool.card?.(call.input, output);
-                        if (card) setActivity((prev) => [...prev, { id: `card-${call.id}`, kind: 'thinking', label: '', status: 'done', parts: [{ ...card, type: 'card' }] }]);
+                        if (card) showCard(card);
                         return { toolCallId: call.id, name: call.name, output };
                     } catch (err) {
                         setEntryStatus(call.id, 'error');

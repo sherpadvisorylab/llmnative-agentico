@@ -16,6 +16,8 @@ export const agenticoDe: AgenticoDict = {
     orchestratorUnavailable: 'AI nicht verfügbar — öffne das benötigte Werkzeug direkt auf seiner Seite.',
     orchestratorContinueWithoutAi: 'Weiter ohne AI.',
     orchestratorPreparing: '{label} wird vorbereitet…',
+    orchestratorRunning: '{label} arbeitet…',
+    slashSubagents: 'Unteragenten',
     orchestratorCollecting: 'Parameter für {label} werden gesammelt…',
     thinking: 'Denke nach…',
     stopped: 'Vom Benutzer abgebrochen.',

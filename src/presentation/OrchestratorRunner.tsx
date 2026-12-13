@@ -6,6 +6,7 @@ import { getAgenticoPrompts } from '../domain/prompts';
 import { useAgentico, ORCHESTRATOR_TASK_ID, type PendingFollowUp } from './AgenticoContext';
 import { createLoadedToolsStore, createOrchestratorAgentDefinition, type OrchestratorAgentParams } from '../domain/orchestrator/agenticoOrchestratorAgent';
 import { findSubagentManifest } from '../domain/subagentRegistry';
+import { chosenSubagent, useSlashSubagents } from './slashSubagents';
 import type { OrchestratorHandoff } from '../domain/orchestrator/prompt';
 import { SubagentRunner } from './SubagentRunner';
 import { ORCHESTRATOR_CHAT_ID, chatHasPersonMessage, newSessionId, saveEntityChat, type EntityChatSnapshot } from '../domain/entityChatStore';
@@ -33,16 +34,34 @@ export function OrchestratorRunner({ userGoal, resume }: {
         unavailable: t.orchestratorUnavailable,
         continueWithoutAi: t.orchestratorContinueWithoutAi,
         preparing: t.orchestratorPreparing,
+        running: t.orchestratorRunning,
         collecting: t.orchestratorCollecting,
         loading: t.orchestratorLoading,
     }, { loaded: loadedStore }),
         // eslint-disable-next-line react-hooks/exhaustive-deps
     []);
+    // CR-060: a sub agent chosen with "/" is for the request that names it: loaded for its turn only, not a tool of the
+    // session (no chip), unloaded once that turn ends — unless the session had it already.
+    const chosenRef = useRef(new Map<string, { at: number }>());
+    const choose = (id: string) => {
+        if (loadedStore.has?.(id)) return;
+        chosenRef.current.set(id, { at: Date.now() });
+        loadedStore.add({ subagentIds: [id], toolNames: [] });
+    };
     const loadedTools = useMemo(() => [
-        ...loaded.subagentIds.map((id) => ({ name: id, label: findSubagentManifest(id)?.label ?? id })),
+        ...loaded.subagentIds.filter((id) => !chosenRef.current.has(id)).map((id) => ({ name: id, label: findSubagentManifest(id)?.label ?? id })),
         ...loaded.toolNames.map((name) => ({ name, label: name })),
     ], [loaded]);
     const sidebar = useAgentico();
+    // CR-060: "/" in the composer: the sub agents the person may call; the one chosen is loaded for the session.
+    const slashCommands = useSlashSubagents(choose);
+    // The chat started with "/<id>" (from the composer that starts it): that sub agent is loaded before the first turn.
+    const openingChoiceRef = useRef(false);
+    if (!openingChoiceRef.current) {
+        openingChoiceRef.current = true;
+        const chosen = chosenSubagent(userGoal);
+        if (chosen) choose(chosen);
+    }
     const agent = useAgent(definition, { defaultEnabled: true, agent: 'chat', ...(sidebar.person ? { author: sidebar.person } : {}) });
     const [handoff, setHandoff] = useState<OrchestratorHandoff | null>(null);
     // Bumped when a follow-up changes the scoped subagent, so the task is registered again with it.
@@ -182,6 +201,7 @@ export function OrchestratorRunner({ userGoal, resume }: {
             // CR-033: saved at every turn: "new chat" asks nothing, the history marks it.
             chat: { subagentId: ORCHESTRATOR_CHAT_ID, entityId: sessionIdRef.current }, savedToDisk: true, followsPage: true,
             loadedTools, onUnloadTool: loadedStore.remove,
+            composerCommands: slashCommands,
             scopedSubagentId: scopedSubagentIdRef.current,
             // Il carry-over (vedi PendingCarryOver in AgenticoContext.tsx) va prepeso GIÀ QUI,
             // non solo sul SubagentRunner post-handoff
@@ -207,7 +227,7 @@ export function OrchestratorRunner({ userGoal, resume }: {
         // conversazione, anche dopo che il catalogo (verificato via localStorage `ai.models.*`)
         // aveva correttamente 73 modelli disponibili.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [agent.activity, agent.running, agent.error, agent.canContinue, agent.selectedModel, agent.modelsByProvider, agent.hasProviders, sidebar.openTask, loadedTools, handoff, scopeRevision]);
+    }, [agent.activity, agent.running, agent.error, agent.canContinue, agent.selectedModel, agent.modelsByProvider, agent.hasProviders, sidebar.openTask, loadedTools, handoff, scopeRevision, slashCommands]);
 
     // A startOrchestrator() while this chat is open (see AgenticoContext.pendingFollowUp): what the
     // page asked becomes this chat's (its destinations, its subagent) and its goal the person's next
@@ -253,10 +273,20 @@ export function OrchestratorRunner({ userGoal, resume }: {
     // CR-033: the session saved at every turn (when the person writes and when the reply is there), titled once
     // the first reply is there; a session where the person never wrote is not kept (CR-011).
     const wasRunningRef = useRef(false);
+    const turnStartRef = useRef(0);
     useEffect(() => {
         const started = !wasRunningRef.current && agent.running;
         const ended = wasRunningRef.current && !agent.running;
         wasRunningRef.current = agent.running;
+        if (started) turnStartRef.current = Date.now();
+        // CR-060: the sub agents chosen with "/" before this turn were for it: unloaded now.
+        if (ended) {
+            for (const [id, { at }] of chosenRef.current) {
+                if (at > turnStartRef.current) continue;
+                chosenRef.current.delete(id);
+                loadedStore.remove(id);
+            }
+        }
         if ((!started && !ended) || !sidebar.scope) return;
         if (resumingRef.current) {
             if (ended) resumingRef.current = false;

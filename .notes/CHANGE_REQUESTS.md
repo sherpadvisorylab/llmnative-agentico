@@ -65,6 +65,57 @@
 | [CR-057](#cr-057--workflow-e-trigger-come-pacchetti-dellapp-attivazione-per-organizzazione-esiti-nel-registro) | Workflow e trigger come pacchetti dell'app, attivazione per organizzazione, esiti nel registro | Alta | CR-056, runner 2.9.0 | 🔄 |
 | [CR-058](#cr-058--i-risultati-dei-pacchetti-dellapp-arrivano-dove-arrivano-quelli-del-browser) | I risultati dei pacchetti dell'app arrivano dove arrivano quelli del browser | Alta | CR-055, CR-056, CR-057 | 🔄 |
 | [CR-059](#cr-059--workflow-che-preparano-il-container-dellagente-gruppi-fallimenti-consecutivi) | Workflow che preparano il container dell'agente, gruppi, fallimenti consecutivi | Alta | CR-057, runner 2.10.0 | ✅ rilasciata (0.69.0) |
+| [CR-060](#cr-060--sotto-agenti-in-linea-nella-chat-e-menu-con-) | Sotto agenti in linea nella chat e menu con "/" | Alta | CR-033, CR-056, CR-006 | 🔄 |
+
+---
+
+## CR-060 — Sotto agenti in linea nella chat e menu con "/"
+
+**Stato:** 🔄 rilasciata in 0.70.0 (13/12/2026); da verificare nel CMS e nel CRM
+**Priorità:** Alta
+**Dipende da:** CR-033 (sessione e passi), CR-055/056/058 (pacchetti in chat, scheda del run, destinazioni), CR-006 (comandi con `/`)
+**Issue:** [#43](https://github.com/sherpadvisorylab/llmnative-agentico/issues/43)
+
+### Motivazione
+
+Nelle prove con i runner (registrazione reale) la chat di Agentico chiama un sotto agente e **cambia schermata**: il
+sotto agente diventa un passo che prende il pannello (CR-033), con il suo titolo e un pulsante *Torna alla chat*, e la
+sessione riprende solo quando il passo finisce. I chatbot principali fanno diversamente: il sotto agente è una
+**chiamata a strumento** dentro la conversazione, una scheda in linea mostra cosa fa e il suo esito, e l'esito torna al
+modello della chat, che continua a rispondere. Inoltre manca un modo diretto per scegliere un sotto agente: digitare `/`
+nella chat principale.
+
+### Scope
+
+1. **Agenti sul runner in linea.** Lo strumento dell'orchestratore di un agente sul runner (un pacchetto: di un'altra
+   app o dell'app stessa) **lo esegue** invece di preparare un passaggio:
+   - la scheda del run (CR-056/058) compare subito nella chat e lo segue da sola (passi, scritture da approvare,
+     esito, destinazioni);
+   - l'esito (stato, risultato, motivo o errore) torna al modello come risultato dello strumento, nello stesso turno;
+     il modello continua la conversazione;
+   - nessun cambio di schermata, nessun *Torna alla chat*.
+   Gli strumenti ricevono un secondo argomento `execute(input, { card, signal })`: `card` mostra o aggiorna la scheda
+   della chiamata mentre lavora (compatibile: chi non lo usa non cambia).
+2. **Menu con `/` nella chat principale.** Digitando `/` il compositore elenca i sotto agenti offerti alla persona
+   (dell'app e delle altre app accesi per l'organizzazione), con nome e app. Scelto uno, il messaggio inizia con
+   `/<id>` e il resto è la richiesta: l'orchestratore lo carica per la sessione e lo chiama.
+3. **I sotto agenti del browser** (con un proprio report o componenti della pagina, e quelli conversazionali, CR-007)
+   restano passi della sessione come in CR-033: hanno una propria interfaccia (selezione, editor, componente aperto).
+
+### Fuori scope
+
+- Portare in linea i sotto agenti del browser con report e componenti (CR futura).
+- Lanci in background (CR-056): invariati.
+
+### Criteri di accettazione
+
+1. **AC1:** In chat, chiedere un agente sul runner mostra la sua scheda in linea mentre lavora; a fine run la scheda ha
+   esito e destinazioni e il modello risponde nello stesso turno usando il risultato. Il pannello resta sulla chat.
+2. **AC2:** Un run con scritture da approvare aspetta la decisione sulla scheda; deciso, il turno continua.
+3. **AC3:** Un errore o un run annullato tornano al modello come esito dello strumento (nessun passo aperto).
+4. **AC4:** `/` nella chat principale apre il menu dei sotto agenti offerti; sceglierne uno e inviare lo chiama.
+5. **AC5:** Un sotto agente del browser con report si apre ancora come passo (CR-033).
+6. **AC6:** Test unitari (strumento in linea, esito al modello, menu); tsc, build e vitest puliti.
 
 ---
 
