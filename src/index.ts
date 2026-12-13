@@ -32,7 +32,7 @@ export {
 } from './domain/messageParts';
 export type { SubagentCommand, SubagentManifest, SubagentComponentContext } from './domain/subagentManifest';
 export { defineSubagent } from './domain/defineSubagent';
-export { registerSubagents, getSubagentRegistry, findSubagentManifest, subagentAppOptions, getChatSubagents, registerPackageDestination, type SubagentAppOptions } from './domain/subagentRegistry';
+export { registerSubagents, getSubagentRegistry, findSubagentManifest, subagentAppOptions, getChatSubagents, registerPackageDestination, slashNameOf, type SubagentAppOptions } from './domain/subagentRegistry';
 export { chatPackageId, reloadChatPackages } from './domain/chatPackages';
 export { zodOfAgentSchema } from './domain/agentSchemaZod';
 export { subagentSpec, subagentFingerprint } from './domain/subagentSpec';

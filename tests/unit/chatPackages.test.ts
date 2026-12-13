@@ -160,6 +160,19 @@ describe('the packages of other apps in the chat', () => {
         expect(await failing.execute({ text: 'x' })).toEqual({ status: 'error', error: 'Failed: runner down' });
     });
 
+    it('CR-060: in the menu "/" a package is app/agent, chosen by that name or by its id; a sub agent may name its levels', async () => {
+        const { chosenSubagent } = await import('../../src/presentation/slashSubagents');
+        const { slashNameOf } = await import('../../src/domain/subagentRegistry');
+        registerSubagents([{ ...own, id: 'playbook__delivery__alex', slashName: 'playbook/delivery/alex' } as SubagentManifest]);
+        setChatPackages(state, client(), labels);
+        expect(slashNameOf('crm__classifier')).toBe('crm/classifier');
+        expect(chosenSubagent('/crm/classifier sort this')).toBe('crm__classifier');
+        expect(chosenSubagent('/crm__classifier sort this')).toBe('crm__classifier');
+        expect(slashNameOf('playbook__delivery__alex')).toBe('playbook/delivery/alex');
+        expect(chosenSubagent('/playbook/delivery/alex review #3')).toBe('playbook__delivery__alex');
+        expect(chosenSubagent('/crm/nope x')).toBeUndefined();
+    });
+
     it('CR-060: a result to read: plain values on a line, rows as a table, the rest as indented JSON', () => {
         const text = fieldsText({ total: 2, rows: [{ from: '/a', to: '/b|c' }, { from: '/x', to: '/y' }], meta: { deep: { n: 1 } } });
         expect(text).toContain('- **total**: 2');

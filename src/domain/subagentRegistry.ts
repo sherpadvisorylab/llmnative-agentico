@@ -96,6 +96,11 @@ export function setPackageSubagents(manifests: ReadonlyArray<SubagentManifest<an
 }
 
 /** CR-058: whether a subagent is an agent on the runner (a package), not one of the browser. */
+/** CR-060: the name of a sub agent in the menu "/": its own, else the one of its package (`cms/redirects`), else its id. */
+export function slashNameOf(id: string): string {
+    return findSubagentManifest(id)?.slashName || packageNames[id] || id;
+}
+
 export const isPackageSubagent = (id: string) => Boolean(packageNames[id]) && packageSubagents.some((manifest) => manifest.id === id);
 
 /**

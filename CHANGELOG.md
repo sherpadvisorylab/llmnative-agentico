@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.70.1] - 2026-12-13
+
+### Changed (CR-060)
+- The menu "/" names a sub agent with "/" between app and agent (`/cms/redirects`), never the id of the tools of the
+  model (`cms__redirects`); a message is chosen by that name or by the id. `SubagentManifest.slashName` gives a name
+  with more levels (`playbook/software_delivery/alex_reviewer`); `slashNameOf(id)`.
+- The sub agents are one section of "/" (*Sub agents*), and the button of the composer has the icon `/`.
+
 ## [0.70.0] - 2026-12-13
 
 ### Added (CR-060)

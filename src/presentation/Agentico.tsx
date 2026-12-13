@@ -163,7 +163,7 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
             actions={task.composerActions}
             commands={task.composerCommands}
             // CR-060: in the main chat the commands are the sub agents: a button opens them too (framework CR-165).
-            {...(task.id === ORCHESTRATOR_TASK_ID ? { commandsButton: { label: t.slashSubagents, icon: 'bot' } } : {})}
+            {...(task.id === ORCHESTRATOR_TASK_ID ? { commandsButton: { label: t.slashSubagents } } : {})}
             onModelChange={agent.setSelectedModel}
             modelPlaceholder={t.selectModelPlaceholder}
             minHeight={44}
@@ -211,7 +211,7 @@ function AgenticoStarterComposer() {
             onSubmit={handleSubmit}
             attachments
             commands={commands}
-            commandsButton={{ label: t.slashSubagents, icon: 'bot' }}
+            commandsButton={{ label: t.slashSubagents }}
             models={[...(harness?.models() ?? []), ...flattenModelOptions(modelsByProvider)]}
             selectedModel={selectedModel}
             onModelChange={setSelectedModel}

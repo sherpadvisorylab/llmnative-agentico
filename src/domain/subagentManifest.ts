@@ -203,6 +203,12 @@ export interface SubagentManifest<TParams = any, TContext = any, TResult = any> 
      * one page only (e.g. the design of the project open there). Absent = offered everywhere. */
     onlyWhenAnchored?: boolean;
     /**
+     * CR-060: its name in the menu "/" of the chat, with "/" between its levels (`playbook/software_delivery/alex_reviewer`).
+     * Absent: the name of its package (`cms/redirects`), else its id. The id stays what the tools of the model are named
+     * from (no "/" there).
+     */
+    slashName?: string;
+    /**
      * CR-055: the handoff gives `toParams` the command too, as `{ command, input }` (an agent with several commands that
      * runs elsewhere, e.g. a package on the runner). Absent: the input of the command, as before.
      */
