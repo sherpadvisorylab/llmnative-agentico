@@ -173,6 +173,26 @@ describe('the packages of other apps in the chat', () => {
         expect(chosenSubagent('/crm/nope x')).toBeUndefined();
     });
 
+    it('CR-060: an agent of a workflow only (chat: false) is no sub agent of the chat; one of the app may run in line', async () => {
+        setChatPackages({ ...state, packages: [...state.packages, view({ name: 'crm/worker', label: 'Worker', chat: false })] }, client(), labels);
+        expect(findSubagentManifest('crm__worker')).toBeUndefined();
+        expect(findSubagentManifest('crm__classifier')).toBeDefined();
+        const cards: unknown[] = [];
+        const role = {
+            ...own, id: 'playbook__delivery__alex', inline: true,
+            commands: [{ name: 'turn', summary: 'A turn', inputSchema: z.object({ issue: z.number() }), outputSchema: z.object({}), describeOutput: () => '' }],
+            definition: { ...own.definition, executor: { turn: async ({ params, onCard }: any) => { onCard?.({ id: 'c1', title: 'Alex' }); return { text: 'Moved on.', result: { issue: params.issue, next: 'tes' } }; } } },
+        } as SubagentManifest;
+        registerSubagents([role]);
+        const definition = createOrchestratorAgentDefinition(orchestratorLabels);
+        const params = { userGoal: 'review', pageContext: null, scopedSubagentId: null };
+        const context = definition.buildContext(params) as OrchestratorAgentContext;
+        const tool = definition.getTools!(params, context).find((item) => item.name === 'playbook__delivery__alex_turn')!;
+        expect(await tool.execute({ issue: 377 }, { card: (card) => cards.push(card), signal: new AbortController().signal })).toEqual({ status: 'ok', result: { issue: 377, next: 'tes' }, reason: 'Moved on.' });
+        expect(cards).toEqual([{ id: 'c1', title: 'Alex' }]);
+        expect(context.handoff.current).toBeNull();
+    });
+
     it('CR-060: a result to read: plain values on a line, rows as a table, the rest as indented JSON', () => {
         const text = fieldsText({ total: 2, rows: [{ from: '/a', to: '/b|c' }, { from: '/x', to: '/y' }], meta: { deep: { n: 1 } } });
         expect(text).toContain('- **total**: 2');

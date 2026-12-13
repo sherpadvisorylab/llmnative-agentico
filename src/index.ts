@@ -33,7 +33,7 @@ export {
 export type { SubagentCommand, SubagentManifest, SubagentComponentContext } from './domain/subagentManifest';
 export { defineSubagent } from './domain/defineSubagent';
 export { registerSubagents, getSubagentRegistry, findSubagentManifest, subagentAppOptions, getChatSubagents, registerPackageDestination, slashNameOf, type SubagentAppOptions } from './domain/subagentRegistry';
-export { chatPackageId, reloadChatPackages } from './domain/chatPackages';
+export { chatPackageId, reloadChatPackages, followRun, runCard, runCardData, getChatPackagesClient, type ChatRunCardData, type ChatPackagesClient } from './domain/chatPackages';
 export { zodOfAgentSchema } from './domain/agentSchemaZod';
 export { subagentSpec, subagentFingerprint } from './domain/subagentSpec';
 export { registerCrossAgentTools, createCrossAgentTools, type CrossAgentToolContext, type CrossAgentToolFactory } from './domain/crossAgentTools';

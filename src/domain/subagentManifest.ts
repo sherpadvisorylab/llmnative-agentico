@@ -209,6 +209,12 @@ export interface SubagentManifest<TParams = any, TContext = any, TResult = any> 
      */
     slashName?: string;
     /**
+     * CR-060: a sub agent of the app that runs in line in the chat, as an agent on the runner: its executor gives one
+     * answer, its card (`onCard`) shows in the chat while it works, and the model hears its outcome in the same turn.
+     * Absent: a sub agent of the app is a step of the session (CR-033).
+     */
+    inline?: boolean;
+    /**
      * CR-055: the handoff gives `toParams` the command too, as `{ command, input }` (an agent with several commands that
      * runs elsewhere, e.g. a package on the runner). Absent: the input of the command, as before.
      */

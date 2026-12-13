@@ -60,6 +60,9 @@ export interface AgentPackage {
     tools?: string[];
     /** CR-056: its skills, by name: the text of `skills/<name>/SKILL.md`. */
     skills?: Record<string, string>;
+    /** CR-060 (runner 2.12): `false` = an agent of a workflow only (it works in the container its workflow prepares):
+     * no chat offers it. Absent = offered. */
+    chat?: false;
 }
 
 /** CR-056: the tools an agent of the runner may use at most. */
@@ -228,7 +231,7 @@ export function packageFiles(pkg: AppPackage): Array<{ path: string; data: strin
         return [{ path: 'agentico.json', data: JSON.stringify(manifest, null, 2) }, ...Object.entries(files).map(([path, data]) => ({ path, data }))];
     }
     const commands = pkg.commands.map(({ instruction, ...command }) => ({ ...command, instruction: `prompts/${command.name}.md` }));
-    const manifest = { kind: 'agent', name: pkg.name, version: pkg.version, label: pkg.label, description: pkg.description, execution: pkg.execution ?? 'model', defaults: pkg.defaults ?? {}, commands, tools: pkg.tools ?? [] };
+    const manifest = { kind: 'agent', name: pkg.name, version: pkg.version, label: pkg.label, description: pkg.description, execution: pkg.execution ?? 'model', defaults: pkg.defaults ?? {}, commands, tools: pkg.tools ?? [], ...(pkg.chat === false ? { chat: false } : {}) };
     return [
         { path: 'agentico.json', data: JSON.stringify(manifest, null, 2) },
         ...pkg.commands.map((command) => ({ path: `prompts/${command.name}.md`, data: command.instruction })),
@@ -331,6 +334,8 @@ export interface PackageView {
     writes: boolean;
     /** CR-056: an agent `harness` (it works with its tools on the runner). */
     execution?: 'model' | 'harness';
+    /** CR-060: an agent of a workflow only: no chat offers it. */
+    chat?: false;
     /** CR-056: the tools of an agent, `<owner>/<name>`. CR-057: those a workflow needs besides its agents'. */
     tools?: string[];
     /** CR-057: the agents of a workflow, `<owner>/<name>`. */

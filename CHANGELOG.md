@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.71.0] - 2026-12-13
+
+### Added (CR-060)
+- An agent of a workflow only: `AgentPackage.chat: false` (runner 2.12) is written in its manifest and kept in
+  `PackageView.chat`; no chat offers it as a sub agent.
+- `SubagentManifest.inline`: a sub agent of the app with an executor runs in line in the chat as an agent on the
+  runner does (its card at once, its outcome to the model in the same turn), e.g. a role of a workflow run through it.
+- Exported for the hosts: `followRun`, `runCard`, `runCardData`, `getChatPackagesClient`, `ChatRunCardData`,
+  `ChatPackagesClient`.
+
 ## [0.70.1] - 2026-12-13
 
 ### Changed (CR-060)

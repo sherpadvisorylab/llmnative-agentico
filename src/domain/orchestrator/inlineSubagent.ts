@@ -16,9 +16,12 @@ export const inlineOutcomeSchema = z.object({
 });
 export type InlineOutcome = z.infer<typeof inlineOutcomeSchema>;
 
-/** Whether a sub agent runs in line: an agent on the runner with one answer (not a chat of its own). */
+/**
+ * Whether a sub agent runs in line: one answer (not a chat of its own) from an executor — an agent on the runner, or a
+ * sub agent of the app that says `inline` (e.g. a role of a workflow, run through it).
+ */
 export function runsInline(manifest: SubagentManifest<any, any, any>): boolean {
-    return isPackageSubagent(manifest.id) && Boolean(manifest.definition.executor) && !manifest.definition.conversational;
+    return (isPackageSubagent(manifest.id) || manifest.inline === true) && Boolean(manifest.definition.executor) && !manifest.definition.conversational;
 }
 
 /** Runs a sub agent in line with the parameters the orchestrator collected; its card shown once, as it starts. */

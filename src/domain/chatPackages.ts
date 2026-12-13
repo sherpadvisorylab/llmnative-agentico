@@ -387,8 +387,9 @@ export function setChatPackages(state: PackagesState | null, client: ChatPackage
     current = client;
     // CR-056: an agent "harness" needs runs that wait for a person, followed by their stream (runner 2.8).
     const offered = client ? chatPackagesOf(state).filter((pkg) => pkg.execution !== 'harness' || Boolean(client.launch)) : [];
-    const agents = offered.filter((pkg) => pkg.kind === 'agent' && pkg.commands?.length).map((pkg) => packageSubagent(pkg, client!, labels));
-    const offeredAgents = offered.filter((pkg) => pkg.kind === 'agent');
+    // CR-060: an agent of a workflow only (`chat: false`) is never a sub agent of the chat.
+    const agents = offered.filter((pkg) => pkg.kind === 'agent' && pkg.commands?.length && pkg.chat !== false).map((pkg) => packageSubagent(pkg, client!, labels));
+    const offeredAgents = offered.filter((pkg) => pkg.kind === 'agent' && pkg.chat !== false);
     setPackageSubagents(agents, Object.fromEntries(offeredAgents.map((pkg) => [chatPackageId(pkg.name), pkg.name])), offeredAgents.filter((pkg) => pkg.own).map((pkg) => chatPackageId(pkg.name)));
     tools = offered.filter((pkg) => pkg.kind === 'tool').map((pkg) => packageTool(pkg, client!, labels));
     version++;
