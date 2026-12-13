@@ -196,6 +196,16 @@ function PackageModal({ t, pkg, editable, onSaved, onClose }: {
                         <p className="text-xs text-muted-foreground">{t.packagesActiveHelp}</p>
                     </Form>
                 )}
+                {/* Next to the switch, where the person looks when saving: a confirmation to give, or why it was refused. */}
+                {confirming && (
+                    <Alert variant="warning">
+                        <div className="flex flex-col gap-2">
+                            <span>{confirming.text}</span>
+                            <span><ActionButton variant="outline-secondary" label={confirming.on ? t.packagesConfirmOn : t.packagesConfirm} onClick={() => { void save(true); }} /></span>
+                        </div>
+                    </Alert>
+                )}
+                {errors.length > 0 && <Alert variant="danger">{errors.map((error, i) => <p key={i} className="text-sm">{error}</p>)}</Alert>}
                 {pkg.config && pkg.config.length > 0 && (
                     <section className="flex flex-col gap-2" data-section="config">
                         {section(t.packagesConfig)}
@@ -241,15 +251,6 @@ function PackageModal({ t, pkg, editable, onSaved, onClose }: {
                         <FieldTable t={t} fields={fieldsOf(pkg.outputSchema as Record<string, unknown>)} />
                     </section>
                 )}
-                {confirming && (
-                    <Alert variant="warning">
-                        <div className="flex flex-col gap-2">
-                            <span>{confirming.text}</span>
-                            <span><ActionButton variant="outline-secondary" label={confirming.on ? t.packagesConfirmOn : t.packagesConfirm} onClick={() => { void save(true); }} /></span>
-                        </div>
-                    </Alert>
-                )}
-                {errors.map((error, i) => <p key={i} className="text-sm text-destructive">{error}</p>)}
             </div>
         </Modal>
     );

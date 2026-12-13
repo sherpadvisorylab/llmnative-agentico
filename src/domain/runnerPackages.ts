@@ -391,10 +391,12 @@ export interface PackageSyncReport {
 export const activationKey = (kind: PackageKind, name: string) => `${kind}:${name}`;
 
 /**
- * Whether a package is active for an organization: its choice when it made one, else on for the packages of the app
- * and off for those of the others.
+ * Whether a package is active for an organization: its choice when it made one, else on for the agents and tools of
+ * the app and off for those of the others. A workflow starts by itself: it is on only once switched on (a workflow of
+ * the app on by default would be given to the runner before its configuration, and the runner refuses the whole list).
  */
 export function isActive(kind: PackageKind, name: string, app: string, choices: Record<string, boolean>): boolean {
     const chosen = choices[activationKey(kind, name)];
-    return typeof chosen === 'boolean' ? chosen : name.startsWith(`${app}/`);
+    if (typeof chosen === 'boolean') return chosen;
+    return kind !== 'workflow' && name.startsWith(`${app}/`);
 }

@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.69.3] - 2026-12-13
+
+### Fixed
+- A workflow is off until someone switches it on, those of the app too (`isActive`). On by default, a workflow of the
+  app still missing its configuration was given to the runner with every switch of the organization: the runner refused
+  the whole list (`workflow-incomplete`) and no package could be switched on.
+- The window of a package says next to its switch why a save was refused or what to confirm (it was at the bottom,
+  out of sight).
+- The settings of Agentico have one scrollbar: the box of the tab no longer scrolls around the pane of the framework.
+
 ## [0.69.2] - 2026-12-12
 
 ### Fixed

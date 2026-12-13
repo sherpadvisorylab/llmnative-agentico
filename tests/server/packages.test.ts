@@ -7,7 +7,7 @@ import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { RunnerError, type RunnerPackage, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord, type RunnerRunRequest } from '@llmnative/runner/client';
 import {
-    agentPackageOf, checkPackage, createAgenticoServer, defineToolPackage, defineWorkflowPackage, memoryStores, packPackage, packageFiles, packageVersion,
+    agentPackageOf, checkPackage, createAgenticoServer, isActive, defineToolPackage, defineWorkflowPackage, memoryStores, packPackage, packageFiles, packageVersion,
     type AgentPackage, type AgentSpec, type AgenticoIdentity, type AppPackage, type RunnerConnection,
 } from '../../src/server';
 
@@ -567,6 +567,28 @@ describe('CR-056: runs on the runner without waiting', () => {
         const at = await launch(cms);
         expect(at.json.run).toMatchObject({ status: 'ok', result: { kind: 'lead' } });
         expect(await rowOf(cms, at.json.run.activityId)).toMatchObject({ status: 'ok' });
+    });
+});
+
+describe('a workflow of the app is off until switched on', () => {
+    it('isActive: agents and tools of the app on, those of others off, every workflow off; a choice wins', () => {
+        expect(isActive('agent', 'cms/classifier', 'cms', {})).toBe(true);
+        expect(isActive('tool', 'crm/summarize', 'cms', {})).toBe(false);
+        expect(isActive('workflow', 'cms/triage', 'cms', {})).toBe(false);
+        expect(isActive('workflow', 'cms/triage', 'cms', { 'workflow:cms/triage': true })).toBe(true);
+    });
+
+    it('a package of another app switches on while a workflow of the app still misses its configuration', async () => {
+        const runner = fakeRunner();
+        const cms = serverOf('cms', runner, { code: [classifier], packages: [sitemap(), triage()] });
+        const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+        await cms.server.fleet('cms').assign('acme', entry.id);
+        const state = (await cms.call(cms.admin, 'GET', '/packages')).json;
+        expect(state.packages.find((item: any) => item.name === 'cms/triage').active).toBe(false);
+        await cms.call(cms.admin, 'PUT', '/packages/config/cms/read_sitemap', { values: { token: 't' } });
+        const on = await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'agent', name: 'cms/classifier', active: true });
+        expect(on.status).toBe(200);
+        expect(runner.active.get('acme')?.workflows).toEqual([]);
     });
 });
 
