@@ -4,7 +4,7 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import type { EditorCommand } from '@llmnative/react';
 import { chatPackagesVersion, subscribeChatPackages } from '../domain/chatPackages';
-import { getChatSubagents, slashNameOf } from '../domain/subagentRegistry';
+import { findSubagentManifest, getChatSubagents, slashNameOf } from '../domain/subagentRegistry';
 import { useAgenticoI18n } from '../i18n';
 import { useAgentico } from './AgenticoContext';
 
@@ -15,10 +15,24 @@ export function chosenSubagent(text: string): string | undefined {
     return getChatSubagents().find((manifest) => slashNameOf(manifest.id) === name || manifest.id === name)?.id;
 }
 
-/** The commands of "/": one per sub agent offered to the person; `onChoose` hears the one chosen. */
+/** A message that starts with "/<name>" of a sub agent: that sub agent (its label) and the rest of the message. */
+export function slashPrefixOf(text: string): { id: string; name: string; label: string; rest: string } | null {
+    const id = chosenSubagent(text);
+    if (!id) return null;
+    const rest = text.trim().replace(/^\/\S+\s*/, '');
+    return { id, name: slashNameOf(id), label: findSubagentManifest(id)?.label ?? slashNameOf(id), rest };
+}
+
+/** The text sent for a message with a sub agent chosen in the composer: "/<name> " before it, as the model reads it. */
+export const withSlashChoice = (text: string, choice: string | null) => (choice ? `/${slashNameOf(choice)} ${text}` : text);
+
+/**
+ * The commands of "/": one per sub agent offered to the person; `onChoose` hears the one chosen. The one chosen is a
+ * badge of the composer (`slashChoice`), not text: what was typed after "/" goes away.
+ */
 export function useSlashSubagents(onChoose?: (id: string) => void): EditorCommand[] {
     const t = useAgenticoI18n();
-    const { chatAgentsOff } = useAgentico();
+    const { chatAgentsOff, setSlashChoice } = useAgentico();
     const version = useSyncExternalStore(subscribeChatPackages, chatPackagesVersion);
     return useMemo(() => getChatSubagents()
         .filter((manifest) => !manifest.onlyWhenAnchored && !chatAgentsOff.includes(manifest.id))
@@ -30,8 +44,9 @@ export function useSlashSubagents(onChoose?: (id: string) => void): EditorComman
             // One section of "/": other commands may come in their own.
             group: t.slashSubagents,
             handler: () => {
+                setSlashChoice(manifest.id);
                 onChoose?.(manifest.id);
-                return `/${slashNameOf(manifest.id)} `;
+                return '';
             },
         })),
         // eslint-disable-next-line react-hooks/exhaustive-deps

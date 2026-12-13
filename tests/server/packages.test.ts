@@ -217,6 +217,8 @@ function fakeRunner() {
                     return { runId, status: 'queued' as const };
                 }
                 if (request.kind === 'tool') return { runId: 'run_t', status: 'ok', output: { summary: `short: ${String(request.input.text)}` } };
+                // An agent written as a package may answer its own object, no envelope.
+                if ((request.input as Record<string, unknown>)?.plain === true) return { runId: 'run_p', status: 'ok', output: { issue: 4, left: true, next: '' } };
                 return { runId: 'run_a', status: 'ok', output: { confidence: 0.9, reason: 'a quote', result: { kind: 'lead' } }, usage: { inputTokens: 10, outputTokens: 3 }, paidBy: { provider: 'claude-code', account: 't:a1', kind: 'subscription' }, model: 'sonnet' };
             },
             async getRun(runId) {
@@ -422,6 +424,9 @@ describe('packages on the runner', () => {
         expect(runner.runs).toEqual([]);
         const there = await cms.call(cms.member, 'POST', '/agents/classifier/classify', { input: { subject: 'Quote' }, options: { where: 'runner' } });
         expect(there.json.run).toMatchObject({ status: 'ok', agent: 'cms/classifier', result: { kind: 'lead' }, confidence: 0.9, reason: 'a quote', usage: { model: 'sonnet', inputTokens: 10 } });
+        // Its own object, not an envelope: that is its result.
+        const plain = await cms.call(cms.member, 'POST', '/agents/classifier/classify', { input: { subject: 'Quote', plain: true }, options: { where: 'runner' } });
+        expect(plain.json.run).toMatchObject({ status: 'ok', result: { issue: 4, left: true, next: '' } });
         expect(runner.runs[0].request).toMatchObject({ kind: 'agent', name: 'cms/classifier', command: 'classify' });
     });
 

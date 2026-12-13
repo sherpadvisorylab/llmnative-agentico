@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.71.1] - 2026-12-13
+
+### Fixed
+- The result of an agent on the runner that answers its own object, not the envelope (`{ issue, left, next, summary }`
+  of an agent written as a package): that object is its result (it was lost, the card of the run empty).
+
+### Changed (CR-060)
+- The sub agent chosen with "/" is a badge of the composer (its label, with ×), not text: the message carries
+  "/<name>" for the model, and the chat shows it as a badge before the request.
+
 ## [0.71.0] - 2026-12-13
 
 ### Added (CR-060)

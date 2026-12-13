@@ -906,7 +906,7 @@ export function createPackages(deps: {
         return { ...base, writes: manifest.effect === 'write', runtime: manifest.runtime, inputSchema: manifest.inputSchema as PackageView['inputSchema'], outputSchema: manifest.outputSchema as PackageView['outputSchema'], ...(manifest.config.length ? { config: manifest.config } : {}) };
     }
 
-    /** A run of the runner as Agentico says one: an agent answers in its envelope (confidence, reason, result). */
+    /** A run of the runner as Agentico says one: an agent answers in its envelope (confidence, reason, result), or its own object. */
     function runOf(given: { kind: PackageKind; name: string; request: AgentRunRequest }, ran: RunnerRun, durationMs: number): AgentRun {
         const usage = {
             ...(ran.model ? { model: ran.model } : {}),
@@ -923,10 +923,13 @@ export function createPackages(deps: {
         const status = ran.status === 'below-threshold' ? 'below-threshold' : 'ok';
         if (given.kind === 'tool') return { ...base, status, result: ran.output };
         const output = (ran.output ?? {}) as Record<string, unknown>;
+        // An agent made from the registry answers in the envelope; one written as a package may answer its own object
+        // (`{ issue, left, next, summary }`): then that is its result.
+        const enveloped = 'result' in output && ('confidence' in output || 'reason' in output);
         return {
             ...base,
             status,
-            result: output.result,
+            result: enveloped ? output.result : ran.output,
             ...(typeof output.confidence === 'number' ? { confidence: output.confidence } : {}),
             ...(typeof output.reason === 'string' ? { reason: output.reason } : {}),
         };

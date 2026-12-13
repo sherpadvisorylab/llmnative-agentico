@@ -229,6 +229,9 @@ interface AgenticoContextValue {
     /** The subagents the chat of the organization does not offer (its admin turns them off), and how to change them here. */
     chatAgentsOff: string[];
     setChatAgentsOff: (off: string[]) => void;
+    /** CR-060: the sub agent chosen with "/" for the next message (a badge in the composer), or none. */
+    slashChoice: string | null;
+    setSlashChoice: (id: string | null) => void;
     /** CR-018: the person using the panel (<AgenticoProvider person>): the author of their messages. */
     person: ChatAuthor | null;
     /** CR-019: where the panel reads what happened around a chat (<AgenticoProvider threadEvents>). */
@@ -570,6 +573,7 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
     const settingsBackend = settings?.backend;
     // The subagents the chat of the organization does not offer, read once from the server of Agentico.
     const [chatAgentsOff, setChatAgentsOff] = useState<string[]>([]);
+    const [slashChoice, setSlashChoice] = useState<string | null>(null);
     useEffect(() => {
         if (!settingsBackend?.chatAgents) return undefined;
         let live = true;
@@ -746,7 +750,7 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
 
     const value = useMemo(
         () => ({
-            scope, route, routing, chatAgentsOff, setChatAgentsOff, person, threadEvents, compose, draft, task, isOpen, openTask, closeTask, toggleOpen, pendingGoal, startOrchestrator,
+            scope, route, routing, chatAgentsOff, setChatAgentsOff, slashChoice, setSlashChoice, person, threadEvents, compose, draft, task, isOpen, openTask, closeTask, toggleOpen, pendingGoal, startOrchestrator,
             pageContext, pageContextCard, setPageContext, scopedSubagentId, pendingScopedSubagentId,
             componentAnchors, anchoredUserMessages, registerComponentAnchor,
             openPanel, pendingExtraDestinations, pendingFollowUp,
@@ -756,7 +760,7 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
             pendingResumeWithAI, resumeWithAIRunId, resumeWithAI,
             startSubagent, pendingStart, startRunId,
         }),
-        [scope, route, routing, chatAgentsOff, person, threadEvents, compose, draft, task, isOpen, openTask, closeTask, toggleOpen, pendingGoal, startOrchestrator, pageContext, pageContextCard, setPageContext, scopedSubagentId, pendingScopedSubagentId, componentAnchors, anchoredUserMessages, registerComponentAnchor, openPanel, pendingExtraDestinations, pendingFollowUp, pendingAttachments, pendingModel, orchestratorRunId, pendingCarryOver, commitEntityChat, resumeEntityChat, pendingResume, resumeRunId, dismissForeignTask, closeCurrentTask, inSession, pendingManualEntry, manualEntryRunId, startManualEntry, pendingResumeWithAI, resumeWithAIRunId, resumeWithAI, startSubagent, pendingStart, startRunId],
+        [scope, route, routing, chatAgentsOff, slashChoice, person, threadEvents, compose, draft, task, isOpen, openTask, closeTask, toggleOpen, pendingGoal, startOrchestrator, pageContext, pageContextCard, setPageContext, scopedSubagentId, pendingScopedSubagentId, componentAnchors, anchoredUserMessages, registerComponentAnchor, openPanel, pendingExtraDestinations, pendingFollowUp, pendingAttachments, pendingModel, orchestratorRunId, pendingCarryOver, commitEntityChat, resumeEntityChat, pendingResume, resumeRunId, dismissForeignTask, closeCurrentTask, inSession, pendingManualEntry, manualEntryRunId, startManualEntry, pendingResumeWithAI, resumeWithAIRunId, resumeWithAI, startSubagent, pendingStart, startRunId],
     );
 
     return (

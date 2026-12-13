@@ -32,8 +32,10 @@ const manifest = (id: string, label: string, extra: Record<string, unknown> = {}
 }) as never;
 
 let commands: EditorCommand[] | undefined;
+let choice: string | null = null;
 function Probe() {
-    const { startOrchestrator, task } = useAgentico();
+    const { startOrchestrator, task, slashChoice } = useAgentico();
+    choice = slashChoice;
     useEffect(() => { startOrchestrator('Hi'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
     commands = task?.composerCommands;
     return null;
@@ -50,7 +52,7 @@ afterEach(() => {
 });
 
 describe('CR-060: the menu with "/" in the main chat', () => {
-    it('lists the sub agents the person may call; one chosen is written as /<id>', async () => {
+    it('lists the sub agents the person may call; the one chosen is a badge of the composer, not text', async () => {
         render(
             <I18nProvider>
                 <AgenticoProvider scope={{ id: 'acme', dataProvider: {} } as never}>
@@ -62,7 +64,8 @@ describe('CR-060: the menu with "/" in the main chat', () => {
         await waitFor(() => expect(commands?.length).toBeGreaterThan(0));
         // One for a page only (onlyWhenAnchored) is not in the menu.
         expect(commands!.map((command) => [command.name, command.description])).toEqual([['liquid', 'Liquid importer']]);
-        expect(await commands![0].handler!({ value: '/li', textBeforeCaret: '/li', textAfterCaret: '', trigger: '/', query: 'li' })).toBe('/liquid ');
+        expect(await commands![0].handler!({ value: '/li', textBeforeCaret: '/li', textAfterCaret: '', trigger: '/', query: 'li' })).toBe('');
+        await waitFor(() => expect(choice).toBe('liquid'));
     });
 
     it('a message that starts with /<id> of a sub agent chose it; any other does not', async () => {
@@ -71,5 +74,9 @@ describe('CR-060: the menu with "/" in the main chat', () => {
         expect(chosenSubagent('  /liquid')).toBe('liquid');
         expect(chosenSubagent('/unknown hi')).toBeUndefined();
         expect(chosenSubagent('use /liquid')).toBeUndefined();
+        const { slashPrefixOf, withSlashChoice } = await import('../../src/presentation/slashSubagents');
+        expect(withSlashChoice('make a hero', 'liquid')).toBe('/liquid make a hero');
+        expect(withSlashChoice('make a hero', null)).toBe('make a hero');
+        expect(slashPrefixOf('/liquid make a hero')).toEqual({ id: 'liquid', name: 'liquid', label: 'Liquid importer', rest: 'make a hero' });
     });
 });

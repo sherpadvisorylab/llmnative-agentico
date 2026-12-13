@@ -1,3 +1,4 @@
+import { slashPrefixOf } from './slashSubagents';
 import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AgenticoNavigateContext } from './AgenticoContext';
 import { ActionButton, Badge, Card, ChatMarkdown, ChatQuestions, ChatReasoning, Code, Icon, Identicon, ImageAvatar, LoadingButton, Modal, Tree, interpolate } from '@llmnative/react';
@@ -300,6 +301,7 @@ function UserMessageBubble({ entry, pinned = true, actions, cut = false, showAut
             </span>
         )
         : null;
+    const slash = slashPrefixOf(entry.detail ?? '');
     const bubble = (wide: boolean) => (
             <div className={`${wide ? 'w-full' : 'max-w-[85%]'} rounded-lg bg-primary/10 text-xs text-foreground`}>
                 <div
@@ -322,7 +324,14 @@ function UserMessageBubble({ entry, pinned = true, actions, cut = false, showAut
                             ))}
                         </div>
                     )}
-                    <DetailContent text={entry.detail ?? ''} />
+                    {/* CR-060: the sub agent the message chose with "/", as a badge; the rest is the request. */}
+                    {slash && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] text-foreground" title={`/${slash.name}`} data-slash-badge="">
+                            <Icon name="bot" size={10} className="shrink-0" />
+                            <span className="max-w-[220px] truncate">{slash.label}</span>
+                        </span>
+                    )}
+                    <DetailContent text={slash ? slash.rest : entry.detail ?? ''} />
                 </div>
                 {overflowing && (
                     // Riquadro cliccabile a sé, non un overlay sopra il testo — un `padding`

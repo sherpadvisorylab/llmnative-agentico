@@ -8,7 +8,8 @@ import { AgenticoResizeHandle } from './AgenticoResizeHandle';
 import { AGENTICO_WIDTH, usePanelWidth, type AgenticoPanelSize } from './panelWidth';
 import { AgenticoToggle } from './AgenticoToggle';
 import { OrchestratorRunner } from './OrchestratorRunner';
-import { useSlashSubagents } from './slashSubagents';
+import { useSlashSubagents, withSlashChoice } from './slashSubagents';
+import { slashNameOf } from '../domain/subagentRegistry';
 import { SubagentRunner } from './SubagentRunner';
 import { ManualEntryRunner } from './ManualEntryRunner';
 import { EarlierSessions } from './EarlierSessions';
@@ -84,7 +85,9 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
         if (editing) setText(editing.detail ?? '');
     }, [editing]);
     // CR-021: a text the host put in the field (an action of an event: "explain the questions of Leo").
-    const { draft } = useAgentico();
+    const { draft, slashChoice, setSlashChoice } = useAgentico();
+    // CR-060: the sub agent chosen with "/" goes with the next message of the main chat (a badge until then).
+    const choice = task.id === ORCHESTRATOR_TASK_ID ? slashChoice : null;
     const draftSeen = useRef(draft?.nonce ?? 0);
     useEffect(() => {
         if (!draft || draft.nonce === draftSeen.current) return;
@@ -103,7 +106,9 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
         if (manualEntry) { manualEntry.onSubmit(payload.text); return; }
         // CR-033: the session follows the page: the message goes with where the person is now.
         const params = task.turnParams?.();
-        void agent.sendMessage(payload.text, { attachments: payload.files, model: payload.model, ...(params ? { params: params as never } : {}) }).then((result) => {
+        const sent = withSlashChoice(payload.text, choice);
+        if (choice) setSlashChoice(null);
+        void agent.sendMessage(sent, { attachments: payload.files, model: payload.model, ...(params ? { params: params as never } : {}) }).then((result) => {
             if (result) onApplied(result);
         });
     };
@@ -135,6 +140,7 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
                 <ActionButton label={t.cancelEdit} variant="link" className="p-0 text-xs" onClick={() => { setText(''); onCancelEdit?.(); }} />
             </div>
         )}
+        {choice && <SlashChoiceBadge id={choice} onRemove={() => setSlashChoice(null)} />}
         {task.loadedTools && task.loadedTools.length > 0 && (
             // CR-033: the tools loaded on request, for the rest of the session (D2), each one can be taken away.
             <div className="mb-2 flex flex-wrap items-center gap-1" data-loaded-tools="">
@@ -154,7 +160,7 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
             placeholder={manualEntry?.prompt ?? t.messagePlaceholder}
             running={running}
             onStop={agent.stop}
-            disabled={!text.trim() || modelRequired}
+            disabled={(!text.trim() && !choice) || modelRequired}
             onSubmit={handleSubmit}
             // On the models of an executor only when it takes files (CR-017).
             attachments={!manualEntry && (agent.remote || onExecutor ? agent.executorAttachments : true)}
@@ -178,8 +184,23 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
  * da cui leggere il catalogo modelli: usa useAIModelCatalog direttamente (stessa fonte dati
  * di useAgent, vedi quel file) cosi la scelta del modello è possibile ANCHE prima che
  * l'orchestratore parta, non solo nei turni di follow-up. */
+/** CR-060: the sub agent chosen with "/" for the next message: its name as a badge, taken away with its ×. */
+function SlashChoiceBadge({ id, onRemove }: { id: string; onRemove: () => void }) {
+    const t = useAgenticoI18n();
+    const label = findSubagentManifest(id)?.label ?? slashNameOf(id);
+    return (
+        <div className="mb-2 flex items-center gap-1" data-slash-choice={id}>
+            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 py-0.5 pl-2 pr-1 text-xs text-foreground" title={`/${slashNameOf(id)}`}>
+                <Icon name="bot" size={12} className="shrink-0" />
+                <span className="max-w-[240px] truncate">{label}</span>
+                <ActionButton icon="x" variant="link" className="p-0" ariaLabel={interpolate(t.unloadTool, { name: label })} title={interpolate(t.unloadTool, { name: label })} onClick={onRemove} />
+            </span>
+        </div>
+    );
+}
+
 function AgenticoStarterComposer() {
-    const { startOrchestrator } = useAgentico();
+    const { startOrchestrator, slashChoice, setSlashChoice } = useAgentico();
     const t = useAgenticoI18n();
     const [text, setText] = useState('');
     // CR-060: "/" chooses a sub agent here too; the session loads it when it starts.
@@ -189,8 +210,10 @@ function AgenticoStarterComposer() {
     const harness = useAgenticoHarness();
 
     const handleSubmit = (payload: { text: string; files: File[]; model: string }) => {
-        if (!payload.text.trim()) return;
-        startOrchestrator(payload.text.trim(), {
+        if (!payload.text.trim() && !slashChoice) return;
+        const goal = withSlashChoice(payload.text.trim(), slashChoice);
+        setSlashChoice(null);
+        startOrchestrator(goal, {
             attachments: payload.files.length > 0 ? payload.files : undefined,
             model: payload.model || undefined,
         });
@@ -203,11 +226,13 @@ function AgenticoStarterComposer() {
     const modelRequired = hasProviders && !selectedModel;
 
     return (
+        <>
+        {slashChoice && <SlashChoiceBadge id={slashChoice} onRemove={() => setSlashChoice(null)} />}
         <Chatbot
             value={text}
             onChange={setText}
             placeholder={t.orchestratorStarterPlaceholder}
-            disabled={!text.trim() || modelRequired}
+            disabled={(!text.trim() && !slashChoice) || modelRequired}
             onSubmit={handleSubmit}
             attachments
             commands={commands}
@@ -219,6 +244,7 @@ function AgenticoStarterComposer() {
             minHeight={44}
             maxHeight={220}
         />
+        </>
     );
 }
 
