@@ -68,7 +68,7 @@ const fakeAdapter = async (provider: string, fields: Record<string, string>): Pr
     async complete(request: unknown) { return { type: 'text', text: `answer to ${String((request as { prompt?: string }).prompt)}` } as never; },
 } as unknown as AIProviderAdapter);
 
-function setup(extra: { tenantOwned?: { runners?: boolean; memories?: boolean }; naming?: 'legacy' | 'organization'; projects?: () => Promise<Array<{ id: string; name?: string }>> } = {}, runnerOptions: { grantNeeded?: string[] } = {}) {
+function setup(extra: { tenantOwned?: { runners?: boolean; memories?: boolean }; memoryKeyCopy?: boolean; naming?: 'legacy' | 'organization'; projects?: () => Promise<Array<{ id: string; name?: string }>> } = {}, runnerOptions: { grantNeeded?: string[] } = {}) {
     const stores = memoryStores();
     const runner = fakeRunner(runnerOptions);
     const fetched: Array<{ url: string; init: RequestInit }> = [];
@@ -373,6 +373,25 @@ describe('the server of Agentico', () => {
         // The last owner removes it, unless a namespace uses it.
         expect((await call(admin, 'DELETE', `/memories/${own.json.memory.id}`)).status).toBe(200);
         expect(await stores.records.get('agentico_memories', own.json.memory.id)).toBeNull();
+    });
+    it('the key of a memory, copied by whoever administers it, only where the host lets it (CR-062)', async () => {
+        const off = setup({ tenantOwned: { runners: true, memories: true } });
+        const kept = await off.call(admin, 'POST', '/memories', { name: 'Acme memory', apiUrl: 'https://memory.test', key: 'mem-key' });
+        expect((await off.call(admin, 'POST', `/memories/${kept.json.memory.id}/key`)).status).toBe(404);
+        expect((await off.call(admin, 'GET', '/me')).json).not.toHaveProperty('memoryKeyCopy');
+
+        const { call, lines } = setup({ tenantOwned: { runners: true, memories: true }, memoryKeyCopy: true });
+        const beta: AgenticoIdentity = { user: { id: 'bob' }, role: 'admin', project: 'cms', tenant: 'beta' };
+        const own = await call(admin, 'POST', '/memories', { name: 'Acme memory', apiUrl: 'https://memory.test', key: 'mem-key' });
+        expect((await call(admin, 'GET', '/me')).json.memoryKeyCopy).toBe(true);
+        expect((await call(ana, 'GET', '/me')).json).not.toHaveProperty('memoryKeyCopy');
+        const copied = await call(admin, 'POST', `/memories/${own.json.memory.id}/key`);
+        expect(copied.json).toEqual({ key: 'mem-key' });
+        // Not a member, not another organization.
+        expect((await call(ana, 'POST', `/memories/${own.json.memory.id}/key`)).status).toBe(403);
+        expect((await call(beta, 'POST', `/memories/${own.json.memory.id}/key`)).status).toBe(404);
+        expect(lines.join('\n')).toContain('memory key copied');
+        expect(lines.join('\n')).not.toContain('mem-key');
     });
     it('runners owned by namespaces: an admin connects its own, others never see it nor work on it (CR-028)', async () => {
         const { call, runner, stores } = setup({ tenantOwned: { runners: true, memories: true } });

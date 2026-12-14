@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.76.0] - 2026-12-14
+
+### Added (CR-062)
+- "Copy the key" of a memory: `createAgenticoServer({ memoryKeyCopy: true })` lets whoever administers a memory copy
+  its key (`POST /memories/:id/key`, `no-store`, the copy logged without the key) to use the memory from another tool.
+  `/me` says `memoryKeyCopy`; `backend.memories.key(id)`; the Memory tab shows the button in the box of a memory
+  (`AgenticoMemoryTab keyCopy`). Absent, as before: a key never leaves the server.
+
 ## [0.75.1] - 2026-12-14
 
 ### Changed (CR-061, #46)

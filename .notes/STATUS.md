@@ -17,6 +17,7 @@
 
 | CR | State | Evidence |
 |----|-------|----------|
+| CR-062 | Done | "Copy the key" of a memory (`memoryKeyCopy`, `POST /memories/:id/key`, button in the Memory tab), for Playbook #9 (Brain → Agentico). Released in 0.76.0. |
 | CR-061 | Done | The subagent a new chat starts with (`registerSubagents(…, { [id]: { newChat } })`, badge on the composer, `newChatChanged()`), the model of an agent of a project of the app (`modelProject`, `resolveFor`), a new session that starts empty. Released in 0.75.0 and 0.75.1, checked in Playbook (Jonny on consuletica/crm) on 2026-12-14. Issue #46 closed. |
 | CR-034 | Done | Runner agnostico: esito strutturato (chi ha pagato, token, credito), contesto del lancio e system prompt, default per tenant, aggiornamento dal pannello, Coolify. Released in 0.34.0–0.38.1. Issue #34 (closed; the `done` label is missing). |
 | CR-033 | Done | Una sessione che segue la pagina: contesto e strumenti a ogni messaggio, `load_tools`, storico delle sessioni, sotto agenti come passi. Released in 0.33.0–0.33.1. Issue #33 (closed; the `done` label is missing). |

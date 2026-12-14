@@ -105,7 +105,7 @@ export function AgenticoSettingsModal() {
     ] : [];
     const workspace: Entry[] = [
         ...(backend && me ? [{ id: 'connections' as const, label: t.connectionsTab, node: <AgenticoConnectionsTab backend={backend} me={me} onStack={setStacked} {...(connections ? { cloud: connections } : {})} {...(shown.length > 0 ? { onOpenChats: () => goTo('chats') } : {})} /> }] : []),
-        ...(backend && me && (me.administers?.memories ?? me.role === 'platform') ? [{ id: 'memory' as const, label: t.memoryTab, node: <AgenticoMemoryTab backend={backend} onStack={setStacked} /> }] : []),
+        ...(backend && me && (me.administers?.memories ?? me.role === 'platform') ? [{ id: 'memory' as const, label: t.memoryTab, node: <AgenticoMemoryTab backend={backend} onStack={setStacked} keyCopy={!!me.memoryKeyCopy} /> }] : []),
         ...(backend && me && !member ? [{
             id: 'projects' as const,
             label: t.projectsTab,

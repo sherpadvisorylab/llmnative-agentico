@@ -67,8 +67,32 @@
 | [CR-059](#cr-059--workflow-che-preparano-il-container-dellagente-gruppi-fallimenti-consecutivi) | Workflow che preparano il container dell'agente, gruppi, fallimenti consecutivi | Alta | CR-057, runner 2.10.0 | ✅ rilasciata (0.69.0) |
 | [CR-060](#cr-060--sotto-agenti-in-linea-nella-chat-e-menu-con-) | Sotto agenti in linea nella chat e menu con "/" | Alta | CR-033, CR-056, CR-006 | 🔄 |
 | [CR-061](#cr-061--il-sotto-agente-con-cui-parte-una-chat-nuova) | Il sotto agente con cui parte una chat nuova | Alta | CR-060, CR-006 | ✅ rilasciata (0.75.1) |
+| [CR-062](#cr-062--copia-la-chiave-di-una-memoria) | "Copia la chiave" di una memoria | Media | CR-027 | ✅ rilasciata (0.76.0) |
 
 ---
+
+## CR-062 — "Copia la chiave" di una memoria
+
+**Stato:** ✅ rilasciata il 14/12/2026 (0.76.0), per Playbook #9 (Brain → Agentico)
+**Priorità:** Media
+**Dipende da:** CR-027 (memorie delle organizzazioni)
+
+### Motivazione
+Playbook toglie Brain (Playbook #9): le connessioni sono già in Agentico → Connessioni, la memoria dell'organizzazione
+nella scheda Memoria di Agentico. A Brain → Memoria restava solo "Copia la chiave", che serve a usare la memoria da un
+altro studio o da un tool (eccezione ai segreti nel browser approvata in Playbook). Agentico non la aveva.
+
+### Scope
+- Opzione del server `memoryKeyCopy` (assente: nessuna chiave esce dal server, come prima).
+- `POST /memories/:id/key` per chi amministra la memoria: `{ key }`, `no-store`, log `memory key copied` senza chiave;
+  404 quando l'host non lo permette o la memoria non è sua.
+- `/me` dice `memoryKeyCopy`; `backend.memories.key(id)`; pulsante "Copia la chiave" nel riquadro di una memoria
+  (`AgenticoMemoryTab keyCopy`), la chiave negli appunti e mai a video.
+
+### Checklist
+- [x] Server, backend, scheda, i18n (it/en/de)
+- [x] Test: server (permessi, log senza chiave), scheda (pulsante solo con `keyCopy`, chiave negli appunti)
+- [x] Rilascio (0.76.0); Playbook la usa (`memoryKeyCopy: true`)
 
 ## CR-061 — Il sotto agente con cui parte una chat nuova
 

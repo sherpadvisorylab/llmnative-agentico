@@ -63,4 +63,23 @@ describe('the page of the memory', () => {
         expect(await within(section).findByText(/^beta:/)).toBeInTheDocument();
         expect(await within(section).findByText('acme:milano')).toBeInTheDocument();
     });
+
+    it('"Copy the key" on a memory only where the host lets it: the key to the clipboard, never shown (CR-062)', async () => {
+        const copied: string[] = [];
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copied.push(text); } } });
+        const backend = backendWith([{ id: 'm2', apiUrl: 'https://memory.beta.example' }]);
+        (backend.memories as { key?: (id: string) => Promise<string> }).key = async (id) => `key-of-${id}`;
+        const page = (keyCopy: boolean) => <MemoryRouter><DataProvider registry={{ default: new MockDataProvider() }} defaultKey="default"><I18nProvider><AgenticoMemoryTab backend={backend} keyCopy={keyCopy} /></I18nProvider></DataProvider></MemoryRouter>;
+        const { unmount } = render(page(false));
+        fireEvent.click(await screen.findByText('https://memory.beta.example'));
+        await screen.findByRole('dialog');
+        expect(screen.queryByRole('button', { name: 'Copy the key' })).toBeNull();
+        unmount();
+        render(page(true));
+        fireEvent.click(await screen.findByText('https://memory.beta.example'));
+        fireEvent.click(await screen.findByRole('button', { name: 'Copy the key' }));
+        expect(await screen.findByText('Key copied to the clipboard.')).toBeInTheDocument();
+        expect(copied).toEqual(['key-of-m2']);
+        expect(screen.queryByText('key-of-m2')).toBeNull();
+    });
 });

@@ -40,6 +40,8 @@ export type AgenticoMe = {
     hasRunner?: boolean;
     /** What this person administers (CR-027, CR-028). */
     administers?: { runners: boolean; memories: boolean };
+    /** CR-062: the host lets whoever administers a memory copy its key. */
+    memoryKeyCopy?: boolean;
     /** CR-047: the models the project chose for its chat (`chat`) and its agents (by id); absent: none chosen. */
     models?: AgentProjectModels;
 };
@@ -254,6 +256,8 @@ export interface AgenticoBackend {
         remove(id: string): Promise<void>;
         /** The namespaces the memory keeps, with how much each holds. */
         namespaces(id: string): Promise<AgenticoMemoryNamespace[]>;
+        /** CR-062: its key, to copy (only where the host lets it: `memoryKeyCopy` of the person). */
+        key(id: string): Promise<string>;
     };
     /** The memory of the namespace of the person. */
     memory: {
@@ -547,6 +551,7 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
         },
         memories: {
             list: async () => (await call<{ memories: AgenticoMemory[] }>('GET', '/memories')).memories,
+            key: async (id) => (await call<{ key: string }>('POST', `/memories/${encodeURIComponent(id)}/key`)).key,
             check: (input) => call<AgenticoMemoryCheck>('POST', '/memories/check', input),
             add: async (input) => (await call<{ memory: AgenticoMemory }>('POST', '/memories', input)).memory,
             update: async (id, patch) => (await call<{ memory: AgenticoMemory }>('PATCH', `/memories/${encodeURIComponent(id)}`, patch)).memory,

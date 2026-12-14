@@ -747,7 +747,7 @@ const checkText = (t: ReturnType<typeof useAgenticoI18n>, check: AgenticoMemoryC
 );
 
 /** Memory: a box per memory of the project, Add a memory. */
-export function AgenticoMemoryTab({ backend, onStack }: { backend: AgenticoBackend; onStack?: (open: boolean) => void }) {
+export function AgenticoMemoryTab({ backend, onStack, keyCopy = false }: { backend: AgenticoBackend; onStack?: (open: boolean) => void; /** CR-062: "Copy the key" on a memory. */ keyCopy?: boolean }) {
     const t = useAgenticoI18n();
     const [memories, setMemories] = useState<AgenticoMemory[] | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -782,7 +782,7 @@ export function AgenticoMemoryTab({ backend, onStack }: { backend: AgenticoBacke
             </div>
             {/* CR-046 (prototype `memory`): the namespaces of every memory in one table, each with its memory (flat, as the projects pick them). */}
             {memories && memories.length > 0 && <MemoryNamespaces backend={backend} memories={memories} onOpen={setOpen} />}
-            {open && <MemoryModal backend={backend} memory={open === 'add' ? null : open} onClose={close} />}
+            {open && <MemoryModal backend={backend} memory={open === 'add' ? null : open} keyCopy={keyCopy} onClose={close} />}
         </div>
     );
 }
@@ -874,7 +874,7 @@ function MemoryNamespaces({ backend, memories, onOpen }: { backend: AgenticoBack
  * A memory: its MCP server, the address of its API (where it is written) and its key, in that order; its name comes
  * from its address. Its namespaces are on the page (CR-046).
  */
-function MemoryModal({ backend, memory, onClose }: { backend: AgenticoBackend; memory: AgenticoMemory | null; onClose: () => void }) {
+function MemoryModal({ backend, memory, keyCopy = false, onClose }: { backend: AgenticoBackend; memory: AgenticoMemory | null; keyCopy?: boolean; onClose: () => void }) {
     const t = useAgenticoI18n();
     const [values, setValues] = useState({ apiUrl: memory?.apiUrl ?? '', mcpUrl: memory?.mcpUrl ?? '', key: '' });
     // A memory connected: Save only once something changed (a new one needs its address and key anyway).
@@ -896,6 +896,22 @@ function MemoryModal({ backend, memory, onClose }: { backend: AgenticoBackend; m
             footer={(
                 <>
                     {memory && <ActionButton variant="outline-danger" icon="trash" label={t.memoryRemove} onClick={() => setRemoving(true)} />}
+                    {/* CR-062: the key to the clipboard, never shown. */}
+                    {memory && keyCopy && (
+                        <LoadingButton
+                            variant="outline-primary"
+                            icon="copy"
+                            label={t.memoryKeyCopy}
+                            onClick={async () => {
+                                try {
+                                    await navigator.clipboard.writeText(await backend.memories.key(memory.id));
+                                    setNotice({ variant: 'success', text: t.memoryKeyCopied });
+                                } catch {
+                                    setNotice({ variant: 'danger', text: t.memoryKeyCopyFailed });
+                                }
+                            }}
+                        />
+                    )}
                     <LoadingButton
                         variant="outline-primary"
                         label={t.memoryCheck}

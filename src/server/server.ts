@@ -58,6 +58,11 @@ export type AgenticoServerOptions = {
      * infrastructure to a tenant is a platform action), and an admin only uses them.
      */
     tenantOwned?: { runners?: boolean; memories?: boolean };
+    /**
+     * CR-062: whoever administers a memory may copy its key (`POST /memories/:id/key`, never cached, never logged), to
+     * use the memory from another tool. Absent: a key never leaves the server.
+     */
+    memoryKeyCopy?: boolean;
     /** The path the handler is mounted on (e.g. `/api/agentico`): stripped from every request. */
     basePath?: string;
     /**
@@ -811,6 +816,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 hasRunner,
                 ...(projectModels && Object.keys(projectModels).length ? { models: projectModels } : {}),
                 administers: { runners: may('runners'), memories: may('memories') },
+                ...(options.memoryKeyCopy && may('memories') ? { memoryKeyCopy: true } : {}),
             });
         }
 
@@ -1096,6 +1102,15 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             }
             // The namespaces the memory keeps (its containers), with how much each holds.
             if (id && sub === 'namespaces' && method === 'GET') return json(200, { namespaces: await memories.namespaces(id, viewer) });
+            // CR-062: its key, to copy, only where the host lets it and for whoever administers the memory.
+            if (id && sub === 'key' && method === 'POST') {
+                if (!options.memoryKeyCopy) throw new HttpError(404, 'not found');
+                await memories.of(id, viewer);
+                const key = await memories.keyOf(id);
+                if (!key) throw new HttpError(404, 'no key');
+                log('memory key copied', { project, memory: id, by: identity.user.id });
+                return json(200, { key });
+            }
             if (id && method === 'PATCH') {
                 const given = await body(request);
                 return json(200, { memory: await memories.update(id, {

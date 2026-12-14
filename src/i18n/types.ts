@@ -178,6 +178,9 @@ export interface AgenticoDict {
     memoryNamespacesNone: string;
     memoryKey: string;
     memoryKeyKeep: string;
+    memoryKeyCopy: string;
+    memoryKeyCopied: string;
+    memoryKeyCopyFailed: string;
     memoryCheck: string;
     memorySave: string;
     memoryRemove: string;
