@@ -17,6 +17,7 @@
 
 | CR | State | Evidence |
 |----|-------|----------|
+| CR-061 | Done | The subagent a new chat starts with (`registerSubagents(…, { [id]: { newChat } })`, badge on the composer, `newChatChanged()`), the model of an agent of a project of the app (`modelProject`, `resolveFor`), a new session that starts empty. Released in 0.75.0 and 0.75.1, checked in Playbook (Jonny on consuletica/crm) on 2026-12-14. Issue #46 closed. |
 | CR-034 | Done | Runner agnostico: esito strutturato (chi ha pagato, token, credito), contesto del lancio e system prompt, default per tenant, aggiornamento dal pannello, Coolify. Released in 0.34.0–0.38.1. Issue #34 (closed; the `done` label is missing). |
 | CR-033 | Done | Una sessione che segue la pagina: contesto e strumenti a ogni messaggio, `load_tools`, storico delle sessioni, sotto agenti come passi. Released in 0.33.0–0.33.1. Issue #33 (closed; the `done` label is missing). |
 | CR-032 | Done | Harness del runner: `HarnessChatGone` (chat riaperta con la chat fin lì), modello scelto tenuto alla partenza di una chat, modelli riletti alla chiusura delle impostazioni e al ritorno sulla scheda, `AgenticoBackendOptions.id` con i modelli letti l'ultima volta subito visibili. 158 test. Released in 0.32.0. Issue #32. |
@@ -54,7 +55,6 @@
 
 | CR | Real state | What is missing |
 |----|-----------|-----------------|
-| CR-061 | 🔄 | The subagent a new chat starts with (`registerSubagents(…, { [id]: { newChat } })`, badge on the composer, `newChatChanged()`) and the model of an agent of a project of the app (`modelProject`). Released in 0.75.0 (#46); 0.75.1: a new session starts empty (the events from its own start). Missing: the check in Playbook (Jonny on a project page). |
 | CR-060 | 🔄 | Sub agents in line in the chat (an agent on the runner runs as a tool call: its card in the chat, its outcome back to the model in the same turn), the menu with `/` and the button *Sub agents*. Released in 0.70.0, checked in the studio of Playbook on the runner (Claude Code). Missing: the check in the CMS and the CRM. Issue #43. |
 | CR-055 | 🔄 | The packages of other apps in the chat (remote subagents and tools of the orchestrator, offered by the Pages, `registerPackageDestination`), done locally on 2026-12-11 with tests. Missing: a check in a real app with a runner holding packages of another app. Released in 0.65.0. |
 | CR-054 | 🔄 | Packages on the runner (runner 2.7.0): server (sync, activation, tool config, run, `where`, MCP) and the section *On the runner* in Sub agents and Tools, done locally on 2026-12-11 with tests. Missing: a real Docker run of a tool. Released in 0.64.0. |

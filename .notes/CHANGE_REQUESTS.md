@@ -66,13 +66,13 @@
 | [CR-058](#cr-058--i-risultati-dei-pacchetti-dellapp-arrivano-dove-arrivano-quelli-del-browser) | I risultati dei pacchetti dell'app arrivano dove arrivano quelli del browser | Alta | CR-055, CR-056, CR-057 | 🔄 |
 | [CR-059](#cr-059--workflow-che-preparano-il-container-dellagente-gruppi-fallimenti-consecutivi) | Workflow che preparano il container dell'agente, gruppi, fallimenti consecutivi | Alta | CR-057, runner 2.10.0 | ✅ rilasciata (0.69.0) |
 | [CR-060](#cr-060--sotto-agenti-in-linea-nella-chat-e-menu-con-) | Sotto agenti in linea nella chat e menu con "/" | Alta | CR-033, CR-056, CR-006 | 🔄 |
-| [CR-061](#cr-061--il-sotto-agente-con-cui-parte-una-chat-nuova) | Il sotto agente con cui parte una chat nuova | Alta | CR-060, CR-006 | 🔄 |
+| [CR-061](#cr-061--il-sotto-agente-con-cui-parte-una-chat-nuova) | Il sotto agente con cui parte una chat nuova | Alta | CR-060, CR-006 | ✅ rilasciata (0.75.1) |
 
 ---
 
 ## CR-061 — Il sotto agente con cui parte una chat nuova
 
-**Stato:** 🔄 rilasciata in 0.75.0 e 0.75.1 (14/12/2026); da verificare in Playbook
+**Stato:** ✅ rilasciata il 14/12/2026 (0.75.0, 0.75.1); verificata in Playbook (Jonny su consuletica/crm), issue #46 chiusa
 **Priorità:** Alta
 **Dipende da:** CR-060 (menu con `/`), CR-006 (comandi slash)
 **Issue:** [#46](https://github.com/sherpadvisorylab/llmnative-agentico/issues/46)
