@@ -3,7 +3,7 @@
 // state. CR-031: with the names of the organization the platform key is paired for the app (runner 2.0) and the
 // tenant is the organization, shared with the other apps of the suite; before, it was paired with the project and
 // owned `<project>` and `<project>-…` (runner 1.2).
-import { RunnerClient, RunnerError, type RunnerActivePackages, type RunnerKey, type RunnerPackage, type RunnerPackageKind, type RunnerPairingPoll, type RunnerPairingRequest, type RunnerPermission, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord, type RunnerRunRequest, type RunnerStatus, type RunnerTenant, type RunnerToolConfigView, type RunnerWorkflowLaunch, type RunnerWorkflowTriggerView, type RunnerWorkflowView } from '@llmnative/runner/client';
+import { RunnerClient, RunnerError, type RunnerActivePackages, type RunnerKey, type RunnerLimits, type RunnerLimitsPatch, type RunnerPackage, type RunnerPackageKind, type RunnerPairingPoll, type RunnerPairingRequest, type RunnerPermission, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord, type RunnerRunRequest, type RunnerStatus, type RunnerTenant, type RunnerToolConfigView, type RunnerWorkflowLaunch, type RunnerWorkflowRules, type RunnerWorkflowRulesPatch, type RunnerWorkflowTriggerView, type RunnerWorkflowView } from '@llmnative/runner/client';
 import { checkCoolify, CoolifyError, installOverSsh, updateOnCoolify, type InstallProgress, type SshTarget } from '@llmnative/runner/setup';
 import type { AgenticoRecords, AgenticoSecrets } from './ports';
 
@@ -96,6 +96,9 @@ export interface RunnerConnection {
         /** CR-034 (runner 2.5): the runner updates itself; absent on a client before 2.5. */
         update?(version: string): Promise<RunnerSelfUpdate>;
         updateState?(): Promise<RunnerSelfUpdate | null>;
+        /** #44 (runner 2.14): the limits of the machine (workers, memory and cores of each); absent on a client before 2.14. */
+        limits?(): Promise<RunnerLimits>;
+        setLimits?(patch: RunnerLimitsPatch): Promise<RunnerLimits>;
     };
     // CR-054 (runner 2.7): the packages — with the platform key of the app (register, remove, the catalog), and with
     // the key of a namespace (what it switched on, the configuration of a tool, a run). Absent on a client before 2.7.
@@ -120,6 +123,8 @@ export interface RunnerConnection {
     runs?(filter?: { status?: RunnerRunRecord['status']; since?: string; limit?: number; origin?: string }): Promise<RunnerRunRecord[]>;
     tenantWorkflow?(name: string): Promise<RunnerWorkflowView>;
     setWorkflowSchedules?(name: string, set: { timezone?: string | null; schedules?: Record<string, string | false | null> }): Promise<RunnerWorkflowTriggerView[]>;
+    /** #44 (runner 2.15): the rules of a workflow for the tenant (runMinutes, failuresToError, maxPerGroup). */
+    setWorkflowRules?(name: string, patch: RunnerWorkflowRulesPatch): Promise<RunnerWorkflowRules>;
     rotateWebhook?(name: string, trigger: string): Promise<RunnerWorkflowView>;
     decideApply?(name: string, runId: string, approved: boolean, reason?: string): Promise<RunnerWorkflowView>;
     runWorkflow?(name: string, event: Record<string, unknown>, trigger?: string): Promise<RunnerWorkflowLaunch>;
@@ -516,6 +521,28 @@ export function createFleet(deps: FleetDeps) {
             }
             const platform = runner.platform as RunnerConnection['platform'];
             return platform.updateState ? platform.updateState() : null;
+        },
+
+        /**
+         * #44 (runner 2.14): the limits of the machine of a runner — the workers (the agents of the runs at once), the
+         * memory and the cores of each — for the platform only: the machine is shared by every organization on it.
+         * A runner before 2.14 answers 404: it is to be updated (RUNNER_TOO_OLD).
+         */
+        async limits(id: string): Promise<RunnerLimits> {
+            const platform = (await connectTo(await runnerOf(id))).platform as RunnerConnection['platform'];
+            if (!platform.limits) throw new FleetError('conflict', 'RUNNER_TOO_OLD');
+            return platform.limits().catch((failure: unknown) => {
+                throw failure instanceof RunnerError && failure.status === 404 ? new FleetError('conflict', 'RUNNER_TOO_OLD') : failure;
+            });
+        },
+
+        /** #44: sets them for the next agents (no restart); `null` goes back to the environment of the runner. */
+        async setLimits(id: string, patch: RunnerLimitsPatch): Promise<RunnerLimits> {
+            const platform = (await connectTo(await runnerOf(id))).platform as RunnerConnection['platform'];
+            if (!platform.setLimits) throw new FleetError('conflict', 'RUNNER_TOO_OLD');
+            return platform.setLimits(patch).catch((failure: unknown) => {
+                throw failure instanceof RunnerError && failure.status === 404 ? new FleetError('conflict', 'RUNNER_TOO_OLD') : failure;
+            });
         },
 
         /**

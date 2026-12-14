@@ -14,7 +14,7 @@ import type { EntityChatBackend, EntityChatSnapshot } from '../domain/entityChat
 import type { AgenticoRoutingChanges, AgenticoRoutingStore } from '../domain/routing';
 import type { McpAccessView, McpKeyInput, McpKeyView, McpPublicAccess } from '../domain/mcpAccess';
 import type { AgentDefaults } from '../domain/agentSpec';
-import type { PackageKind, PackagesState, PackageSyncReport, WorkflowState } from '../domain/runnerPackages';
+import type { PackageKind, PackagesState, PackageSyncReport, WorkflowRulesPatch, WorkflowState } from '../domain/runnerPackages';
 
 export type AgenticoRole = 'platform' | 'admin' | 'member';
 /**
@@ -57,6 +57,19 @@ export type AgenticoNamespaceRow = { namespace: string; tenant?: string; name?: 
 /** CR-030: how the chats of the namespace use a subscription of its runner: the model they start with, how much it reasons. */
 export type AgenticoRunnerDefault = { model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max' };
 /** CR-034: an update of a runner by itself (runner 2.5). */
+/**
+ * #44 (runner 2.14): the limits of the machine of a runner: the workers (the agents of the runs at once), the memory
+ * (`512m`, `3g`) and the cores (in halves) of each; null: no limit; `source`: saved from here, the environment, none.
+ */
+export type AgenticoRunnerLimits = {
+    maxRuns: number | null;
+    agentMemory: string | null;
+    agentCpus: number | null;
+    source: Record<'maxRuns' | 'agentMemory' | 'agentCpus', 'saved' | 'environment' | 'none'>;
+    environment: { maxRuns?: number; agentMemory?: string; agentCpus?: number };
+};
+/** What changes: a value saves it, null goes back to the environment of the runner, a field left out stays. */
+export type AgenticoRunnerLimitsPatch = { maxRuns?: number | null; agentMemory?: string | null; agentCpus?: number | null };
 export type AgenticoRunnerUpdate = { status: 'running' | 'done' | 'failed'; from: string; to: string; at: string; error?: 'pull' | 'unhealthy' | 'start' | 'timeout' };
 /** CR-034 (runner 2.6): the resource of Coolify of a runner, as the pages see it (never its token). */
 export type AgenticoRunnerCoolify = { url: string; serviceUuid: string; name?: string };
@@ -118,6 +131,8 @@ export interface AgenticoPackagesClient {
     workflow?(name: string): Promise<WorkflowState>;
     /** CR-057: its times: an expression of its own, off (`false`), the manifest's (`null`); its zone (`null`: the organization's). */
     setWorkflowSchedules?(name: string, set: { timezone?: string | null; schedules?: Record<string, string | false | null> }): Promise<WorkflowState>;
+    /** #44 (runner 2.15): the rules of the workflow for the organization; null puts the manifest's back. */
+    setWorkflowRules?(name: string, patch: WorkflowRulesPatch): Promise<WorkflowState>;
     /** CR-057: a new address for a webhook (the old one no longer answers). */
     rotateWebhook?(name: string, trigger: string): Promise<WorkflowState>;
     /** CR-057: starts it by hand with an event (its trigger `run`). */
@@ -176,6 +191,11 @@ export interface AgenticoBackend {
         /** Links a runner to its resource of Coolify (checked there); without a token, the one linked before is kept. */
         linkCoolify(runnerId: string, link: { url: string; serviceUuid: string; token?: string }): Promise<AgenticoRunnerCoolify | undefined>;
         unlinkCoolify(runnerId: string): Promise<void>;
+    };
+    /** #44 (runner 2.14): the workers of the machine of a runner, for the platform (RUNNER_TOO_OLD before 2.14). */
+    runnerLimits: {
+        get(runnerId: string): Promise<AgenticoRunnerLimits>;
+        set(runnerId: string, patch: AgenticoRunnerLimitsPatch): Promise<AgenticoRunnerLimits>;
     };
     /** Cloud: the providers of the framework with the keys of the namespace (or of another, for the platform). */
     connections(namespace?: string): AIConnectionStore;
@@ -458,6 +478,7 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
             setToolConfig: (name, values, kind) => call<AgenticoToolConfig>('PUT', `/packages/config/${packagePath(name)}${kind === 'workflow' ? '?kind=workflow' : ''}`, { values }),
             workflow: async (name) => (await call<{ workflow: WorkflowState }>('GET', `/packages/workflows/${packagePath(name)}`)).workflow,
             setWorkflowSchedules: async (name, set) => (await call<{ workflow: WorkflowState }>('PUT', `/packages/workflows/${packagePath(name)}/schedules`, set)).workflow,
+            setWorkflowRules: async (name, patch) => (await call<{ workflow: WorkflowState }>('PUT', `/packages/workflows/${packagePath(name)}/rules`, patch)).workflow,
             rotateWebhook: async (name, trigger) => (await call<{ workflow: WorkflowState }>('POST', `/packages/workflows/${packagePath(name)}/webhooks/${encodeURIComponent(trigger)}/rotate`, {})).workflow,
             launchWorkflow: (name, event, trigger) => call('POST', `/packages/workflows/${packagePath(name)}/launch`, { event, ...(trigger ? { trigger } : {}) }),
             run: async (kind, name, input, command) => (await call<{ run: AgentRun }>('POST', '/packages/run', { kind, name, input, ...(command ? { command } : {}) })).run,
@@ -484,6 +505,10 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
             state: async (runnerId) => (await call<{ update: AgenticoRunnerUpdate | null }>('GET', `/runners/${encodeURIComponent(runnerId)}/update`)).update,
             linkCoolify: async (runnerId, link) => (await call<{ runner: { coolify?: AgenticoRunnerCoolify } }>('PUT', `/runners/${encodeURIComponent(runnerId)}/coolify`, link)).runner.coolify,
             unlinkCoolify: async (runnerId) => { await call('DELETE', `/runners/${encodeURIComponent(runnerId)}/coolify`); },
+        },
+        runnerLimits: {
+            get: async (runnerId) => (await call<{ limits: AgenticoRunnerLimits }>('GET', `/runners/${encodeURIComponent(runnerId)}/limits`)).limits,
+            set: async (runnerId, patch) => (await call<{ limits: AgenticoRunnerLimits }>('PUT', `/runners/${encodeURIComponent(runnerId)}/limits`, patch)).limits,
         },
         runnerAccountNames: async () => (await call<{ accounts: Array<{ provider: string; id: string; label?: string }> }>('GET', '/runner-account-names')).accounts,
         connections,

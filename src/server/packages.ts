@@ -7,7 +7,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { RunnerError, type RunnerPackage, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord } from '@llmnative/runner/client';
 import { isRunSettled, type AgentRun, type AgentRunRequest, type AgentRunStatus, type AgentWrite } from '../domain/agentRun';
-import { activationKey, checkPackage, isActive, type AppPackage, type PackageKind, type PackageSyncReport, type PackageView, type PackagesState, type WorkflowState } from '../domain/runnerPackages';
+import { activationKey, checkPackage, isActive, type AppPackage, type PackageKind, type PackageSyncReport, type PackageView, type PackagesState, type WorkflowRulesPatch, type WorkflowState } from '../domain/runnerPackages';
 import type { AgentActivityLog } from './activity';
 import { packPackage } from './packing';
 import type { AgenticoRecords, AgenticoSecrets } from './ports';
@@ -343,6 +343,8 @@ export function createPackages(deps: {
                 // The address of a webhook is for whoever may edit: whoever has it starts the workflow (its `verify` still checks).
                 triggers: view.triggers.map(({ url, path, ...trigger }) => ({ ...trigger, ...(editable && url ? { url } : {}), ...(editable && path ? { path } : {}) })),
                 pendingApplies: view.pendingApplies,
+                // #44 (runner 2.15): the rules of the organization over the manifest's.
+                ...(view.rules ? { rules: view.rules } : {}),
                 runs: listed.map((record) => ({
                     runId: record.runId, status: record.status, agent: record.name, at: record.createdAt, ...(record.endedAt ? { endedAt: record.endedAt } : {}),
                     ...(record.origin?.trigger ? { trigger: record.origin.trigger } : {}), ...(record.origin?.object ? { object: record.origin.object } : {}), ...(record.origin?.step ? { step: record.origin.step } : {}),
@@ -358,6 +360,23 @@ export function createPackages(deps: {
                 return runner.setWorkflowSchedules(name, set);
             }).catch(refusal);
             log('workflow schedules set', { app, namespace, package: name, ...(by ? { by } : {}) });
+            return packages.workflow(namespace, name, true);
+        },
+
+        /**
+         * #44 (runner 2.15): the rules of a workflow for an organization — how long a run may last, the failures in a
+         * row before the error, the runs at once in a group — over the manifest's; `null` puts the manifest's back.
+         */
+        async setRules(namespace: string, name: string, patch: WorkflowRulesPatch, by?: string): Promise<WorkflowState> {
+            const rules = await withTenant(namespace, (runner) => {
+                if (!runner.setWorkflowRules) throw new PackagesError('conflict', 'runner-too-old');
+                return runner.setWorkflowRules(name, patch);
+            }).catch((failure: unknown) => {
+                // A runner before 2.15 does not know the address.
+                if (failure instanceof RunnerError && failure.status === 404 && failure.code !== 'no-package') throw new PackagesError('conflict', 'runner-too-old');
+                return refusal(failure);
+            });
+            log('workflow rules set', { app, namespace, package: name, runMinutes: rules.runMinutes, failuresToError: rules.failuresToError, maxPerGroup: rules.maxPerGroup, ...(by ? { by } : {}) });
             return packages.workflow(namespace, name, true);
         },
 

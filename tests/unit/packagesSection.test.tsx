@@ -235,6 +235,44 @@ describe('the workflows (CR-057)', () => {
         await waitFor(() => expect(client.setActive).toHaveBeenLastCalledWith('workflow', 'cms/triage', true, true));
     });
 
+    it('#44: the admin changes the rules of the workflow for the organization (runner 2.15); a member reads them as they hold', async () => {
+        const { backend, client } = workflowBackend();
+        const rules = (own: Partial<Record<'runMinutes' | 'failuresToError' | 'maxPerGroup', number>>) => ({
+            runMinutes: own.runMinutes ?? 30, failuresToError: own.failuresToError ?? 3, maxPerGroup: own.maxPerGroup ?? null,
+            source: { runMinutes: own.runMinutes ? 'tenant' : 'manifest', failuresToError: own.failuresToError ? 'tenant' : 'manifest', maxPerGroup: own.maxPerGroup ? 'tenant' : 'manifest' },
+            manifest: { runMinutes: 30, failuresToError: 3, maxPerGroup: null }, claimMinutes: 60,
+        }) as WorkflowState['rules'];
+        const base = { name: 'cms/triage', active: true, editable: true, capable: true, runner: { id: 'r1', name: 'Runner A' }, pendingApplies: [], triggers: [], runs: [] };
+        client.workflow.mockResolvedValue({ ...base, rules: rules({}) });
+        const setWorkflowRules = vi.fn(async (_name: string, patch: Record<string, number | null>) => ({ ...base, rules: rules({ runMinutes: patch.runMinutes ?? undefined, failuresToError: patch.failuresToError ?? undefined }) }));
+        Object.assign(client, { setWorkflowRules });
+        render(<AgenticoPackagesSection kind="workflow" showEmpty />, { wrapper: wrap(backend) });
+        fireEvent.click(await screen.findByText('Triage'));
+        const dialog = await screen.findByRole('dialog', { name: 'Triage' });
+        const section = await waitFor(() => dialog.querySelector('[data-section="rules"] input[name="runMinutes"]')!.closest('[data-section="rules"]') as HTMLElement);
+        expect(section.textContent).toContain('from the package: 30');
+        expect(section.textContent).toContain('from the package: no limit');
+        const save = within(section).getByRole('button', { name: 'Save the rules' });
+        expect(save).toBeDisabled();
+        // Past a claim: refused before it goes.
+        fireEvent.change(section.querySelector('input[name="runMinutes"]')!, { target: { value: '90' } });
+        expect(await within(section).findByText(/a run of 1 to 60 minutes/)).toBeTruthy();
+        fireEvent.change(section.querySelector('input[name="runMinutes"]')!, { target: { value: '45' } });
+        fireEvent.change(section.querySelector('input[name="failuresToError"]')!, { target: { value: '5' } });
+        fireEvent.click(within(section).getByRole('button', { name: 'Save the rules' }));
+        await waitFor(() => expect(setWorkflowRules).toHaveBeenCalledWith('cms/triage', { runMinutes: 45, failuresToError: 5 }));
+        await waitFor(() => expect(dialog.querySelector('[data-section="rules"]')!.textContent).toContain('of this organization (package: 30)'));
+        cleanup();
+
+        const member = workflowBackend(false);
+        member.client.workflow.mockResolvedValue({ ...base, editable: false, rules: rules({ runMinutes: 45 }) });
+        render(<AgenticoPackagesSection kind="workflow" showEmpty />, { wrapper: wrap(member.backend) });
+        fireEvent.click(await screen.findByText('Triage'));
+        const read = await screen.findByRole('dialog', { name: 'Triage' });
+        await waitFor(() => expect(read.querySelector('[data-section="rules"]')!.textContent).toContain('A run lasts at most 45 minutes'));
+        expect(read.querySelector('[data-section="rules"] input')).toBeNull();
+    });
+
     it('none: said so', async () => {
         const { backend, client } = workflowBackend();
         client.get.mockResolvedValue({ packages: [], runner: { id: 'r1', name: 'Runner A' }, editable: true });

@@ -25,6 +25,7 @@ import {
 } from '@llmnative/react';
 import type { AIConnectionsProps } from '@llmnative/react';
 import { AgenticoKeySpend } from './AgenticoKeySpend';
+import { AgenticoRunnerWorkers } from './AgenticoRunnerWorkers';
 import { RUNNER_KEY_PROVIDERS, type RunnerProvider, type RunnerStatus } from '@llmnative/runner/client';
 
 /** CR-040: what a person and a workspace connect on a runner: the subscriptions, then the keys by use. */
@@ -614,6 +615,8 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
                         <p className="text-xs text-muted-foreground">{t.connDefaultHelp}</p>
                     </div>
                 )}
+                {/* #44 (runner 2.14): the workers of the machine, for the platform only (every organization on it shares it). */}
+                {platform && status && !running && !asking && <AgenticoRunnerWorkers backend={backend} runnerId={runner.id} machine={status.machine} />}
                 {(running || asking) && update && <Alert variant="info">{interpolate(t.runnerUpdating, { from: update.from, to: update.to })}</Alert>}
                 {update?.status === 'failed' && !running && (
                     <Alert variant="danger">

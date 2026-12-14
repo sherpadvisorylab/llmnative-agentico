@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import type { AIProviderAdapter } from '@llmnative/react/server';
 import { AgenticoProvider, AgenticoSettingsModal, createAgenticoBackend, useAgenticoSettings, type AgenticoSettingsConfig } from '../../src';
 import { createAgenticoServer, memoryStores, type AgenticoIdentity } from '../../src/server';
+import { RunnerError } from '@llmnative/runner/client';
 
 // CR-026: the tabs Connections, Memory and Projects of the settings, on a real server of Agentico in memory.
 
@@ -201,6 +202,81 @@ describe('the settings on the server of Agentico', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Check and link' }));
         expect(await screen.findByText('Updated through Coolify: runner-cms on coolify.')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Unlink' })).toBeInTheDocument();
+    });
+
+    it('#44: the platform sets the workers of a runner 2.14 from its sheet; what the machine suggests; empty goes back to the environment', async () => {
+        const GB = 1024 ** 3;
+        let saved: Record<string, unknown> = {};
+        const environment = { agentMemory: '2g' };
+        const view = () => {
+            const value = (field: 'maxRuns' | 'agentMemory' | 'agentCpus') => (saved[field] ?? (environment as Record<string, unknown>)[field] ?? null);
+            const source = (field: string) => (saved[field] !== undefined ? 'saved' : (environment as Record<string, unknown>)[field] !== undefined ? 'environment' : 'none');
+            return { maxRuns: value('maxRuns'), agentMemory: value('agentMemory'), agentCpus: value('agentCpus'), source: { maxRuns: source('maxRuns'), agentMemory: source('agentMemory'), agentCpus: source('agentCpus') }, environment };
+        };
+        const patches: unknown[] = [];
+        const status = { version: '2.14.0', agentImage: 'x', updatable: true, load: { chats: 0, answering: 0, completions: 0, maxChats: 4 }, machine: { totalBytes: 12 * GB, availableBytes: 8 * GB, cpus: 6 }, tenants: [] };
+        const backend = backendFor({ user: { id: 'bea' }, role: 'platform', project: 'cms' }, {
+            runner: true,
+            server: {
+                connectRunner: () => ({
+                    platform: {
+                        status: async () => status,
+                        limits: async () => view(),
+                        setLimits: async (patch: Record<string, unknown>) => {
+                            patches.push(patch);
+                            for (const [field, value] of Object.entries(patch)) {
+                                if (value === null) delete saved[field];
+                                else saved[field] = value;
+                            }
+                            return view();
+                        },
+                    },
+                }) as never,
+            },
+        });
+        render(<Open />, { wrapper: wrap({ backend, hidden: ['defaultModel', 'reasoning', 'providers', 'chatTitles', 'threadEvents'] }) });
+        fireEvent.click(screen.getByText('open'));
+        const dialog = await screen.findByRole('dialog');
+        await waitFor(() => expect(within(dialog).getByText('Connections')).toBeInTheDocument());
+        fireEvent.click(within(dialog).getByText('Connections'));
+        fireEvent.click(await within(dialog).findByRole('button', { name: /Runner · Runner/ }));
+        const sheet = await screen.findByRole('dialog', { name: /Runner · Runner/ });
+        expect(await within(sheet).findByText('The machine: 12 GB of RAM (8 free), 6 cores.')).toBeInTheDocument();
+        expect(within(sheet).getByText('Suggested by the machine: 2 workers of 3g and 2.5 cores.')).toBeInTheDocument();
+        expect((sheet.querySelector('input[name="agentMemory"]') as HTMLInputElement).value).toBe('2g');
+        expect(within(sheet).getByText('from the environment of the runner')).toBeInTheDocument();
+        expect(within(sheet).getByRole('button', { name: 'Save the workers' })).toBeDisabled();
+        fireEvent.click(within(sheet).getByRole('button', { name: 'Use the suggested values' }));
+        await waitFor(() => expect((sheet.querySelector('input[name="maxRuns"]') as HTMLInputElement).value).toBe('2'));
+        fireEvent.click(within(sheet).getByRole('button', { name: 'Save the workers' }));
+        expect(await within(sheet).findByText('Saved: they hold from the next agent, without restarting the runner.')).toBeInTheDocument();
+        expect(patches).toEqual([{ maxRuns: 2, agentMemory: '3g', agentCpus: 2.5 }]);
+        // A wrong value is not sent.
+        fireEvent.change(sheet.querySelector('input[name="agentMemory"]')!, { target: { value: '3 GB' } });
+        expect(await within(sheet).findByText(/Check the values/)).toBeInTheDocument();
+        expect(within(sheet).getByRole('button', { name: 'Save the workers' })).toBeDisabled();
+        // Back to the environment: every field null.
+        fireEvent.click(within(sheet).getByRole('button', { name: 'Back to the environment' }));
+        await waitFor(() => expect(patches).toHaveLength(2));
+        expect(patches[1]).toEqual({ maxRuns: null, agentMemory: null, agentCpus: null });
+        await waitFor(() => expect((sheet.querySelector('input[name="agentMemory"]') as HTMLInputElement).value).toBe('2g'));
+        expect(within(sheet).queryByRole('button', { name: 'Back to the environment' })).toBeNull();
+    });
+
+    it('#44: a runner before 2.14 says it is to be updated; an admin of an organization neither sees nor sets the workers', async () => {
+        const status = { version: '2.13.1', agentImage: 'x', updatable: true, load: { chats: 0, answering: 0, completions: 0, maxChats: 4 }, machine: { totalBytes: 1, availableBytes: 1, cpus: 2 }, tenants: [] };
+        const old = () => ({ platform: { status: async () => status, limits: async () => { throw new RunnerError(404, 'not found'); } } }) as never;
+        const backend = backendFor({ user: { id: 'bea' }, role: 'platform', project: 'cms' }, { runner: true, server: { connectRunner: old } });
+        render(<Open />, { wrapper: wrap({ backend, hidden: ['defaultModel', 'reasoning', 'providers', 'chatTitles', 'threadEvents'] }) });
+        fireEvent.click(screen.getByText('open'));
+        const dialog = await screen.findByRole('dialog');
+        await waitFor(() => expect(within(dialog).getByText('Connections')).toBeInTheDocument());
+        fireEvent.click(within(dialog).getByText('Connections'));
+        fireEvent.click(await within(dialog).findByRole('button', { name: /Runner · Runner/ }));
+        expect(await screen.findByText('To set the workers from here, update the runner to 2.14.')).toBeInTheDocument();
+        const admin = backendFor({ user: { id: 'adele' }, role: 'admin', project: 'cms', tenant: 'acme' }, { runner: true, server: { connectRunner: old } });
+        await expect(admin.runnerLimits.get('r1')).rejects.toThrow('forbidden');
+        await expect(admin.runnerLimits.set('r1', { maxRuns: 1 })).rejects.toThrow('forbidden');
     });
 
     it('while a runner updates, its restart (the proxy answers 502) is not shown as an error; once done, nothing is left (CR-042)', async () => {

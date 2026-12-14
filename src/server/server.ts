@@ -1004,6 +1004,22 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 }
             }
             if (id && sub === 'update' && method === 'GET') return json(200, { update: await fleet.selfUpdateState(id, viewer) });
+            // #44 (runner 2.14): the workers of the machine — the platform only, the machine is shared by every organization.
+            if (id && sub === 'limits' && (method === 'GET' || method === 'PUT')) {
+                if (!viewer.platform) return json(403, { error: 'forbidden' });
+                if (method === 'GET') return json(200, { limits: await fleet.limits(id) });
+                const given = await body(request);
+                const patch: Record<string, unknown> = {};
+                for (const field of ['maxRuns', 'agentMemory', 'agentCpus'] as const) if (field in given) patch[field] = given[field];
+                try {
+                    const limits = await fleet.setLimits(id, patch as never);
+                    log('runner limits', { runner: id, by: identity.user.id, maxRuns: limits.maxRuns, agentMemory: limits.agentMemory, agentCpus: limits.agentCpus });
+                    return json(200, { limits });
+                } catch (failure) {
+                    if (failure instanceof RunnerError && failure.status === 400) return json(400, { error: 'invalid', ...(failure.problems ? { problems: failure.problems } : {}) });
+                    throw failure;
+                }
+            }
             // CR-034 (runner 2.6): the resource of Coolify of a runner, to update it through Coolify. The token stays here.
             if (id && sub === 'coolify' && method === 'PUT') {
                 const given = await body(request);
@@ -1255,6 +1271,16 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                         set.schedules = Object.fromEntries(Object.entries(given.schedules as Record<string, unknown>).filter(([, value]) => value === null || value === false || typeof value === 'string')) as Record<string, string | false | null>;
                     }
                     return json(200, { workflow: await service.setSchedules(own, name, set, identity.user.id) });
+                }
+                // #44 (runner 2.15): the rules of the workflow for the organization (its admin).
+                if (what === 'rules' && !trigger && method === 'PUT') {
+                    need(identity, 'admin');
+                    const given = await body(request);
+                    const patch: Record<string, number | null> = {};
+                    for (const rule of ['runMinutes', 'failuresToError', 'maxPerGroup'] as const) {
+                        if (given[rule] === null || typeof given[rule] === 'number') patch[rule] = given[rule] as number | null;
+                    }
+                    return json(200, { workflow: await service.setRules(own, name, patch, identity.user.id) });
                 }
                 if (what === 'webhooks' && trigger && action === 'rotate' && !parts[7] && method === 'POST') {
                     need(identity, 'admin');

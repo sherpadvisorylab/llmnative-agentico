@@ -3,13 +3,36 @@
 // event, and its last runs. Every member sees it; only its admin changes it. The runs themselves are on the activity
 // log, where every member of the organization sees them.
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Badge, Form, LoadingButton, String as TextInput, Switch, Table, TextArea, interpolate } from '@llmnative/react';
-import type { PackageView, WorkflowState } from '../domain/runnerPackages';
+import { Alert, Badge, Form, Input, LoadingButton, String as TextInput, Switch, Table, TextArea, interpolate } from '@llmnative/react';
+import type { PackageView, WorkflowRuleName, WorkflowRulesPatch, WorkflowRulesState, WorkflowState } from '../domain/runnerPackages';
 import type { AgenticoDict } from '../i18n';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import { CopyButton } from './AgenticoMcpSettings';
 
 const errorOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const RULES: WorkflowRuleName[] = ['runMinutes', 'failuresToError', 'maxPerGroup'];
+
+/** #44: the bounds of a rule on the runner (runMinutes never past a claim). */
+const boundsOf = (rule: WorkflowRuleName, rules: WorkflowRulesState): [number, number] => (rule === 'runMinutes' ? [1, rules.claimMinutes] : rule === 'failuresToError' ? [1, 20] : [1, 100]);
+
+/** #44: what the fields changed say: a whole number, or null (empty: the manifest's again); invalid: null overall. */
+export function rulesPatchOf(drafts: Partial<Record<WorkflowRuleName, string>>, rules: WorkflowRulesState): WorkflowRulesPatch | null {
+    const patch: WorkflowRulesPatch = {};
+    for (const rule of RULES) {
+        const text = drafts[rule];
+        if (text === undefined) continue;
+        if (text.trim() === '') {
+            patch[rule] = null;
+            continue;
+        }
+        const value = Number(text);
+        const [min, max] = boundsOf(rule, rules);
+        if (!Number.isInteger(value) || value < min || value > max) return null;
+        patch[rule] = value;
+    }
+    return patch;
+}
+
 const when = (at: string) => {
     const date = new Date(at);
     return Number.isNaN(date.getTime()) ? at : date.toLocaleString();
@@ -25,6 +48,9 @@ export function AgenticoWorkflowDetails({ t, pkg, editable }: { t: AgenticoDict;
     const [enabled, setEnabled] = useState<Record<string, boolean>>({});
     const [timezone, setTimezone] = useState<string | null>(null);
     const [event, setEvent] = useState('{}');
+    // #44: the rules changed in their fields (by rule, as typed), and the key that rebuilds them once saved.
+    const [ruleDrafts, setRuleDrafts] = useState<Partial<Record<WorkflowRuleName, string>>>({});
+    const [rulesKey, setRulesKey] = useState(0);
 
     const reload = useCallback(async () => {
         if (!client?.workflow) return;
@@ -69,6 +95,23 @@ export function AgenticoWorkflowDetails({ t, pkg, editable }: { t: AgenticoDict;
             setError(errorOf(failure));
         }
     };
+
+    const rules = state?.rules;
+    const rulesPatch = rules ? rulesPatchOf(ruleDrafts, rules) : null;
+    const saveRules = async () => {
+        if (!client?.setWorkflowRules || !rulesPatch) return;
+        setError(null);
+        try {
+            setState(await client.setWorkflowRules(pkg.name, rulesPatch));
+            setRuleDrafts({});
+            setRulesKey((value) => value + 1);
+            setNotice(t.workflowSaved);
+        } catch (failure) {
+            setError(errorOf(failure) === 'runner-too-old' ? t.workflowRulesTooOld : errorOf(failure));
+        }
+    };
+    const ruleLabel = (rule: WorkflowRuleName) => (rule === 'runMinutes' ? t.workflowRuleRunMinutes : rule === 'failuresToError' ? t.workflowRuleFailures : t.workflowRuleMaxPerGroup);
+    const manifestValue = (value: number | null) => (value === null ? t.workflowRuleNoLimit : String(value));
 
     const rotate = async (trigger: string) => {
         if (!client?.rotateWebhook) return;
@@ -120,7 +163,47 @@ export function AgenticoWorkflowDetails({ t, pkg, editable }: { t: AgenticoDict;
                     <p className="text-xs text-muted-foreground">{t.workflowPreparesHelp}</p>
                 </section>
             )}
-            {pkg.workflowRules && (
+            {rules && (
+                // #44 (runner 2.15): the rules as they hold for the organization; its admin changes them.
+                <section className="flex flex-col gap-2" data-section="rules">
+                    {section(t.workflowRules)}
+                    {canEdit && client?.setWorkflowRules ? (
+                        <>
+                            <p className="text-xs text-muted-foreground">{t.workflowRulesHelp}</p>
+                            <Form key={rulesKey} appearance="empty" showNotice={false} defaultValues={Object.fromEntries(RULES.map((rule) => [rule, rules.source[rule] === 'tenant' && rules[rule] !== null ? String(rules[rule]) : '']))} onSubmit={() => false}>
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                    {RULES.map((rule) => {
+                                        const [min, max] = boundsOf(rule, rules);
+                                        return (
+                                            <Input
+                                                key={rule}
+                                                name={rule}
+                                                type="number"
+                                                min={min}
+                                                max={max}
+                                                step={1}
+                                                label={ruleLabel(rule)}
+                                                placeholder={manifestValue(rules.manifest[rule])}
+                                                feedback={rules.source[rule] === 'tenant' ? interpolate(t.workflowRuleOwn, { value: manifestValue(rules.manifest[rule]) }) : interpolate(t.workflowRuleFromManifest, { value: manifestValue(rules.manifest[rule]) })}
+                                                onChange={({ value }: { value?: unknown }) => setRuleDrafts((before) => ({ ...before, [rule]: value === undefined || value === null ? '' : String(value) }))}
+                                            />
+                                        );
+                                    })}
+                                </div>
+                            </Form>
+                            {!rulesPatch && <Alert variant="warning">{interpolate(t.workflowRulesInvalid, { claim: String(rules.claimMinutes) })}</Alert>}
+                            <span><LoadingButton variant="outline-secondary" label={t.workflowSaveRules} disabled={!rulesPatch || Object.keys(rulesPatch).length === 0} onClick={saveRules} /></span>
+                        </>
+                    ) : (
+                        <ul className="list-disc pl-5 text-xs">
+                            {rules.maxPerGroup !== null && <li data-rule="maxPerGroup">{interpolate(t.workflowMaxPerGroup, { count: String(rules.maxPerGroup) })}</li>}
+                            <li data-rule="failuresToError">{interpolate(t.workflowFailuresToError, { count: String(rules.failuresToError) })}</li>
+                            {rules.runMinutes !== null && <li data-rule="runMinutes">{interpolate(t.workflowRunMinutes, { minutes: String(rules.runMinutes) })}</li>}
+                        </ul>
+                    )}
+                </section>
+            )}
+            {!rules && pkg.workflowRules && (
                 <section className="flex flex-col gap-1" data-section="rules">
                     {section(t.workflowRules)}
                     <ul className="list-disc pl-5 text-xs">
@@ -128,6 +211,7 @@ export function AgenticoWorkflowDetails({ t, pkg, editable }: { t: AgenticoDict;
                         {pkg.workflowRules.failuresToError !== undefined && <li data-rule="failuresToError">{interpolate(t.workflowFailuresToError, { count: String(pkg.workflowRules.failuresToError) })}</li>}
                         {pkg.workflowRules.runMinutes !== undefined && <li data-rule="runMinutes">{interpolate(t.workflowRunMinutes, { minutes: String(pkg.workflowRules.runMinutes) })}</li>}
                     </ul>
+                    {canEdit && <p className="text-xs text-muted-foreground">{t.workflowRulesTooOld}</p>}
                 </section>
             )}
             {state && !state.runner && <p className="text-xs text-muted-foreground">{t.packagesNoRunner}</p>}

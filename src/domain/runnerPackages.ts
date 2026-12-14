@@ -368,7 +368,29 @@ export interface WorkflowState {
     runner: { id: string; name: string } | null;
     /** The runner runs workflows (2.9). */
     capable: boolean;
+    /** #44 (runner 2.15): the rules the organization may change, as they hold for it; absent before 2.15. */
+    rules?: WorkflowRulesState;
 }
+
+/** #44: a rule of a workflow the organization may change (instead of the manifest's). */
+export type WorkflowRuleName = 'runMinutes' | 'failuresToError' | 'maxPerGroup';
+
+/**
+ * #44 (runner 2.15): the rules of a workflow for the organization: how long a run may last (minutes; null: no limit), the
+ * failed runs in a row before the error, the runs at once in a group (null: no limit); where each comes from; the
+ * manifest's; `claimMinutes`, the most `runMinutes` may be.
+ */
+export interface WorkflowRulesState {
+    runMinutes: number | null;
+    failuresToError: number;
+    maxPerGroup: number | null;
+    source: Record<WorkflowRuleName, 'tenant' | 'manifest'>;
+    manifest: { runMinutes: number | null; failuresToError: number; maxPerGroup: number | null };
+    claimMinutes: number;
+}
+
+/** #44: what changes: a whole number of the organization, null the manifest's again, a rule left out stays. */
+export type WorkflowRulesPatch = Partial<Record<WorkflowRuleName, number | null>>;
 
 export interface PackagesState {
     packages: PackageView[];

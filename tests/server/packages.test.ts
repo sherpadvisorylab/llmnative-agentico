@@ -46,6 +46,13 @@ function fakeRunner() {
     const notify: Array<{ url: string | null; secret?: string }> = [];
     const hooks = new Map<string, string>();
     const schedules: Array<{ tenant: string; name: string; set: unknown }> = [];
+    // #44: the rules of the workflows of each tenant (runner 2.15).
+    const rules = new Map<string, Record<string, number>>();
+    const rulesView = (own: Record<string, number> = {}) => ({
+        runMinutes: own.runMinutes ?? null, failuresToError: own.failuresToError ?? 1, maxPerGroup: own.maxPerGroup ?? null,
+        source: { runMinutes: own.runMinutes ? 'tenant' : 'manifest', failuresToError: own.failuresToError ? 'tenant' : 'manifest', maxPerGroup: own.maxPerGroup ? 'tenant' : 'manifest' } as const,
+        manifest: { runMinutes: null, failuresToError: 1, maxPerGroup: null }, claimMinutes: 60,
+    });
     const applies: Array<{ name: string; runId: string; approved: boolean }> = [];
     const pendingApplies = new Set<string>();
     let incomplete = false;
@@ -163,6 +170,7 @@ function fakeRunner() {
                     }),
                     config: { fields: [], missing: [] },
                     pendingApplies: [...pendingApplies].map((runId) => ({ runId, key: background.get(runId)?.record.origin?.object ?? '', agent: 'cms/classifier' })),
+                    rules: rulesView(rules.get(`${tenant}|${name}`)),
                 };
             },
             async runs(filter) {
@@ -171,6 +179,17 @@ function fakeRunner() {
                     && (!filter?.origin || (filter.origin === 'workflow' ? Boolean(record.origin) : record.origin?.workflow === filter.origin)));
             },
             async setWorkflowSchedules(name, set) { schedules.push({ tenant: tenantCall(key), name, set }); return []; },
+            async setWorkflowRules(name, patch) {
+                const id = `${tenantCall(key)}|${name}`;
+                const own = { ...rules.get(id) };
+                for (const [rule, value] of Object.entries(patch)) {
+                    if (value === null) delete own[rule];
+                    else if (typeof value === 'number' && value > 60) throw new RunnerError(400, 'invalid', { problems: [`${rule}: too much`] });
+                    else if (typeof value === 'number') own[rule] = value;
+                }
+                rules.set(id, own);
+                return rulesView(own);
+            },
             async rotateWebhook(name, trigger) {
                 const tenant = tenantCall(key);
                 hooks.set(`${tenant}|${name}|${trigger}`, `wh_${hooks.size + 2}`);
@@ -748,6 +767,17 @@ describe('CR-057: the workflows on the runner', () => {
         expect((await cms.call(cms.member, 'PUT', '/packages/workflows/cms/triage/schedules', { schedules: { nightly: false } })).status).toBe(403);
         expect((await cms.call(cms.admin, 'PUT', '/packages/workflows/cms/triage/schedules', { timezone: 'Europe/Rome', schedules: { nightly: '0 3 * * *', bad: 3 } })).status).toBe(200);
         expect(runner.schedules).toEqual([{ tenant: 'acme', name: 'cms/triage', set: { timezone: 'Europe/Rome', schedules: { nightly: '0 3 * * *' } } }]);
+
+        // #44 (runner 2.15): its admin changes its rules for the organization; the runner refuses a wrong value with why.
+        expect(admin.rules).toMatchObject({ runMinutes: null, failuresToError: 1, source: { runMinutes: 'manifest' } });
+        expect((await cms.call(cms.member, 'PUT', '/packages/workflows/cms/triage/rules', { runMinutes: 20 })).status).toBe(403);
+        const ruled = (await cms.call(cms.admin, 'PUT', '/packages/workflows/cms/triage/rules', { runMinutes: 20, failuresToError: 3, other: 1 })).json.workflow;
+        expect(ruled.rules).toMatchObject({ runMinutes: 20, failuresToError: 3, source: { runMinutes: 'tenant', failuresToError: 'tenant', maxPerGroup: 'manifest' } });
+        const refused = await cms.call(cms.admin, 'PUT', '/packages/workflows/cms/triage/rules', { runMinutes: 90 });
+        expect(refused.status).toBe(400);
+        expect(refused.json.problems).toEqual(['runMinutes: too much']);
+        const back = (await cms.call(cms.admin, 'PUT', '/packages/workflows/cms/triage/rules', { runMinutes: null })).json.workflow;
+        expect(back.rules).toMatchObject({ runMinutes: null, failuresToError: 3 });
 
         expect((await cms.call(cms.member, 'POST', '/packages/workflows/cms/triage/webhooks/github/rotate', {})).status).toBe(403);
         const rotated = (await cms.call(cms.admin, 'POST', '/packages/workflows/cms/triage/webhooks/github/rotate', {})).json.workflow;
