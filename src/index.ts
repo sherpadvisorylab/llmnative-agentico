@@ -45,8 +45,8 @@ export type { AgentSpec, AgentSpecCommand, AgentDefaults, AgentEnvelope, AgentTr
 export type { AgentAttempt, AgentCaller, AgentPaidBy, AgentRun, AgentRunContext, AgentRunError, AgentRunRequest, AgentRunStatus, AgentRunUsage, AgentRunnerRef, AgentWrite } from './domain/agentRun';
 export { isRunSettled } from './domain/agentRun';
 export { dayOf, fallbackRates, inputSimilarity, learningScope, monthOf, monthlySpend, paidByKey, pickExamples, priceOf, projectBudgetKey, runCost } from './domain/agentActivity';
-export { checkModelChoice, cleanProjectModels, resolveModelChoice } from './domain/projectModels';
-export type { AgentEffort, AgentModelChoice, AgentModelField, AgentModelOrigin, AgentProjectModels, ResolvedModelChoice } from './domain/projectModels';
+export { checkModelChoice, cleanProjectModels, resolveAgentModel, resolveModelChoice, runnerDefaultModel } from './domain/projectModels';
+export type { AgentEffort, AgentModelChoice, AgentModelField, AgentModelOrigin, AgentProjectModels, ResolvedAgentModel, AgentModelSource, ResolvedModelChoice } from './domain/projectModels';
 export { cleanProjectSettings, CLOUD_PLACE } from './domain/projectSettings';
 export type { MemoryPlace, ProjectSettings } from './domain/projectSettings';
 export type { AgentActivity, AgentAlert, AgentAlertKind, AgentBudgets, AgentCorrection, AgentGuidelines, AgentModelPrice, AgentPricing, AgentProposal, AgentProposalStatus, AgentReview, AgentReviewStatus } from './domain/agentActivity';
@@ -203,6 +203,7 @@ export {
     type AgenticoMemoryHit,
     type AgenticoNamespaceRow,
     type AgenticoProjectPlace,
+    type AgenticoResolvedModels,
     type AgenticoUsable,
     type AgenticoProject,
     type AgenticoRunnerDefault,

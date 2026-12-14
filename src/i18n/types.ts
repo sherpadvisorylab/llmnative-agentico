@@ -360,6 +360,9 @@ export interface AgenticoDict {
     connDefaultTitle: string;
     connDefaultHelp: string;
     connDefaultNone: string;
+    connDefaultRequired: string;
+    packagesRunnerNoDefault: string;
+    connRunnerDefaultMissing: string;
     connAddProvider: string;
     runnerNameLabel: string;
     runnerNameHelp: string;
@@ -521,6 +524,9 @@ export interface AgenticoDict {
     projectsCloudHelp: string;
     projectsModelsTitle: string;
     projectsDefaultBadge: string;
+    projectsNoModel: string;
+    projectsPlaceNoDefault: string;
+    projectsSetPlaceDefault: string;
     projectsUseDefault: string;
     projectsMemoryTitle: string;
     projectsMemoryReadWrite: string;

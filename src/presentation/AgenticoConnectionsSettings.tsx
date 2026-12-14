@@ -141,7 +141,7 @@ function AddProviderButton({ label, onClick }: { label: string; onClick: () => v
 }
 
 /** CR-042: the footer of a section: its default model and effort, only shown (it is changed in its sheet). */
-function DefaultFooter({ value, label }: { value: ModelEffortValue | null; label?: string }) {
+function DefaultFooter({ value, label, required }: { value: ModelEffortValue | null; label?: string; required?: boolean }) {
     const t = useAgenticoI18n();
     return (
         <>
@@ -149,6 +149,8 @@ function DefaultFooter({ value, label }: { value: ModelEffortValue | null; label
             <span className="inline-flex items-center rounded-full border border-border bg-card px-2.5 py-0.5 text-xs">
                 <ModelEffortPill {...(value ?? {})} {...(label ? { label } : {})} placeholder={t.connDefaultNone} />
             </span>
+            {/* #45: a runner needs its default — the model of every agent that has none of its own. */}
+            {required && !value?.model && <Badge variant="warning">{t.connDefaultRequired}</Badge>}
         </>
     );
 }
@@ -299,7 +301,7 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChat
                         )}
                         // CR-040: the accounts of the workspace are on its runner only: there they are added, as on the Cloud.
                         {...(own ? { action: <AddProviderButton label={t.connAddProvider} onClick={() => setOpen({ providers: runner })} /> } : {})}
-                        {...(own ? { footer: <DefaultFooter value={ownDefault} /> } : {})}
+                        {...(own ? { footer: <DefaultFooter value={ownDefault} required /> } : {})}
                     >
                         {own && ownAccounts.length > 0
                             ? ownAccounts.map(([provider, count]) => (
@@ -613,6 +615,8 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
                         <span className="text-sm font-medium text-foreground">{t.connDefaultTitle}</span>
                         <ModelEffortPicker groups={groups} value={pick} onChange={setPick} placeholder={t.connDefaultNone} ariaLabel={t.connDefaultTitle} labelOf={(value) => value.split('::')[1]} />
                         <p className="text-xs text-muted-foreground">{t.connDefaultHelp}</p>
+                        {/* #45: required — without it an agent with no model of its own has none, and no workflow starts here. */}
+                        {!pick?.model && <Alert variant="warning">{t.connRunnerDefaultMissing}</Alert>}
                     </div>
                 )}
                 {/* #44 (runner 2.14): the workers of the machine, for whoever administers the runner (its sheet is theirs only). */}

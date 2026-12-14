@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.73.0] - 2026-12-14
+
+### Added (#45)
+- Agentico is where a project's models are set; the apps show them and link there. `POST /projects/resolve`
+  (backend `projects.resolve`) says, for each agent of a project as the app gives it (its id, its own default), the
+  model and effort it will use and where each comes from: the project's choice, the agent's default, the default of
+  where the project runs (its runner, as it answers, or the Cloud). `resolveAgentModel`, `runnerDefaultModel`,
+  `AgenticoResolvedModels`.
+- A link `#agentico/projects/<id>` opens the panel on the window of that project; `open(tab, target)` does the same
+  from code.
+
+### Changed (#45)
+- The window of a project no longer says "Default" for an agent: it shows the model and effort it resolves to, and
+  "No model" when there is none; when the runner it runs on has no default, it says so with a link to Connections.
+- The default of the organization on its runner is required: the runner card says so while it is missing, and a
+  workflow does not go on without it (`runner-no-default`).
+
 ## [0.72.0] - 2026-12-14
 
 ### Added (#44)

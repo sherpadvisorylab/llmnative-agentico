@@ -22,6 +22,7 @@ import { checkAgentSchema } from '../domain/agentSchema';
 import { AgentActivityError, createActivity, REVIEWER_AGENT, type AgentActivityFilter, type AgentActivityOptions, type AgentActivityViewer } from './activity';
 import { createFleet, FleetError, NAMESPACES, type NamespaceRecord, type RunnerConnection, type RunnerDefault, type RunnerEntry, type RunnerViewer } from './runners';
 import { CLOUD_PLACE, cleanProjectSettings, type MemoryPlace, type ProjectSettings } from '../domain/projectSettings';
+import { resolveAgentModel, runnerDefaultModel, type AgentEffort } from '../domain/projectModels';
 import { agentPackageOf, packageName, type AppPackage, type PackageKind } from '../domain/runnerPackages';
 import { createPackages, PACKAGE_RUNS, PackagesError, type AgenticoPackages, type PackageLaunch, type PackageRunStreamItem } from './packages';
 
@@ -1163,6 +1164,47 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             const [models, defaults] = await Promise.all([read('/v1/models', false), read('/v1/defaults', true)]);
             const kept = (defaults?.defaults ?? {}) as Record<string, { model?: string; effort?: string }>;
             return json(200, { models, defaults: Object.fromEntries(Object.entries(kept).map(([provider, value]) => [provider, fromRunnerDefault(value)])) });
+        }
+        // #45: the model and effort each agent of a project will use, and where each comes from — the choice of the
+        // project, the default of the agent (as the app gives it), the default of where the project runs (its runner, or
+        // the Cloud). The apps show it instead of keeping their own copy. Read by the people of the organization.
+        if (area === 'projects' && id === 'resolve' && !sub && method === 'POST') {
+            const given = await body(request);
+            const projectId = String(given.project ?? '');
+            if (!projectId || projectId.length > 200 || projectId.includes('/')) throw new HttpError(400, 'project: the id of a project of the organization');
+            const asked = Array.isArray(given.agents) ? given.agents.slice(0, 100) : [];
+            const agents = asked.flatMap((item): Array<{ id: string; model?: string; effort?: AgentEffort }> => {
+                const row = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+                const agentId = String(row.id ?? '');
+                if (!/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(agentId)) return [];
+                const effort = ['low', 'medium', 'high', 'max'].includes(String(row.effort)) ? row.effort as AgentEffort : undefined;
+                return [{ id: agentId, ...(typeof row.model === 'string' && row.model ? { model: row.model.slice(0, 200) } : {}), ...(effort ? { effort } : {}) }];
+            });
+            const key = projectKeyOf(scope.organization, projectId);
+            const settings = await settingsOf(key);
+            const record = await namespaceRecord(own);
+            // Where it runs: the place it chose, else the runner of the organization.
+            const where = settings.where ?? record.runnerId;
+            let place: { model?: string; effort?: AgentEffort } | null = null;
+            if (where === CLOUD_PLACE) {
+                place = record.cloudDefault?.model ? { model: record.cloudDefault.model, ...(record.cloudDefault.reasoning ? { effort: record.cloudDefault.reasoning } : {}) } : null;
+            } else if (where) {
+                // The defaults of the organization on that runner, as it answers (the copy kept here when it does not).
+                const answer = await toRunner(new Request(request.url, { method: 'GET' }), identity, '/v1/defaults', true, where === record.runnerId ? undefined : where).catch(() => null);
+                const read = answer?.ok ? await answer.json().catch(() => null) as { defaults?: Record<string, { model?: string; effort?: string }> } | null : null;
+                const defaults = read?.defaults ? Object.fromEntries(Object.entries(read.defaults).map(([provider, value]) => [provider, fromRunnerDefault(value)])) : where === record.runnerId ? record.defaults : undefined;
+                const found = runnerDefaultModel(defaults);
+                place = found ? { model: found.model!, ...(found.effort ? { effort: found.effort } : {}) } : null;
+            }
+            const chosen = activity ? await activity.models.get(key).catch(() => null) : null;
+            const resolved = Object.fromEntries(agents.map((agent) => [agent.id, resolveAgentModel({ project: chosen?.agents?.[agent.id] ?? null, agent, place })]));
+            return json(200, {
+                project: key,
+                ...(where ? { where } : {}),
+                placeDefault: place,
+                chat: resolveAgentModel({ project: chosen?.chat ?? null, place }),
+                agents: resolved,
+            });
         }
         // CR-047: the settings of a project of the organization (where it runs, its memories), set by its admins.
         if (area === 'projects' && id === 'settings' && !sub && method === 'PUT') {

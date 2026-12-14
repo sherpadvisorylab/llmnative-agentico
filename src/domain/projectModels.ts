@@ -123,3 +123,43 @@ export function resolveModelChoice(sources: { request?: AgentModelChoice; projec
     return { values: values as unknown as ResolvedModelChoice['values'], origin };
 }
 
+
+/** #45: where the model (or the effort) of an agent of a project comes from. */
+export type AgentModelSource = 'project' | 'agent' | 'place';
+
+/** #45: the model and the effort an agent of a project will use, and where each comes from (none: no model at all). */
+export interface ResolvedAgentModel {
+    model?: string;
+    effort?: AgentEffort;
+    from: { model?: AgentModelSource; effort?: AgentModelSource };
+}
+
+type ModelAndEffort = { model?: string; effort?: AgentEffort };
+
+/**
+ * #45: the model of an agent in a project — the choice of the project, else the default of the agent, else the default
+ * of where the project runs (its runner, or the Cloud). The effort follows the model: the project's when it set one,
+ * else the one of the source that gave the model, else the first source that has one.
+ */
+export function resolveAgentModel(sources: { project?: ModelAndEffort | null; agent?: ModelAndEffort | null; place?: ModelAndEffort | null }): ResolvedAgentModel {
+    const order: Array<[AgentModelSource, ModelAndEffort | null | undefined]> = [['project', sources.project], ['agent', sources.agent], ['place', sources.place]];
+    const withModel = order.find(([, source]) => source?.model);
+    const byProject = sources.project?.effort ? (['project', sources.project] as const) : undefined;
+    const withEffort = byProject ?? (withModel?.[1]?.effort ? withModel : order.find(([, source]) => source?.effort));
+    return {
+        ...(withModel ? { model: withModel[1]!.model } : {}),
+        ...(withEffort ? { effort: withEffort[1]!.effort } : {}),
+        from: { ...(withModel ? { model: withModel[0] } : {}), ...(withEffort ? { effort: withEffort[0] } : {}) },
+    };
+}
+
+/**
+ * #45: the default of an organization on a runner — the first of its subscriptions that has a model, as
+ * `<provider>::<model>` (the way the runner names a model of a provider); null when it has none.
+ */
+export function runnerDefaultModel(defaults: Record<string, { model?: string; reasoning?: AgentEffort; effort?: AgentEffort }> | null | undefined): (ModelAndEffort & { label: string }) | null {
+    const found = Object.entries(defaults ?? {}).find(([, value]) => value?.model);
+    if (!found) return null;
+    const effort = found[1].reasoning ?? found[1].effort;
+    return { model: `${found[0]}::${found[1].model}`, label: found[1].model!, ...(effort ? { effort } : {}) };
+}

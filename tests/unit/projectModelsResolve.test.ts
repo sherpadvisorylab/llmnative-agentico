@@ -1,0 +1,23 @@
+import { describe, expect, it } from 'vitest';
+import { resolveAgentModel, runnerDefaultModel } from '../../src/domain/projectModels';
+
+describe('#45: the model an agent will use', () => {
+    it('takes the model of the project, else of the agent, else of where it runs', () => {
+        const place = { model: 'claude-code::opus', effort: 'high' as const };
+        expect(resolveAgentModel({ project: { model: 'p' }, agent: { model: 'a', effort: 'low' }, place })).toEqual({ model: 'p', effort: 'low', from: { model: 'project', effort: 'agent' } });
+        expect(resolveAgentModel({ agent: { model: 'a' }, place })).toEqual({ model: 'a', effort: 'high', from: { model: 'agent', effort: 'place' } });
+        expect(resolveAgentModel({ project: { effort: 'max' }, place })).toEqual({ model: 'claude-code::opus', effort: 'max', from: { model: 'place', effort: 'project' } });
+        expect(resolveAgentModel({ place })).toEqual({ ...place, from: { model: 'place', effort: 'place' } });
+    });
+
+    it('says nothing when no one has a model', () => {
+        expect(resolveAgentModel({})).toEqual({ from: {} });
+        expect(resolveAgentModel({ project: null, agent: null, place: null })).toEqual({ from: {} });
+    });
+
+    it('the default of a runner: the first subscription with a model', () => {
+        expect(runnerDefaultModel(undefined)).toBeNull();
+        expect(runnerDefaultModel({ 'claude-code': { reasoning: 'high' } })).toBeNull();
+        expect(runnerDefaultModel({ 'claude-code': {}, 'opencode-go': { model: 'kimi-k2', effort: 'low' } })).toEqual({ model: 'opencode-go::kimi-k2', label: 'kimi-k2', effort: 'low' });
+    });
+});

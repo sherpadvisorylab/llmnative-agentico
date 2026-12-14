@@ -22,7 +22,8 @@ import {
     interpolate,
 } from '@llmnative/react';
 import type { AgentBudgets } from '../domain/agentActivity';
-import type { AgentModelChoice, AgentProjectModels } from '../domain/projectModels';
+import { runnerDefaultModel, type AgentModelChoice, type AgentProjectModels } from '../domain/projectModels';
+import { useAgenticoSettings } from './AgenticoSettingsContext';
 import { CLOUD_PLACE, type MemoryPlace, type ProjectSettings } from '../domain/projectSettings';
 import type {
     AgenticoActivityClient,
@@ -56,6 +57,8 @@ export type AgenticoPlace = {
     default: (ModelEffortValue & { label?: string }) | null;
     /** The models there, for the chat. */
     groups: ModelEffortGroup[];
+    /** #45: a runner that answered (its default is known, so a missing one is said). */
+    read?: boolean;
 };
 
 const CHAT = 'chat';
@@ -71,10 +74,10 @@ const cloudModelName = (id: string) => (id.includes(':') ? id.slice(id.indexOf('
 const pctOf = (spent: number, limit?: number) => (limit === undefined ? undefined : limit > 0 ? Math.round((spent / limit) * 100) : spent > 0 ? 100 : 0);
 const barVariant = (pct: number) => (pct >= 100 ? 'danger' : pct >= 80 ? 'warning' : 'success');
 
-/** The default of a runner: the subscription that has a model. */
+/** The default of a runner: the subscription that has a model (#45: the one rule of the domain). */
 function runnerDefault(defaults: Record<string, AgenticoRunnerDefault>): AgenticoPlace['default'] {
-    const found = Object.entries(defaults).find(([, value]) => value.model);
-    return found ? { model: `${found[0]}::${found[1].model}`, label: found[1].model!, ...(found[1].reasoning ? { reasoning: found[1].reasoning } : {}) } : null;
+    const found = runnerDefaultModel(defaults);
+    return found ? { model: found.model!, label: found.label, ...(found.effort ? { reasoning: found.effort } : {}) } : null;
 }
 
 /** The projects of the organization, and the window of each. */
@@ -92,6 +95,15 @@ export function AgenticoProjects({ backend, me, locale, onStack }: { backend: Ag
     const [editing, setEditing] = useState<string | null>(null);
     const [currencyOpen, setCurrencyOpen] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // #45: a link of an app (`#agentico/projects/<id>`) opens the window of that project, once the list is read.
+    const { target } = useAgenticoSettings();
+    const [followed, setFollowed] = useState<string | undefined>(undefined);
+    useEffect(() => {
+        if (!target || target === followed || !places) return;
+        setFollowed(target);
+        const found = places.find((place) => place.project === target || place.key === target);
+        if (found) setEditing(found.key);
+    }, [target, followed, places]);
 
     const load = useCallback(async () => {
         try {
@@ -135,6 +147,7 @@ export function AgenticoProjects({ backend, me, locale, onStack }: { backend: Ag
                             ...base,
                             providers: offered.map((provider) => runnerProvider(provider.id).label),
                             default: runnerDefault(read.defaults),
+                            read: true,
                             groups: offered.map((provider) => ({ id: provider.id, label: runnerProvider(provider.id).label, icon: runnerProvider(provider.id).icon, where: at, models: provider.models.map((model) => ({ value: `${provider.id}::${model}`, label: model })) })),
                         },
                     }));
@@ -281,6 +294,7 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
 }) {
     const t = useAgenticoI18n();
     const effortLabel = useEffortLabel();
+    const panel = useAgenticoSettings();
     const currency = view?.budgets.currency;
     const [chosen, setChosen] = useState(current);
     const [models, setModels] = useState<AgentProjectModels | null>(client?.models ? null : {});
@@ -488,6 +502,15 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
                         })}
                     </div>
                     {chosen === CLOUD_PLACE && <p className="text-xs text-muted-foreground">{t.projectsCloudHelp}</p>}
+                    {/* #45: a runner without a default leaves the agents without a model of their own with none. */}
+                    {chosen && chosen !== CLOUD_PLACE && at?.read && !at.default && (
+                        <Alert variant="warning">
+                            <span className="flex flex-wrap items-center justify-between gap-2">
+                                <span>{interpolate(t.projectsPlaceNoDefault, { where: whereLabel })}</span>
+                                <ActionButton variant="link" icon="settings" label={t.projectsSetPlaceDefault} onClick={() => panel.open('connections')} />
+                            </span>
+                        </Alert>
+                    )}
                 </section>
 
                 {models && (
@@ -498,7 +521,10 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
                                 const own = rowOf(row.id);
                                 const value: ModelEffortValue = { ...(own.model ? { model: own.model } : {}), ...(own.effort ? { reasoning: own.effort } : {}) };
                                 const picked = Boolean(own.model || own.effort);
-                                const fallbackLabel = row.fallback ? `${row.fallback.value.label ?? row.fallback.value.model} · ${effortLabel(row.fallback.value.reasoning)}` : t.connDefaultNone;
+                                // #45: what the agent will use when the project chose no model — the model of the default, with the
+                                // effort the project chose (else the default's); nothing at all is said as such.
+                                const fallbackLabel = row.fallback ? `${row.fallback.value.label ?? row.fallback.value.model} · ${effortLabel(own.effort ?? row.fallback.value.reasoning)}` : t.projectsNoModel;
+                                const noModel = !own.model && !row.fallback;
                                 return (
                                     <div key={row.id} className="flex items-center gap-3 border-t border-border px-3 py-2 first:border-t-0" data-model-row={row.id}>
                                         <div className="min-w-0 flex-1">
@@ -506,7 +532,7 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
                                             <div className="mt-0.5 text-xs text-muted-foreground">{own.model ? t.projectsOriginProject : row.fallback?.origin ?? t.connDefaultNone}{!own.model && own.effort ? ` · ${t.projectsEffortProject}` : ''}</div>
                                         </div>
                                         <div className="flex shrink-0 items-center gap-1.5">
-                                            {!picked && <Badge variant="secondary">{t.projectsDefaultBadge}</Badge>}
+                                            {noModel && <Badge variant="warning">{t.projectsNoModel}</Badge>}
                                             <ModelEffortPicker
                                                 groups={row.groups}
                                                 value={value}

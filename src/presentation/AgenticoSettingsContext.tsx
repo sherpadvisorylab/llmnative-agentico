@@ -62,16 +62,18 @@ interface AgenticoSettingsContextValue {
      * Opens the modal; CR-037: on a tab (`overview`, `activity`, `reviews`, `connections`, `memory`, `projects`,
      * `budgets`, `chats`, `subagents`, `tools`, `pages`, `mcp`, or `host-<id>` for a tab of the host).
      */
-    open: (tab?: AgenticoPanelTab | React.SyntheticEvent) => void;
+    open: (tab?: AgenticoPanelTab | React.SyntheticEvent, target?: string) => void;
     /** CR-037: the tab the modal opened on (absent: the first). */
     tab?: AgenticoPanelTab;
+    /** #45: what the tab opens on, when the link names it (`#agentico/projects/<id>`: that project). */
+    target?: string;
     close: () => void;
 }
 
 /** CR-037: a tab of the panel, by id. */
 export type AgenticoPanelTab = 'overview' | 'activity' | 'reviews' | 'connections' | 'memory' | 'projects' | 'chats' | 'subagents' | 'tools' | 'workflows' | 'pages' | 'mcp' | `host-${string}`;
 
-/** CR-037: the hash of a link that opens the panel, on a tab with `#agentico/<tab>`. */
+/** CR-037: the hash of a link that opens the panel, on a tab with `#agentico/<tab>` (#45: on a project with `#agentico/projects/<id>`). */
 export const AGENTICO_HASH = '#agentico';
 
 const AgenticoSettingsContext = createContext<AgenticoSettingsContextValue | null>(null);
@@ -89,13 +91,16 @@ export function AgenticoSettingsProvider({ config, children }: { config?: Agenti
     const [saved, setSaved] = useState<Partial<AgenticoSettings>>({});
     const [isOpen, setIsOpen] = useState(false);
     const [tab, setTab] = useState<AgenticoPanelTab | undefined>(undefined);
+    const [target, setTarget] = useState<string | undefined>(undefined);
     // CR-037: a link of the app (`#agentico/<tab>`) opens the panel on that tab, and leaves the address as it was.
     useEffect(() => {
         if (typeof window === 'undefined') return undefined;
         const follow = () => {
             const hash = window.location.hash;
             if (hash !== AGENTICO_HASH && !hash.startsWith(`${AGENTICO_HASH}/`)) return;
-            setTab((hash.slice(AGENTICO_HASH.length + 1) || undefined) as AgenticoPanelTab | undefined);
+            const [named, ...rest] = hash.slice(AGENTICO_HASH.length + 1).split('/');
+            setTab((named || undefined) as AgenticoPanelTab | undefined);
+            setTarget(rest.length ? decodeURIComponent(rest.join('/')) || undefined : undefined);
             setIsOpen(true);
             window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
         };
@@ -139,10 +144,11 @@ export function AgenticoSettingsProvider({ config, children }: { config?: Agenti
         save,
         isOpen,
         tab,
+        ...(target ? { target } : {}),
         // A click handler passes its event: only a name is a tab.
-        open: (next?: AgenticoPanelTab | React.SyntheticEvent) => { setTab(typeof next === 'string' ? next : undefined); setIsOpen(true); },
-        close: () => setIsOpen(false),
-    }), [settings, shown, config?.connections, config?.models, config?.tabs, config?.backend, save, isOpen, tab]);
+        open: (next?: AgenticoPanelTab | React.SyntheticEvent, on?: string) => { setTab(typeof next === 'string' ? next : undefined); setTarget(typeof next === 'string' ? on : undefined); setIsOpen(true); },
+        close: () => { setIsOpen(false); setTarget(undefined); },
+    }), [settings, shown, config?.connections, config?.models, config?.tabs, config?.backend, save, isOpen, tab, target]);
     return <AgenticoSettingsContext.Provider value={value}>{children}</AgenticoSettingsContext.Provider>;
 }
 

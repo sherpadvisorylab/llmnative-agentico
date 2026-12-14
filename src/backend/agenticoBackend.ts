@@ -7,7 +7,7 @@ import { RunnerClient, type RunnerModels, type RunnerStatus } from '@llmnative/r
 import type { RunnerEntry, RunnerFleet, RunnerPairingStart, RunnerPairingState, RunnerSshAccess } from '@llmnative/runner/ui';
 import type { AgentActivity, AgentAlert, AgentBudgets, AgentCorrection, AgentGuidelines, AgentProposal, AgentReview } from '../domain/agentActivity';
 import type { AgentRun } from '../domain/agentRun';
-import type { AgentProjectModels } from '../domain/projectModels';
+import type { AgentEffort, AgentProjectModels, ResolvedAgentModel } from '../domain/projectModels';
 import type { ProjectSettings } from '../domain/projectSettings';
 import type { AgenticoSettings, AgenticoSettingsStore } from '../domain/settings';
 import type { EntityChatBackend, EntityChatSnapshot } from '../domain/entityChatStore';
@@ -48,6 +48,18 @@ export type AgenticoProject = { id: string; name?: string };
 /** CR-047: where a project works, as saved, and the memory it writes when it says none (that of its organization). */
 /** CR-047: the runners and memories an organization may put its projects on. */
 export type AgenticoUsable = { runners: Array<{ id: string; name: string; url: string }>; memories: AgenticoMemory[] };
+/** #45: the model and effort each agent of a project will use, and where each comes from. */
+export type AgenticoResolvedModels = {
+    /** The key of the project (`organization/project`). */
+    project: string;
+    /** Where it runs (a runner's id, or the Cloud); absent when nowhere. */
+    where?: string;
+    /** The default of where it runs (null: none, the agents without a model of their own have none). */
+    placeDefault: { model?: string; effort?: AgentEffort } | null;
+    chat: ResolvedAgentModel;
+    agents: Record<string, ResolvedAgentModel>;
+};
+
 export type AgenticoProjectPlace = { project: string; key: string; settings: ProjectSettings; memory: { memoryId?: string; namespace: string } };
 export type AgenticoMemory = { id: string; name: string; apiUrl: string; mcpUrl?: string };
 /** A namespace a memory keeps: its documents and the memories drawn from them. */
@@ -256,6 +268,8 @@ export interface AgenticoBackend {
         settings?(project: string, settings: ProjectSettings): Promise<ProjectSettings>;
         /** CR-047: what the organization has on a runner it may put a project on (null: the runner does not answer). */
         runner?(runnerId: string): Promise<{ models: RunnerModels | null; defaults: Record<string, AgenticoRunnerDefault> }>;
+        /** #45: what each agent of a project will use (the agents as the app has them, with their own defaults). */
+        resolve?(project: string, agents: Array<{ id: string; model?: string; effort?: AgentEffort }>): Promise<AgenticoResolvedModels>;
     };
     /** CR-036: the activity log, the review queue, budgets, alerts and guidelines (absent in a backend written before). */
     activity?: AgenticoActivityClient;
@@ -547,6 +561,7 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
             set: async (namespace, patch) => { await call('PUT', `/namespaces/${encodeURIComponent(namespace)}`, patch); },
             settings: async (project, settings) => (await call<{ settings: ProjectSettings }>('PUT', '/projects/settings', { project, settings })).settings,
             runner: (runnerId) => call('GET', `/projects/runners/${encodeURIComponent(runnerId)}`),
+            resolve: (project, agents) => call('POST', '/projects/resolve', { project, agents }),
         },
         activity: activityClient(call),
     };

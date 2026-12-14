@@ -12,6 +12,7 @@ import type { AgentActivityLog } from './activity';
 import { packPackage } from './packing';
 import type { AgenticoRecords, AgenticoSecrets } from './ports';
 import { NAMESPACES, type Fleet, type NamespaceRecord, type RunnerConnection } from './runners';
+import { runnerDefaultModel } from '../domain/projectModels';
 
 /** The choices of an organization (id: its key), only those different from the default. */
 export const PACKAGE_ACTIVATION = 'agentico_package_activation';
@@ -247,6 +248,9 @@ export function createPackages(deps: {
             if (active) {
                 if (missingConfig(view).length) throw new PackagesError('conflict', 'needs-config', { fields: missingConfig(view) });
                 if (kind === 'workflow') {
+                    // #45: a workflow runs agents with no model of their own on the default of the runner: none, no start.
+                    const record = await records.get<NamespaceRecord>(NAMESPACES, namespace).catch(() => null);
+                    if (!runnerDefaultModel(record?.defaults)) throw new PackagesError('conflict', 'runner-no-default');
                     const agents = view.agents ?? [];
                     const tools = [...new Set([...(view.tools ?? []), ...agents.flatMap((agent) => find('agent', agent)?.tools ?? [])])];
                     const unset = tools.flatMap((tool) => { const item = find('tool', tool); return item ? missingConfig(item).map((field) => `${tool}: ${field}`) : []; });

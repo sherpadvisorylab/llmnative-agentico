@@ -224,6 +224,16 @@ describe('the server of Agentico', () => {
         expect(runnerDefaults).toEqual({ 'claude-code': { model: 'opus', effort: 'high' } });
         expect((await call(admin, 'PUT', '/runner-defaults', { provider: 'opencode-go', model: 'kimi-k2', reasoning: 'low' })).json.defaults).toEqual({ 'claude-code': { model: 'opus', reasoning: 'high' }, 'opencode-go': { model: 'kimi-k2', reasoning: 'low' } });
         expect(runnerDefaults['opencode-go']).toEqual({ model: 'kimi-k2', effort: 'low' });
+        // #45: what each agent of a project will use — its own default, else the default of the runner, with where each comes from.
+        const resolved = await call(ana, 'POST', '/projects/resolve', { project: 'site', agents: [{ id: 'writer' }, { id: 'seo', model: 'opencode-go::glm', effort: 'low' }, { id: 'Bad id!' }] });
+        expect(resolved.status).toBe(200);
+        expect(resolved.json.placeDefault).toEqual({ model: 'claude-code::opus', effort: 'high' });
+        expect(resolved.json.agents).toEqual({
+            writer: { model: 'claude-code::opus', effort: 'high', from: { model: 'place', effort: 'place' } },
+            seo: { model: 'opencode-go::glm', effort: 'low', from: { model: 'agent', effort: 'agent' } },
+        });
+        expect(resolved.json.chat).toEqual({ model: 'claude-code::opus', effort: 'high', from: { model: 'place', effort: 'place' } });
+        expect((await call(ana, 'POST', '/projects/resolve', { project: 'a/b' })).status).toBe(400);
         // CR-034: the latest release, and the update of the runner by itself — the platform asks, the runner refuses or starts.
         expect((await call(boss, 'GET', '/runners/latest')).json).toEqual({ version: '2.5.0' });
         const runnerId = (await call(boss, 'GET', '/runners')).json.runners[0].id as string;

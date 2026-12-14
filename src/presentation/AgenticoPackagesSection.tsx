@@ -157,6 +157,11 @@ function PackageModal({ t, pkg, editable, onSaved, onClose }: {
                 setErrors([interpolate(t.packagesNeedsConfig, { fields: fields.join(', ') })]);
                 return;
             }
+            // #45: a workflow does not start on a runner without its default model.
+            if (error instanceof AgenticoBackendError && error.code === 'runner-no-default') {
+                setErrors([t.packagesRunnerNoDefault]);
+                return;
+            }
             setErrors([error instanceof AgenticoBackendError && error.code === 'no-runner' ? t.packagesNoRunner : interpolate(t.routingSaveError, { error: errorOf(error) })]);
         }
     };

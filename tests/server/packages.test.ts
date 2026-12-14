@@ -624,6 +624,7 @@ describe('CR-057: the workflows on the runner', () => {
         const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
         await cms.server.fleet('cms').assign('acme', entry.id);
         await cms.call(cms.admin, 'PUT', '/packages/config/cms/read_sitemap', { values: { token: 't' } });
+        await setRunnerDefault(cms, { 'claude-code': { model: 'sonnet', reasoning: 'medium' } });
         await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: true, confirm: true });
         const secret = runner.notify.at(-1)?.secret ?? '';
         /** The runner tells the app of a run (signed as the runner signs). */
@@ -642,6 +643,23 @@ describe('CR-057: the workflows on the runner', () => {
         };
         return { runner, cms, entry, secret, tell, rowOfRun };
     }
+
+    /** #45: the default of acme on its runner (kept by Agentico as a copy of the runner's). */
+    async function setRunnerDefault(cms: Awaited<ReturnType<typeof ready>>['cms'], defaults: Record<string, { model?: string; reasoning?: string }>) {
+        const before = (await cms.stores.records.get<{ id: string }>('agentico_namespaces', 'acme')) ?? {};
+        await cms.stores.records.put('agentico_namespaces', { ...before, defaults, id: 'acme' });
+    }
+
+    it('#45: a workflow does not go on while the runner has no default model', async () => {
+        const { runner, cms } = await ready();
+        await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: false });
+        await setRunnerDefault(cms, { 'claude-code': { reasoning: 'high' } });
+        expect((await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: true, confirm: true })).json).toEqual({ error: 'runner-no-default' });
+        expect(runner.active.get('acme')?.workflows).toEqual([]);
+        await setRunnerDefault(cms, { 'claude-code': { model: 'opus' } });
+        await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: true, confirm: true });
+        expect(runner.active.get('acme')?.workflows).toEqual(['cms/triage']);
+    });
 
     it('a workflow is a package of the app: its manifest, and what is wrong with it before it goes', () => {
         const files = packageFiles(triage());
