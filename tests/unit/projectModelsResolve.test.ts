@@ -21,3 +21,12 @@ describe('#45: the model an agent will use', () => {
         expect(runnerDefaultModel({ 'claude-code': {}, 'opencode-go': { model: 'kimi-k2', effort: 'low' } })).toEqual({ model: 'opencode-go::kimi-k2', label: 'kimi-k2', effort: 'low' });
     });
 });
+
+describe('#45: the choices of a project as the runner keeps them', () => {
+    it('only the agents on a model of a provider of the runner, with their effort', async () => {
+        const { runnerChoicesOf } = await import('../../src/server/server');
+        expect(runnerChoicesOf(null)).toEqual({});
+        expect(runnerChoicesOf({ agents: { analyst: { model: 'claude-code::opus', effort: 'max' }, cloud: { model: 'openai/gpt-5' }, none: { threshold: 0.5 }, 'bad id!': { model: 'claude-code::opus' } } }))
+            .toEqual({ analyst: { provider: 'claude-code', model: 'opus', effort: 'max' } });
+    });
+});

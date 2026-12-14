@@ -19,10 +19,10 @@ import { AgentRegistryError, createAgentRegistry, type AgentCode, type AgentEntr
 import type { AgentRunRequest } from '../domain/agentRun';
 import type { AgentSpec } from '../domain/agentSpec';
 import { checkAgentSchema } from '../domain/agentSchema';
-import { AgentActivityError, createActivity, REVIEWER_AGENT, type AgentActivityFilter, type AgentActivityOptions, type AgentActivityViewer } from './activity';
+import { AgentActivityError, createActivity, MODELS, REVIEWER_AGENT, type AgentActivityFilter, type AgentActivityOptions, type AgentActivityViewer } from './activity';
 import { createFleet, FleetError, NAMESPACES, type NamespaceRecord, type RunnerConnection, type RunnerDefault, type RunnerEntry, type RunnerViewer } from './runners';
 import { CLOUD_PLACE, cleanProjectSettings, type MemoryPlace, type ProjectSettings } from '../domain/projectSettings';
-import { resolveAgentModel, runnerDefaultModel, type AgentEffort } from '../domain/projectModels';
+import { resolveAgentModel, runnerDefaultModel, type AgentEffort, type AgentProjectModels } from '../domain/projectModels';
 import { agentPackageOf, packageName, type AppPackage, type PackageKind } from '../domain/runnerPackages';
 import { createPackages, PACKAGE_RUNS, PackagesError, type AgenticoPackages, type PackageLaunch, type PackageRunStreamItem } from './packages';
 
@@ -179,6 +179,24 @@ async function latestRunnerRelease(fetchImpl: typeof fetch): Promise<string | nu
 }
 
 const PERSON_ROUTE = /^\/v1\/(info|models|complete|defaults(\/.*)?|accounts(\/.*)?|chats(\/.*)?)$/;
+/** #45: the choices of the projects on the runner (2.16): the namespace only. */
+const CHOICES_ROUTE = '/v1/choices';
+/** #45: an agent as the runner names it in the choices of a project. */
+const RUNNER_AGENT = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/;
+
+/**
+ * #45: the choices of a project as the runner keeps them (2.16): its agents with a model of a provider of the runner
+ * (`<provider>::<model>`), with their effort; a model of the Cloud or none is not one.
+ */
+export function runnerChoicesOf(models: AgentProjectModels | null | undefined): Record<string, { provider: string; model: string; effort?: AgentEffort }> {
+    const out: Record<string, { provider: string; model: string; effort?: AgentEffort }> = {};
+    for (const [agent, choice] of Object.entries(models?.agents ?? {})) {
+        const [provider, model] = choice?.model?.includes('::') ? choice.model.split('::') : [];
+        if (!provider || !model || !RUNNER_AGENT.test(agent) || !/^[a-z][a-z0-9-]{0,39}$/.test(provider)) continue;
+        out[agent] = { provider, model, ...(choice!.effort ? { effort: choice!.effort } : {}) };
+    }
+    return out;
+}
 const CHAT_ROUTE = /^\/v1\/chats\/([a-f0-9]{8})(\/.*)?$/;
 /** Where the proxy of the browser may not go, whatever the placeholder says. */
 const PROXY_HEADERS_DROPPED = new Set(['host', 'cookie', 'content-length', 'connection', 'origin', 'referer', 'x-llmnative-proxy']);
@@ -435,7 +453,8 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
 
     /** A request to the runner of the namespace, as a person (or as the namespace, for its own accounts). */
     async function toRunner(request: Request, identity: AgenticoIdentity, path: string, asNamespace: boolean, runnerId?: string): Promise<Response> {
-        if (!PERSON_ROUTE.test(path) || (asNamespace && !path.startsWith('/v1/accounts') && !path.startsWith('/v1/defaults'))) return json(404, { error: 'not found' });
+        const choices = asNamespace && path === CHOICES_ROUTE;
+        if (!choices && (!PERSON_ROUTE.test(path) || (asNamespace && !path.startsWith('/v1/accounts') && !path.startsWith('/v1/defaults')))) return json(404, { error: 'not found' });
         if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) return json(404, { error: 'not found' });
         const scope = scopeOf(identity, naming);
         const namespace = scope.key;
@@ -499,6 +518,25 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         if (chat && request.method === 'DELETE' && path === `/v1/chats/${chat}`) await fleet.chatClosed(namespace, identity.user.id, chat).catch(() => undefined);
         log('runner request', { namespace, user: identity.user.id, path: path.replace(/[a-f0-9]{8}/, ':chat'), status: answer.status });
         return new Response(answer.body, { status: answer.status, headers: { 'content-type': answer.headers.get('content-type') ?? 'application/json', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } });
+    }
+
+    /** #45: the runner a project runs on (its place, else the runner of its organization); none on the Cloud or nowhere. */
+    async function runnerOfProject(namespace: string, key: string): Promise<string | undefined> {
+        const where = (await settingsOf(key)).where ?? (await namespaceRecord(namespace)).runnerId;
+        return where && where !== CLOUD_PLACE ? where : undefined;
+    }
+
+    /**
+     * #45: the choices of a project written on a runner (2.16), so that a workflow resolves its model when a run starts;
+     * `clear`: taken away (the project left it). A runner before 2.16 does not know them: said, nothing else.
+     */
+    async function pushChoices(request: Request, identity: AgenticoIdentity, key: string, runnerId: string, clear = false): Promise<'ok' | 'unsupported' | 'failed'> {
+        // Read where the activity log keeps them (CR-038).
+        const agents = clear ? {} : runnerChoicesOf(await records.get<AgentProjectModels & { id: string }>(MODELS, key).catch(() => null));
+        const answer = await toRunner(new Request(request.url, { method: 'PUT', body: JSON.stringify({ project: key, agents }), headers: { 'content-type': 'application/json' } }), identity, CHOICES_ROUTE, true, runnerId).catch(() => null);
+        const outcome = answer?.ok ? 'ok' : answer?.status === 404 ? 'unsupported' : 'failed';
+        log('project choices to the runner', { project: key, runner: runnerId, agents: Object.keys(agents).length, outcome });
+        return outcome;
     }
 
     /** CR-036: the activity log, the queue, the budgets and alerts, the guidelines and the Reviewer (`agents/-/…`). */
@@ -609,7 +647,10 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             if (method === 'PUT') {
                 const models = await activity.models.set(project, given.models, by);
                 log('agent models set', { project, by });
-                return json(200, { project, models });
+                // #45: the runner of the project gets them, for the workflows (2.16).
+                const runnerId = platform ? undefined : await runnerOfProject(scope.key, project);
+                const runner = runnerId ? await pushChoices(request, identity, project, runnerId) : undefined;
+                return json(200, { project, models, ...(runner ? { runner } : {}) });
             }
         }
         if (sub === 'alerts') {
@@ -1153,6 +1194,20 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             const usable = places ? await usableBy(project, own, identity.role === 'platform') : undefined;
             return json(200, { app: project, project, ...(scope.organization ? { organization: scope.organization } : {}), ...(projects ? { projects } : {}), ...(places ? { places } : {}), ...(usable ? { usable } : {}), namespaces: rows });
         }
+        // #45: the choices of every project of the organization written again on its runner (2.16): those saved before
+        // the runner kept them, or a runner that was away. Its admins.
+        if (area === 'projects' && id === 'choices' && sub === 'sync' && !subId && method === 'POST') {
+            need(identity, 'admin');
+            if (identity.role === 'platform') throw new HttpError(400, 'the admin of an organization');
+            const projects = options.projects ? await options.projects(identity).catch(() => [] as AgenticoKnownProject[]) : [];
+            const results: Record<string, 'ok' | 'unsupported' | 'failed' | 'cloud'> = {};
+            for (const item of projects) {
+                const key = projectKeyOf(scope.organization, item.id);
+                const runnerId = await runnerOfProject(own, key);
+                results[key] = runnerId ? await pushChoices(request, identity, key, runnerId) : 'cloud';
+            }
+            return json(200, { projects: results });
+        }
         // CR-047: what the organization has on a runner it may put a project on: its models and its defaults there.
         if (area === 'projects' && id === 'runners' && sub && !subId && method === 'GET') {
             need(identity, 'admin');
@@ -1190,7 +1245,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 place = record.cloudDefault?.model ? { model: record.cloudDefault.model, ...(record.cloudDefault.reasoning ? { effort: record.cloudDefault.reasoning } : {}) } : null;
             } else if (where) {
                 // The defaults of the organization on that runner, as it answers (the copy kept here when it does not).
-                const answer = await toRunner(new Request(request.url, { method: 'GET' }), identity, '/v1/defaults', true, where === record.runnerId ? undefined : where).catch(() => null);
+                const answer = await toRunner(new Request(request.url, { method: 'GET' }), identity, '/v1/defaults', true, where).catch(() => null);
                 const read = answer?.ok ? await answer.json().catch(() => null) as { defaults?: Record<string, { model?: string; effort?: string }> } | null : null;
                 const defaults = read?.defaults ? Object.fromEntries(Object.entries(read.defaults).map(([provider, value]) => [provider, fromRunnerDefault(value)])) : where === record.runnerId ? record.defaults : undefined;
                 const found = runnerDefaultModel(defaults);
@@ -1224,9 +1279,16 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             if (settings.where && settings.where !== CLOUD_PLACE && !usable.runners.some((runner) => runner.id === settings.where)) throw new HttpError(404, 'runner not found');
             const used = [...(settings.memory ? [settings.memory] : []), ...(settings.reads ?? [])];
             if (used.some((item) => !usable.memories.some((memory) => memory.id === item.memoryId))) throw new HttpError(404, 'memory not found');
+            const before = platform ? undefined : await runnerOfProject(own, key);
             if (Object.keys(settings).length) await records.put<ProjectSettingsRecord>(PROJECT_SETTINGS, { id: key, ...settings, updatedAt: new Date(options.now ? options.now() : Date.now()).toISOString(), updatedBy: identity.user.id });
             else await records.delete(PROJECT_SETTINGS, key);
             log('project settings set', { project: key, by: identity.user.id });
+            // #45: a project that moved takes its choices along: away from the runner it left, to the one it is on.
+            const after = platform ? undefined : await runnerOfProject(own, key);
+            if (before !== after) {
+                if (before) await pushChoices(request, identity, key, before, true);
+                if (after) await pushChoices(request, identity, key, after);
+            }
             return json(200, { project: key, settings });
         }
         if (area === 'namespaces' && id && !sub && method === 'PUT') {

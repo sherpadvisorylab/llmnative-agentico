@@ -270,6 +270,8 @@ export interface AgenticoBackend {
         runner?(runnerId: string): Promise<{ models: RunnerModels | null; defaults: Record<string, AgenticoRunnerDefault> }>;
         /** #45: what each agent of a project will use (the agents as the app has them, with their own defaults). */
         resolve?(project: string, agents: Array<{ id: string; model?: string; effort?: AgentEffort }>): Promise<AgenticoResolvedModels>;
+        /** #45: the choices of every project written again on its runner (2.16); what happened to each. */
+        syncChoices?(): Promise<Record<string, 'ok' | 'unsupported' | 'failed' | 'cloud'>>;
     };
     /** CR-036: the activity log, the review queue, budgets, alerts and guidelines (absent in a backend written before). */
     activity?: AgenticoActivityClient;
@@ -562,6 +564,7 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
             settings: async (project, settings) => (await call<{ settings: ProjectSettings }>('PUT', '/projects/settings', { project, settings })).settings,
             runner: (runnerId) => call('GET', `/projects/runners/${encodeURIComponent(runnerId)}`),
             resolve: (project, agents) => call('POST', '/projects/resolve', { project, agents }),
+            syncChoices: async () => (await call<{ projects: Record<string, 'ok' | 'unsupported' | 'failed' | 'cloud'> }>('POST', '/projects/choices/sync')).projects,
         },
         activity: activityClient(call),
     };

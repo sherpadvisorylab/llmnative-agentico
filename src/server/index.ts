@@ -1,7 +1,7 @@
 // `@llmnative/agentico/server` (CR-025): the server of Agentico, pure Node. Connections of the AI providers, runners,
 // memories and projects of a host, behind one `handle(Request)`; the host gives who asks and where it keeps data and
 // secrets. No React and no browser API here.
-export { createAgenticoServer, scopeOf } from './server';
+export { createAgenticoServer, runnerChoicesOf, scopeOf } from './server';
 export type { AgenticoScope, AgenticoServer, AgenticoServerOptions } from './server';
 export type { AgenticoAppIdentity, AgenticoIdentity, AgenticoKnownProject, AgenticoKnownTenant, AgenticoLegacyIdentity, AgenticoRecords, AgenticoRecordsQuery, AgenticoRole, AgenticoSecrets } from './ports';
 export { memoryNamespace, organizationId, projectKey, inOrganization, APP_ID, ORGANIZATION_ID, PROJECT_REF, namespaceOf, inProject, tenantOf, PROJECT_ID, TENANT_ID, NamespaceError } from './namespace';

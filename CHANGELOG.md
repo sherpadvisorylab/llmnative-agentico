@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.74.0] - 2026-12-14
+
+### Added (runner #11)
+- The models of a project go to the runner it runs on (runner 2.16, `PUT /v1/choices`), so that a workflow resolves
+  the model of an agent when its run starts, without a new package: when an admin saves them (the answer says
+  `runner: ok|unsupported|failed`), and when the project moves to another runner (taken away from the one it left).
+  Only the agents on a model of the runner (`<provider>::<model>`) with their effort; the project is named by its key
+  (`organization/project`). `POST /projects/choices/sync` (backend `projects.syncChoices`) writes those of every project
+  again; a runner before 2.16 answers `unsupported`. `runnerChoicesOf`.
+
 ## [0.73.0] - 2026-12-14
 
 ### Added (#45)

@@ -545,6 +545,20 @@ describe('CR-047: where each project works', () => {
             { project: 'shop.example.com', key: 'acme/shop.example.com', settings: {}, memory: { namespace: 'acme:shop-example-com' } },
         ]);
 
+        // #45: the choices of every project written again on the runner it runs on (2.16), those of the runner only.
+        await stores.records.put('agentico_models', { id: 'acme/example.com', agents: { writer: { model: 'claude-code::opus', effort: 'high' }, cloudy: { model: 'openai/gpt-5' } } });
+        const synced = await call(admin2, 'POST', '/projects/choices/sync');
+        expect(synced.json).toEqual({ projects: { 'acme/example.com': 'ok', 'acme/shop.example.com': 'ok' } });
+        const body = (url: string) => JSON.parse(new TextDecoder().decode(fetched.filter((item) => item.url === url && item.init.method === 'PUT').at(-1)!.init.body as ArrayBuffer));
+        expect(body('https://runner2.test/v1/choices')).toEqual({ project: 'acme/example.com', agents: { writer: { provider: 'claude-code', model: 'opus', effort: 'high' } } });
+        expect(body('https://runner.test/v1/choices')).toEqual({ project: 'acme/shop.example.com', agents: {} });
+        expect((await call(ana2, 'POST', '/projects/choices/sync')).status).toBe(403);
+        // A project that moves takes its choices along: away from the runner it left, to the one it goes to.
+        await call(admin2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: { where: first } });
+        expect(body('https://runner2.test/v1/choices')).toEqual({ project: 'acme/example.com', agents: {} });
+        expect(body('https://runner.test/v1/choices')).toEqual({ project: 'acme/example.com', agents: { writer: { provider: 'claude-code', model: 'opus', effort: 'high' } } });
+        await call(boss2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: { where: second } });
+
         // Disconnecting the runner of the project takes its key there away: the project goes back to the organization's.
         expect((await call(boss2, 'DELETE', `/runners/${second}`)).status).toBe(200);
         expect((await stores.records.get<{ id: string; keys?: unknown }>('agentico_namespaces', 'acme'))!.keys).toBeUndefined();
