@@ -9,7 +9,7 @@ import { AGENTICO_WIDTH, usePanelWidth, type AgenticoPanelSize } from './panelWi
 import { AgenticoToggle } from './AgenticoToggle';
 import { OrchestratorRunner } from './OrchestratorRunner';
 import { useSlashSubagents, withSlashChoice } from './slashSubagents';
-import { slashNameOf } from '../domain/subagentRegistry';
+import { newChatSubagent, onNewChatChange, slashNameOf } from '../domain/subagentRegistry';
 import { SubagentRunner } from './SubagentRunner';
 import { ManualEntryRunner } from './ManualEntryRunner';
 import { EarlierSessions } from './EarlierSessions';
@@ -185,9 +185,9 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
  * di useAgent, vedi quel file) cosi la scelta del modello è possibile ANCHE prima che
  * l'orchestratore parta, non solo nei turni di follow-up. */
 /** CR-060: the sub agent chosen with "/" for the next message: its name as a badge, taken away with its ×. */
-function SlashChoiceBadge({ id, onRemove }: { id: string; onRemove: () => void }) {
+function SlashChoiceBadge({ id, label: given, onRemove }: { id: string; label?: string; onRemove: () => void }) {
     const t = useAgenticoI18n();
-    const label = findSubagentManifest(id)?.label ?? slashNameOf(id);
+    const label = given ?? findSubagentManifest(id)?.label ?? slashNameOf(id);
     return (
         <div className="mb-2 flex items-center gap-1" data-slash-choice={id}>
             <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 py-0.5 pl-2 pr-1 text-xs text-foreground" title={`/${slashNameOf(id)}`}>
@@ -200,7 +200,7 @@ function SlashChoiceBadge({ id, onRemove }: { id: string; onRemove: () => void }
 }
 
 function AgenticoStarterComposer() {
-    const { startOrchestrator, slashChoice, setSlashChoice } = useAgentico();
+    const { startOrchestrator, startSubagent, slashChoice, setSlashChoice } = useAgentico();
     const t = useAgenticoI18n();
     const [text, setText] = useState('');
     // CR-060: "/" chooses a sub agent here too; the session loads it when it starts.
@@ -208,8 +208,34 @@ function AgenticoStarterComposer() {
     const { hasProviders, modelsByProvider, selectedModel, setSelectedModel } = useAIModelCatalog();
     // CR-024: the models of the harness of the host, before the catalog's.
     const harness = useAgenticoHarness();
+    // CR-061: the subagent the app starts a new chat with here (read again when the app says it changed); its badge
+    // taken away, or another chosen with "/", the chat starts with the orchestrator.
+    const [primary, setPrimary] = useState(newChatSubagent);
+    const [primaryOff, setPrimaryOff] = useState(false);
+    const shown = useRef(primary);
+    useEffect(() => onNewChatChange(() => {
+        const next = newChatSubagent();
+        // Another subagent, or another name (another page): the person's choice of before no longer holds.
+        if (next?.subagentId !== shown.current?.subagentId || next?.label !== shown.current?.label) setPrimaryOff(false);
+        shown.current = next;
+        setPrimary(next);
+    }), []);
+    const startsWith = !slashChoice && !primaryOff ? primary : null;
 
     const handleSubmit = (payload: { text: string; files: File[]; model: string }) => {
+        if (startsWith) {
+            const goal = payload.text.trim();
+            if (!goal) return;
+            const { params, taskId } = startsWith.start(goal);
+            startSubagent(startsWith.subagentId, params, {
+                openingMessage: goal,
+                ...(taskId ? { taskId } : {}),
+                ...(payload.files.length > 0 ? { attachments: payload.files } : {}),
+                ...(payload.model ? { model: payload.model } : {}),
+            });
+            setText('');
+            return;
+        }
         if (!payload.text.trim() && !slashChoice) return;
         const goal = withSlashChoice(payload.text.trim(), slashChoice);
         setSlashChoice(null);
@@ -228,6 +254,7 @@ function AgenticoStarterComposer() {
     return (
         <>
         {slashChoice && <SlashChoiceBadge id={slashChoice} onRemove={() => setSlashChoice(null)} />}
+        {startsWith && <SlashChoiceBadge id={startsWith.subagentId} label={startsWith.label} onRemove={() => setPrimaryOff(true)} />}
         <Chatbot
             value={text}
             onChange={setText}
@@ -743,6 +770,8 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
             params={pendingStart.params}
             taskId={pendingStart.taskId}
             openingMessage={pendingStart.openingMessage}
+            attachments={pendingStart.attachments}
+            model={pendingStart.model}
         />
     ) : null;
 

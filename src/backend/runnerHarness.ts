@@ -106,6 +106,8 @@ export function createRunnerHarness(
     loadAccountNames?: () => Promise<Array<{ id: string; label?: string }>>,
     // CR-047: the models the project chose for its chat and its agents (`provider::model`, as the panel saves them).
     loadProjectModels?: () => Promise<AgentProjectModels | undefined>,
+    // CR-061: the model and effort Agentico resolves for an agent of a project of the app (`provider::model`).
+    resolveProjectModel?: (project: string, agent: string) => Promise<{ model?: string; effort?: AgenticoRunnerDefault['reasoning'] } | undefined>,
 ): AgenticoHarness & { refresh(): Promise<AgentExecutorModel[]>; models(): AgentExecutorModel[] } {
     let models = initial;
     let defaults: Record<string, AgenticoRunnerDefault> = {};
@@ -142,6 +144,17 @@ export function createRunnerHarness(
         models: () => models,
         defaultModel: () => defaultHarnessModel(models, defaults),
         choiceFor: (agent: string) => projectChoice(project, agent, models),
+        ...(resolveProjectModel ? {
+            async resolveFor(projectId: string, agent: string) {
+                const row = await resolveProjectModel(projectId, agent);
+                if (!row) return undefined;
+                // Read against the models of the runner when asked: they may come after the chat started.
+                return {
+                    get model() { return projectChoice({ agents: { [agent]: row } }, agent, models)?.model; },
+                    ...(row.effort ? { reasoning: row.effort } : {}),
+                };
+            },
+        } : {}),
         async refresh() {
             const [read, given, chosen] = await Promise.all([
                 client.models(),

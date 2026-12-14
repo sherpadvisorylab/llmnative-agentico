@@ -66,6 +66,54 @@
 | [CR-058](#cr-058--i-risultati-dei-pacchetti-dellapp-arrivano-dove-arrivano-quelli-del-browser) | I risultati dei pacchetti dell'app arrivano dove arrivano quelli del browser | Alta | CR-055, CR-056, CR-057 | 🔄 |
 | [CR-059](#cr-059--workflow-che-preparano-il-container-dellagente-gruppi-fallimenti-consecutivi) | Workflow che preparano il container dell'agente, gruppi, fallimenti consecutivi | Alta | CR-057, runner 2.10.0 | ✅ rilasciata (0.69.0) |
 | [CR-060](#cr-060--sotto-agenti-in-linea-nella-chat-e-menu-con-) | Sotto agenti in linea nella chat e menu con "/" | Alta | CR-033, CR-056, CR-006 | 🔄 |
+| [CR-061](#cr-061--il-sotto-agente-con-cui-parte-una-chat-nuova) | Il sotto agente con cui parte una chat nuova | Alta | CR-060, CR-006 | 🔄 |
+
+---
+
+## CR-061 — Il sotto agente con cui parte una chat nuova
+
+**Stato:** 🔄 rilasciata in 0.75.0 (14/12/2026); da verificare in Playbook
+**Priorità:** Alta
+**Dipende da:** CR-060 (menu con `/`), CR-006 (comandi slash)
+**Issue:** [#46](https://github.com/sherpadvisorylab/llmnative-agentico/issues/46)
+
+### Motivazione
+
+Una chat nuova nel pannello di Agentico parte sempre con l'orchestratore generico (`AgenticoStarterComposer` →
+`startOrchestrator`). Un'app verticale ha spesso un sotto agente che è il suo interlocutore naturale: in Playbook è
+l'orchestratore del workflow del progetto aperto (la chat del progetto). Oggi la persona lo raggiunge solo da un
+pulsante della pagina (`startSubagent`) o scegliendolo con `/`; se scrive nel pannello parla con l'orchestratore
+generico, che non conosce il progetto.
+
+### Scope
+
+1. **Opzione dell'app.** `SubagentAppOptions` (secondo argomento di `registerSubagents`) prende
+   `newChat?: () => NewChatStart | null`, con `NewChatStart = { label?; start(message) => { params; taskId? } }`.
+   L'app dice con quali parametri il sotto agente parte, dal primo messaggio, nella pagina in cui si trova la persona
+   (`newChatChanged()` quando cambia pagina); `null`: lì non parte (resta l'orchestratore). Vale il primo sotto agente registrato che
+   risponde.
+2. **Chat nuova.** Il composer di una chat nuova mostra il sotto agente che partirà (badge con il `label`, o quello del
+   manifest), come la scelta fatta con `/`. Inviando, parte quel sotto agente (`startSubagent` con il messaggio come
+   apertura, gli allegati e il modello scelto) al posto dell'orchestratore.
+3. **La persona sceglie.** Il badge si toglie (la chat parte con l'orchestratore) e `/` sceglie un altro sotto agente,
+   come oggi. La scelta vale per quella chat.
+4. `startSubagent` accetta anche `attachments` e `model` nelle opzioni, passati al primo turno.
+5. **Il modello di un sotto agente di un progetto dell'app.** `AgentDefinition.modelProject(params)` dice per quale
+   progetto (id nell'organizzazione) lavora il sotto agente: sul runner il suo modello e il suo effort sono quelli che
+   Agentico risolve per quel progetto e quel sotto agente (`projects.resolve`), non quelli del progetto della persona
+   (Playbook: un'identità senza progetto, più progetti per organizzazione). `AgenticoHarness.resolveFor`,
+   `AgentExecutor.prepare`.
+6. Documentazione (`llms-full.txt`, README), i18n (it, en, de), i test.
+
+### Criteri di accettazione
+
+- Con `newChat` che risponde, il primo messaggio di una chat nuova va al sotto agente indicato, con i suoi parametri.
+- Con `newChat` che risponde `null`, o senza l'opzione, una chat nuova parte con l'orchestratore come oggi.
+- Togliendo il badge o scegliendo con `/` la chat parte con l'orchestratore o con il sotto agente scelto.
+
+### Collegate
+
+- sherpadvisorylab/llmnative-playbook#8 (Playbook fa partire le chat nuove con l'orchestratore del progetto)
 
 ---
 

@@ -67,6 +67,11 @@ export interface AgenticoHarness {
      * (one of `models()`) and how much it reasons. The model wins over the one a chat starts with.
      */
     choiceFor?(agent: string): { model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max' } | undefined;
+    /**
+     * CR-061: the model (one of `models()`) and effort Agentico resolves for an agent of a project of the app (its id in
+     * the organization): the project's choice, else the default of where it runs. Undefined: nothing resolved.
+     */
+    resolveFor?(project: string, agent: string): Promise<{ model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max' } | undefined>;
     /** A turn; rejects with the words for the person when it cannot run (no credit, no subscription…). */
     turn(turn: AgenticoHarnessTurn): Promise<{ text: string; outcome?: AgentRunOutcome }>;
     /** A chat on the harness that is over (the person started again, or left). */
@@ -217,19 +222,30 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
     options: HarnessExecutorOptions,
 ): AgentExecutor<TParams, TContext, TResult> {
     let chatId = '';
-    const chosen = () => {
-        const project = options.agent ? harness.choiceFor?.(options.agent) : undefined;
+    // CR-061: what Agentico resolved for the project of the agent (from its params), read by `prepare`.
+    const resolved = new Map<string, { model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max' } | undefined>();
+    const ownProject = (params: TParams | undefined) => (params !== undefined ? definition.modelProject?.(params) : undefined);
+    const chosen = (params?: TParams) => {
+        const of = ownProject(params);
+        const project = of ? resolved.get(of) : options.agent ? harness.choiceFor?.(options.agent) : undefined;
         const personal = options.reasoning?.();
         return personal ? { ...project, reasoning: personal } : project;
     };
+    const resolves = Boolean(definition.modelProject && harness.resolveFor && options.agent);
     return {
         alongside: true,
         canRewind: true,
         attachments: true,
         models: () => harness.models(),
         // CR-047: the model the project chose for this agent, else the one a chat starts with on the harness.
-        ...(harness.defaultModel || harness.choiceFor ? { defaultModel: () => chosen()?.model ?? harness.defaultModel?.() } : {}),
-        ...(harness.choiceFor ? { projectModel: () => chosen()?.model } : {}),
+        ...(harness.defaultModel || harness.choiceFor || resolves ? { defaultModel: (params: TParams) => chosen(params)?.model ?? harness.defaultModel?.() } : {}),
+        ...(harness.choiceFor || resolves ? { projectModel: (params: TParams) => chosen(params)?.model } : {}),
+        ...(resolves ? {
+            async prepare(params: TParams) {
+                const project = ownProject(params);
+                if (project) resolved.set(project, await harness.resolveFor!(project, options.agent!).catch(() => undefined));
+            },
+        } : {}),
         async turn(turn: AgentExecutorTurn<TParams, TContext>) {
             const attachmentsRef: LatestAttachmentsRef = { current: undefined };
             const tools = definition.getTools?.(turn.params, turn.context, attachmentsRef) ?? [];
@@ -261,7 +277,7 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
                 prompt: promptOf(starting, fresh),
                 ...(system ? { system } : {}),
                 model: turn.model ?? '',
-                ...(chosen()?.reasoning ? { reasoning: chosen()!.reasoning } : {}),
+                ...(chosen(turn.params)?.reasoning ? { reasoning: chosen(turn.params)!.reasoning } : {}),
                 tools: tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: toJsonSchema(tool.inputSchema) })),
                 callTool: (name, input) => runHostTool(tools, name, input, turn, options.labels),
                 ...(turn.attachments?.length ? { attachments: turn.attachments } : {}),
@@ -288,7 +304,7 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
                     prompt: definition.reloadTools.continuePrompt,
                     ...(system ? { system } : {}),
                     model: turn.model ?? '',
-                    ...(chosen()?.reasoning ? { reasoning: chosen()!.reasoning } : {}),
+                    ...(chosen(turn.params)?.reasoning ? { reasoning: chosen(turn.params)!.reasoning } : {}),
                     tools: more.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: toJsonSchema(tool.inputSchema) })),
                     callTool: (name, input) => runHostTool(more, name, input, turn, options.labels),
                     signal: turn.signal,

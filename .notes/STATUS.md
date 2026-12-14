@@ -54,6 +54,7 @@
 
 | CR | Real state | What is missing |
 |----|-----------|-----------------|
+| CR-061 | 🔄 | The subagent a new chat starts with (`registerSubagents(…, { [id]: { newChat } })`, badge on the composer, `newChatChanged()`) and the model of an agent of a project of the app (`modelProject`). Released in 0.75.0 (#46). Missing: the check in Playbook (Jonny on a project page). |
 | CR-060 | 🔄 | Sub agents in line in the chat (an agent on the runner runs as a tool call: its card in the chat, its outcome back to the model in the same turn), the menu with `/` and the button *Sub agents*. Released in 0.70.0, checked in the studio of Playbook on the runner (Claude Code). Missing: the check in the CMS and the CRM. Issue #43. |
 | CR-055 | 🔄 | The packages of other apps in the chat (remote subagents and tools of the orchestrator, offered by the Pages, `registerPackageDestination`), done locally on 2026-12-11 with tests. Missing: a check in a real app with a runner holding packages of another app. Released in 0.65.0. |
 | CR-054 | 🔄 | Packages on the runner (runner 2.7.0): server (sync, activation, tool config, run, `where`, MCP) and the section *On the runner* in Sub agents and Tools, done locally on 2026-12-11 with tests. Missing: a real Docker run of a tool. Released in 0.64.0. |

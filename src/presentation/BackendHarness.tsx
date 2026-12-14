@@ -47,9 +47,11 @@ export function BackendHarness({ backend, onChange }: { backend: AgenticoBackend
         get noProvider() { return texts.current.harnessNoProvider; },
         get noRunner() { return texts.current.harnessNoRunner; },
         failed: (code) => interpolate(texts.current.harnessFailed, { code }),
-    }, cachedHarnessModels(backend.id), () => backend.runnerDefaults.get(), () => backend.runnerAccountNames(), () => backend.me().then((me) => me.models)), [backend]);
+    }, cachedHarnessModels(backend.id), () => backend.runnerDefaults.get(), () => backend.runnerAccountNames(), () => backend.me().then((me) => me.models),
+    // CR-061: an agent of a project of the app follows what Agentico resolves for that project.
+    backend.projects?.resolve ? (project, agent) => backend.projects!.resolve!(project, [{ id: agent }]).then((read) => read.agents[agent]) : undefined), [backend]);
     const offer = useCallback((models: AgentExecutorModel[]) => {
-        onChange(models.length ? { ...harness, models: () => models, defaultModel: harness.defaultModel, choiceFor: harness.choiceFor } : null);
+        onChange(models.length ? { ...harness, models: () => models, defaultModel: harness.defaultModel, choiceFor: harness.choiceFor, ...(harness.resolveFor ? { resolveFor: harness.resolveFor } : {}) } : null);
     }, [harness, onChange]);
     const read = useCallback(() => harness.refresh().then(
         (models) => {

@@ -33,7 +33,7 @@ import { useChatTitles } from './chatTitles';
 const noControls: UseSubagentControls = () => ({});
 
 export function SubagentRunner({
-    manifest, params, extraDestinations, precedingActivity, taskId: taskIdProp, resumeSeed, model, openingMessage, onStepEnd,
+    manifest, params, extraDestinations, precedingActivity, taskId: taskIdProp, resumeSeed, model, openingMessage, attachments, onStepEnd,
 }: {
     manifest: SubagentManifest<any, any, any>;
     params: Record<string, unknown>;
@@ -64,6 +64,8 @@ export function SubagentRunner({
     /** The first message of the person, when a page starts the subagent directly
      * (AgenticoContext.startSubagent, CR-003): shown in the log and given to the first turn. */
     openingMessage?: string;
+    /** CR-061: the files of the person with `openingMessage`, given to the first turn. */
+    attachments?: File[];
     /**
      * CR-033: the subagent is a step of a session with the orchestrator. The step ends when a destination the person
      * clicks writes an entity (`entityId`), or with "Back to the chat"; its messages go back to the session.
@@ -128,7 +130,7 @@ export function SubagentRunner({
             // later interaction (a follow-up message, a retry) to keep reading the user's actual
             // choice instead of this instance's own just-resolved default.
             if (model) agent.setSelectedModel(model);
-            void agent.run(manifest.toParams(params), { model, openingMessage }).then((r) => { if (r) setResult(r); });
+            void agent.run(manifest.toParams(params), { model, openingMessage, ...(attachments?.length ? { attachments } : {}) }).then((r) => { if (r) setResult(r); });
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [readyToStart]);

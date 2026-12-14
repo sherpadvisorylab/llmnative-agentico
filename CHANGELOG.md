@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.75.0] - 2026-12-14
+
+### Added (CR-061, #46)
+- The subagent a new chat starts with. `registerSubagents(manifests, { [id]: { newChat } })`: `newChat()` says, where
+  the person is now, with which params that subagent starts (`{ label?, start(message) }`), or `null`. A new chat of the
+  panel shows it on a badge of the composer and sends the first message to it (`startSubagent`, the message as opening,
+  with the files and the model chosen) in place of the orchestrator; the person takes the badge away, or chooses
+  another subagent with `/`, and the chat starts as before. `newChatChanged()` tells the panel the answer may have
+  changed; `newChatSubagent`, `onNewChatChange`, `NewChatStart`.
+- `startSubagent(id, params, { attachments, model })`: the files and the model of the first turn.
+- The model of an agent of a project of the app: `AgentDefinition.modelProject(params)` names the project (its id in the
+  organization) the agent works for; on the runner its model and effort are those Agentico resolves for that project and
+  that agent (`projects.resolve`: the project's choice, else the default of where it runs), not those of the project of
+  the person. `AgenticoHarness.resolveFor(project, agent)`, `AgentExecutor.prepare(params)` (read before the models are
+  offered when a chat starts or is reopened).
+
 ## [0.74.0] - 2026-12-14
 
 ### Added (runner #11)

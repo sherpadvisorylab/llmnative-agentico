@@ -299,3 +299,30 @@ describe('an agent on the harness', () => {
         expect(turns[1].prompt).toBe('Follow-up: [On the card "Settings: the title is cut" the person chose "Open the CR": CR #373 opened]\n\nand now?');
     });
 });
+
+describe('an agent of a project of the app on the harness (CR-061)', () => {
+    it('starts on the model and effort Agentico resolves for its project, not the choice of the project of the person', async () => {
+        const { harness, turns } = fakeHarness();
+        const models = [...harness.models(), { label: 'Claude Code · opus', value: 'runner:claude-code/opus', group: 'Your subscription' }];
+        const resolveFor = vi.fn(async (project: string, agent: string) => (project === 'shop' && agent === 'project-chat' ? { model: 'runner:claude-code/opus', reasoning: 'high' as const } : undefined));
+        const withProjects: AgenticoHarness = {
+            ...harness,
+            models: () => models,
+            defaultModel: () => 'runner:claude-code/sonnet',
+            choiceFor: () => ({ model: 'runner:claude-code/sonnet', reasoning: 'low' }),
+            resolveFor,
+        };
+        const wrapper = ({ children }: { children: React.ReactNode }) => (
+            <I18nProvider><AgenticoHarnessContext.Provider value={withProjects}>{children}</AgenticoHarnessContext.Provider></I18nProvider>
+        );
+        const agent = { ...definition(), modelProject: (params: Params) => (params.goal === 'for the shop' ? 'shop' : undefined) };
+        localStorage.clear();
+        const { result } = renderHook(() => useAgent(agent, { agent: 'project-chat' }), { wrapper });
+        let pending!: Promise<{ said: string } | null>;
+        act(() => { pending = result.current.run({ goal: 'for the shop' }, { openingMessage: 'What is open?' }); });
+        await waitFor(() => expect(turns).toHaveLength(1));
+        await act(async () => { await pending; });
+        expect(resolveFor).toHaveBeenCalledWith('shop', 'project-chat');
+        expect(turns[0]).toMatchObject({ model: 'runner:claude-code/opus', reasoning: 'high' });
+    });
+});

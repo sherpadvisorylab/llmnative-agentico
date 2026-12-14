@@ -402,6 +402,7 @@ export function useAgent<TParams, TContext, TResult>(
             },
             turn: (turn) => (onHarness(turn.model) ? harnessExecutor.turn(turn) : own.turn(turn)),
             ...(harnessExecutor.projectModel ? { projectModel: harnessExecutor.projectModel } : {}),
+            ...(harnessExecutor.prepare ? { prepare: harnessExecutor.prepare } : {}),
         };
     }, [definition, harnessExecutor]);
     // An executor alongside the AI catalog (CR-009) answers only the turns of its own models.
@@ -1053,6 +1054,8 @@ export function useAgent<TParams, TContext, TResult>(
             const tools = definition.getTools?.(params, context, attachmentsRef) ?? [];
             sessionRef.current = { params, context, tools, history: [], logId: crypto.randomUUID(), attachmentsRef };
 
+            // CR-061: what the executor reads before its models are offered (the choice of the project of the agent).
+            if (remote || alongside) await executor?.prepare?.(params).catch(() => undefined);
             if (remote) {
                 setCanContinue(true);
                 offerRemoteModels(params);
@@ -1123,7 +1126,10 @@ export function useAgent<TParams, TContext, TResult>(
                 ? seed.history.map((turn) => (turn.role === 'assistant' && typeof turn.content === 'string' ? { ...turn, content: definition.replyText!(turn.content, params) } : turn))
                 : seed.history;
             sessionRef.current = { params, context, tools, history, logId: crypto.randomUUID(), attachmentsRef };
-            if (remote || alongside) offerRemoteModels(params);
+            if (remote || alongside) {
+                await executor?.prepare?.(params).catch(() => undefined);
+                offerRemoteModels(params);
+            }
             // A chat reopened: the executor of an alongside agent starts again at its next turn.
             remoteStartedRef.current = false;
             setCanContinue(remote || alongside || (enabled && Boolean(provider)));

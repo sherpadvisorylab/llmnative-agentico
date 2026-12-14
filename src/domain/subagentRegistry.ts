@@ -18,6 +18,20 @@ export interface SubagentAppOptions {
     destinationIds?: string[];
     /** Those of `destinationIds` applied by themselves to every result. */
     autoApplyDestinationIds?: string[];
+    /**
+     * CR-061: a new chat of the panel starts with this subagent where the person is now, instead of the orchestrator.
+     * `null`: not here (the orchestrator, as without the option). The first subagent registered that answers wins;
+     * the app calls `newChatChanged()` when its answer may change (the person opened another page).
+     */
+    newChat?: () => NewChatStart | null;
+}
+
+/** CR-061: how a new chat starts with a subagent: its name on the badge, and its params from the first message. */
+export interface NewChatStart {
+    /** The name on the badge of the new chat; none: the label of the manifest. */
+    label?: string;
+    /** The params of the subagent and its task, from the first message of the person. */
+    start: (message: string) => { params: Record<string, unknown>; taskId?: string };
 }
 
 let registry: ReadonlyArray<SubagentManifest<any, any, any>> = [];
@@ -39,6 +53,29 @@ const warned = new Set<string>();
 export function registerSubagents(manifests: ReadonlyArray<SubagentManifest<any, any, any>>, options: Readonly<Record<string, SubagentAppOptions>> = {}): void {
     registry = manifests;
     appOptions = options;
+    newChatChanged();
+}
+
+const newChatListeners = new Set<() => void>();
+
+/** CR-061: the app says the subagent a new chat starts with may have changed (another page, another project). */
+export function newChatChanged(): void {
+    newChatListeners.forEach((listener) => listener());
+}
+
+/** CR-061: called when `newChatChanged()` is; gives back the unsubscribe. */
+export function onNewChatChange(listener: () => void): () => void {
+    newChatListeners.add(listener);
+    return () => { newChatListeners.delete(listener); };
+}
+
+/** CR-061: the subagent a new chat starts with here, from the options of the app; `null`: the orchestrator. */
+export function newChatSubagent(): (NewChatStart & { subagentId: string; label: string }) | null {
+    for (const manifest of registry) {
+        const start = appOptions[manifest.id]?.newChat?.();
+        if (start) return { ...start, subagentId: manifest.id, label: start.label ?? manifest.label };
+    }
+    return null;
 }
 
 /**

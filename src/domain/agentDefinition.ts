@@ -162,6 +162,12 @@ export interface AgentDefinition<TParams, TContext, TResult> {
      * `buildFollowUpPrompt`, `parseResponse` and `fallback` stay required by the type but are not
      * called. */
     executor?: AgentExecutor<TParams, TContext, TResult>;
+    /**
+     * CR-061: the project of the app (its id in the organization) this agent works for, from its params. On the harness
+     * its model and effort are those Agentico resolves for that project and this agent (the project's choice, else the
+     * default of where the project runs), not those of the project of the person. Absent: the project of the person.
+     */
+    modelProject?(params: TParams): string | undefined;
 }
 
 /** One step of a remote agent, shown as a line of the activity log and updated by `id`
@@ -257,6 +263,8 @@ export interface AgentExecutor<TParams, TContext, TResult> {
      * composer of this chat still wins over it).
      */
     projectModel?(params: TParams): string | undefined;
+    /** CR-061: read before the models are offered when a chat starts or is reopened (e.g. the choice of its project). */
+    prepare?(params: TParams): Promise<void>;
     /**
      * CR-009: the agent stays an agent of the AI catalog of the app (its prompts, its tools, its approvals)
      * and the executor answers only the turns whose model is one of its own; the composer offers both.

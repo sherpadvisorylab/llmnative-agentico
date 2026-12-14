@@ -174,3 +174,23 @@ describe('the system prompt of a harness', () => {
         expect(orchestrator.buildFirstMessage!(params, context, '')).not.toContain(getAgenticoPrompts().userRequestHeading);
     });
 });
+
+describe('the model of an agent of a project of the app on the runner (CR-061)', () => {
+    it('is the one Agentico resolves, as the harness names it, read against the models the runner gives', async () => {
+        const client = {
+            models: async () => ({ providers: [{ id: 'claude-code', available: 1, yours: 1, tenant: 0, models: ['sonnet', 'opus'] }] }),
+        };
+        const asked: Array<[string, string]> = [];
+        const harness = createRunnerHarness(client as never, texts, [], undefined, undefined, undefined, async (project, agent) => {
+            asked.push([project, agent]);
+            return { model: 'claude-code::opus', effort: 'high' };
+        });
+        const before = await harness.resolveFor!('shop', 'project-chat');
+        // The runner has not answered yet: no model of its own, the effort already.
+        expect(before?.model).toBeUndefined();
+        expect(before?.reasoning).toBe('high');
+        await harness.refresh();
+        expect(before?.model).toBe('runner:claude-code/opus');
+        expect(asked).toEqual([['shop', 'project-chat']]);
+    });
+});

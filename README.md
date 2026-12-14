@@ -29,6 +29,9 @@ import {
 } from '@llmnative/agentico';
 
 registerSubagents([themeSubagent, importSubagent]);           // what the orchestrator can hand off to
+// Optional (CR-061): a new chat starts with a subagent of the app where the person is, instead of the orchestrator.
+// registerSubagents([projectChat, …], { 'project-chat': { newChat: () => current && { label: current.name,
+//     start: (message) => ({ params: { project: current.id, topic: message } }) } } });  // newChatChanged() on a new page
 registerDestinations({ [themeLibrary.id]: themeLibrary });   // where results can be saved
 registerCrossAgentTools(({ collected, attachmentsRef, proxyFetch }) => [readSitemapTool(proxyFetch, collected)]);
 configureAgenticoPrompts({                                    // optional: language and host rules for the model
