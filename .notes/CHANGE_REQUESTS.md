@@ -72,7 +72,7 @@
 
 ## CR-061 — Il sotto agente con cui parte una chat nuova
 
-**Stato:** 🔄 rilasciata in 0.75.0 (14/12/2026); da verificare in Playbook
+**Stato:** 🔄 rilasciata in 0.75.0 e 0.75.1 (14/12/2026); da verificare in Playbook
 **Priorità:** Alta
 **Dipende da:** CR-060 (menu con `/`), CR-006 (comandi slash)
 **Issue:** [#46](https://github.com/sherpadvisorylab/llmnative-agentico/issues/46)
@@ -103,7 +103,9 @@ generico, che non conosce il progetto.
    Agentico risolve per quel progetto e quel sotto agente (`projects.resolve`), non quelli del progetto della persona
    (Playbook: un'identità senza progetto, più progetti per organizzazione). `AgenticoHarness.resolveFor`,
    `AgentExecutor.prepare`.
-6. Documentazione (`llms-full.txt`, README), i18n (it, en, de), i test.
+6. **La chat nuova parte vuota** (0.75.1). Una sessione mostra gli eventi dell'host dal proprio inizio; quelli tra due
+   sessioni stanno in fondo alla sessione prima (ogni sessione precedente: dal suo inizio all'inizio della successiva).
+7. Documentazione, README), i18n (it, en, de), i test.
 
 ### Criteri di accettazione
 

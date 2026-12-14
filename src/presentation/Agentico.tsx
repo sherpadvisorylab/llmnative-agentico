@@ -14,7 +14,6 @@ import { SubagentRunner } from './SubagentRunner';
 import { ManualEntryRunner } from './ManualEntryRunner';
 import { EarlierSessions } from './EarlierSessions';
 import { useShowThreadEvents, useThreadEvents } from './ThreadEvents';
-import { earlierSessions } from '../domain/chatThread';
 import { ORCHESTRATOR_TASK_ID } from './AgenticoContext';
 import type { AgenticoTask } from './AgenticoContext';
 import type { AgentActivityEntry } from './useAgent';
@@ -583,10 +582,10 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
     const hasSettings = useHasAgenticoSettings();
     const openedAt = useRef<{ id?: string; at: number }>({ at: Date.now() });
     if (openedAt.current.id !== task?.id) openedAt.current = { id: task?.id, at: Date.now() };
+    // CR-019: the events of the host from the start of this session (a new chat starts empty: what happened before is
+    // at the end of the session before it).
     const eventsFrom = useMemo(() => {
         if (!scope || !task?.thread) return openedAt.current.at;
-        const before = earlierSessions(scope.id, task.thread, task.id)[0];
-        if (before) return before.savedAt;
         const open = listEntityChats(scope.id).find((chat) => entityChatTaskId(chat.subagentId, chat.entityId) === task.id);
         return open ? chatStartedAt(open) : (displayedActivity.find((entry) => entry.at !== undefined)?.at ?? openedAt.current.at);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -876,6 +875,7 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
                                     scopeId={scope.id}
                                     thread={task.thread}
                                     taskId={task.id}
+                                    openFrom={eventsFrom}
                                     scrollRef={bodyRef}
                                     busy={task.agent.running}
                                     showEvents={showEvents}

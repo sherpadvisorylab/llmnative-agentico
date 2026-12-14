@@ -141,6 +141,30 @@ describe('the events of a chat', () => {
         expect(await screen.findByRole('listitem', { name: /Leo:/ })).toBeInTheDocument();
     });
 
+    it('a session has those from its start: a new one starts empty, the ones before it are at the end of the session before', async () => {
+        registerSubagents([manifest([])]);
+        const chat = (entityId: string, startedAt: number, savedAt: number, text: string): EntityChatSnapshot => ({
+            scopeId: 'acme', subagentId: 'design', entityId, params: { project: 'shop' }, title: text, savedAt, startedAt,
+            history: [], activity: [{ id: `u-${entityId}`, kind: 'user', label: 'Tu', status: 'done', detail: text, at: startedAt }],
+        });
+        const older = chat('s0', 1000, 1500, 'older question');
+        const open = chat('s1', 3000, 3100, 'new question');
+        localStorage.setItem(STORE, JSON.stringify([older, open]));
+        const loads: Array<[string, number, number]> = [];
+        const source: ThreadEventsSource = {
+            load: (thread, from, to) => { loads.push([thread, from, to]); return [event('e1', 2000, '#291 handed to developer')].filter((item) => item.at >= from && item.at < to); },
+            subscribe: () => () => {},
+        };
+        renderPanel(source, { resume: open });
+        await screen.findByText('new question');
+        await waitFor(() => expect(loads).toContainEqual(['project:shop', 3000, Infinity]));
+        expect(screen.queryByRole('listitem', { name: /#291/ })).toBeNull();
+        // The session before: from its start to the start of the open one, with the event between them at its end.
+        fireEvent.click(screen.getByRole('button', { name: 'Earlier session' }));
+        expect(await screen.findByRole('listitem', { name: 'Leo: #291 handed to developer' })).toBeInTheDocument();
+        expect(loads).toContainEqual(['project:shop', 1000, 3000]);
+    });
+
     it('without a source the panel has no filter and no events', async () => {
         registerSubagents([manifest([])]);
         const saved: EntityChatSnapshot = {

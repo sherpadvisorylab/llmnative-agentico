@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.75.1] - 2026-12-14
+
+### Changed (CR-061, #46)
+- A new session of a chat starts empty: it shows the events of the host from its own start, not from the end of the
+  session before. What happened between two sessions is at the end of the session before it (each earlier session
+  shows the events from its start to the start of the one after it); nothing is lost. `EarlierSessions openFrom`.
+
 ## [0.75.0] - 2026-12-14
 
 ### Added (CR-061, #46)

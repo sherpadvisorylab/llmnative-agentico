@@ -25,9 +25,9 @@ function SessionSeparator({ title, meta, action }: { title: string; meta?: strin
     );
 }
 
-/** An earlier session, read-only, with what happened from the last message of the session before it to its own. */
-function SessionLog({ chat, thread, from, showEvents }: { chat: EntityChatSnapshot; thread: string; from: number; showEvents: boolean }) {
-    const events = useThreadEvents(thread, from, chat.savedAt, showEvents);
+/** An earlier session, read-only, with what happened from its start to the start of the session after it. */
+function SessionLog({ chat, thread, from, to, showEvents }: { chat: EntityChatSnapshot; thread: string; from: number; to: number; showEvents: boolean }) {
+    const events = useThreadEvents(thread, from, to, showEvents);
     return (
         <AgentActivityLog
             activity={chat.activity}
@@ -38,12 +38,14 @@ function SessionLog({ chat, thread, from, showEvents }: { chat: EntityChatSnapsh
     );
 }
 
-export function EarlierSessions({ scopeId, thread, taskId, scrollRef, onLoad, onContinue, busy = false, showEvents = true }: {
+export function EarlierSessions({ scopeId, thread, taskId, openFrom, scrollRef, onLoad, onContinue, busy = false, showEvents = true }: {
     scopeId: string;
     /** The chat the open one is a session of. */
     thread: string;
     /** The task of the open session: left out, and only the sessions started before it. */
     taskId: string;
+    /** When the open session started: the events before it go with the session just before. */
+    openFrom?: number;
     /** The scrolling body of the panel: its position stays where it was when a session is added above. */
     scrollRef: React.RefObject<HTMLDivElement | null>;
     /** Called before a session is added above (the panel stops following the bottom). */
@@ -110,10 +112,11 @@ export function EarlierSessions({ scopeId, thread, taskId, scrollRef, onLoad, on
     const when = (at: number) => new Date(at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
     // The oldest loaded at the top, the one just before the open session right above it.
     const visible = sessions.slice(0, shown).reverse();
-    // CR-019: each session has what happened from the last message of the one before it.
-    const fromOf = (chat: EntityChatSnapshot) => {
-        const older = sessions[sessions.indexOf(chat) + 1];
-        return older ? older.savedAt : chatStartedAt(chat);
+    // CR-019: each session has what happened from its start to the start of the one after it (a new session starts
+    // empty, nothing between two sessions is lost: it is at the end of the one before).
+    const toOf = (chat: EntityChatSnapshot) => {
+        const newer = sessions[sessions.indexOf(chat) - 1];
+        return newer ? chatStartedAt(newer) : (openFrom ?? Infinity);
     };
     return (
         <div>
@@ -130,7 +133,7 @@ export function EarlierSessions({ scopeId, thread, taskId, scrollRef, onLoad, on
                         action={<ActionButton label={t.continueSession} variant="link" className="text-[11px]" disabled={busy} onClick={() => onContinue(chat)} />}
                     />
                     {/* Read-only: no questions to answer, no Retry or Edit. */}
-                    <SessionLog chat={chat} thread={thread} from={fromOf(chat)} showEvents={showEvents} />
+                    <SessionLog chat={chat} thread={thread} from={chatStartedAt(chat)} to={toOf(chat)} showEvents={showEvents} />
                 </section>
             ))}
             {shown > 0 && <SessionSeparator title={t.thisSession} />}
