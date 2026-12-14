@@ -177,7 +177,7 @@ export { useAgenticoHarness } from './presentation/harnessContext';
 export { AgenticoActivityView, AgenticoReviewQueue, AgenticoOverview } from './presentation/AgenticoActivity';
 export { AgenticoProjects, type AgenticoPlace } from './presentation/AgenticoProjects';
 export type { AgenticoCurrency } from './presentation/activityFormat';
-export { AgenticoGuidelines } from './presentation/AgenticoGuidelines';
+export { AgenticoGuidelines, AgenticoGuidelinesTab } from './presentation/AgenticoGuidelines';
 
 // CR-025: the browser side of the server of Agentico (`@llmnative/agentico/server`)
 export {

@@ -15,6 +15,7 @@ import { useAgenticoI18n } from '../i18n';
 import { useAgenticoSettings, type AgenticoPanelTab } from './AgenticoSettingsContext';
 import { AgenticoConnectionsTab, AgenticoMemoryTab, useAgenticoMe } from './AgenticoConnectionsSettings';
 import { AgenticoActivityView, AgenticoOverview, AgenticoReviewQueue } from './AgenticoActivity';
+import { AgenticoGuidelinesTab } from './AgenticoGuidelines';
 import { AgenticoProjects } from './AgenticoProjects';
 import { AgenticoChatsTab, type AgenticoChatsState } from './AgenticoChats';
 import type { AgenticoCurrency } from './activityFormat';
@@ -32,6 +33,7 @@ const TAB_ICONS: Record<string, string> = {
     overview: 'layout-dashboard',
     activity: 'activity',
     reviews: 'inbox',
+    guidelines: 'lightbulb',
     connections: 'plug',
     memory: 'database',
     projects: 'folders',
@@ -54,6 +56,8 @@ export function AgenticoSettingsModal() {
     const [active, setActive] = useState<AgenticoPanelTab | undefined>(wanted);
     const [turn, setTurn] = useState(0);
     const [reviewProject, setReviewProject] = useState<string | undefined>(undefined);
+    // CR-063: the agent the Guidelines open on (a proposal of the overview).
+    const [guidelinesAgent, setGuidelinesAgent] = useState<string | undefined>(undefined);
     // CR-037: the currency of the organization and the number to review, from the overview.
     const [currency, setCurrency] = useState<AgenticoCurrency | undefined>(undefined);
     const [toReview, setToReview] = useState(0);
@@ -93,7 +97,7 @@ export function AgenticoSettingsModal() {
         {
             id: 'overview',
             label: t.overviewTitle,
-            node: <AgenticoOverview backend={backend} me={me} locale={locale} {...(currency ? { currency } : {})} onOpenReviews={(project) => { setReviewProject(project === '-' ? undefined : project); goTo('reviews'); }} {...(member ? {} : { onOpenProjects: () => goTo('projects') })} />,
+            node: <AgenticoOverview backend={backend} me={me} locale={locale} {...(currency ? { currency } : {})} onOpenReviews={(project) => { setReviewProject(project === '-' ? undefined : project); goTo('reviews'); }} {...(member ? {} : { onOpenProjects: () => goTo('projects'), onOpenGuidelines: (agent: string) => { setGuidelinesAgent(agent); goTo('guidelines'); } })} />,
         },
         { id: 'activity', label: member ? t.panelMyActivity : t.activityTitle, node: <AgenticoActivityView backend={backend} locale={locale} {...(me.projects ? { projects: me.projects } : {})} {...(currency ? { currency } : {})} /> },
         ...(member ? [] : [{
@@ -101,6 +105,11 @@ export function AgenticoSettingsModal() {
             label: t.reviewsTitle,
             count: toReview,
             node: <AgenticoReviewQueue backend={backend} locale={locale} {...(reviewProject ? { project: reviewProject } : {})} onCount={(count) => { if (!reviewProject) setToReview(count); }} />,
+        }, {
+            // CR-063: the guidelines of each agent and the proposals of the Reviewer to decide.
+            id: 'guidelines' as const,
+            label: t.guidelinesTitle,
+            node: <AgenticoGuidelinesTab backend={backend} {...(guidelinesAgent ? { agent: guidelinesAgent } : {})} {...(locale ? { locale } : {})} />,
         }]),
     ] : [];
     const workspace: Entry[] = [

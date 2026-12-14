@@ -71,6 +71,29 @@
 
 ---
 
+## CR-063 — Linee guida e proposte nel pannello
+
+**Stato:** 🔄 rilasciata il 14/12/2026 (0.77.0), da usare nel CRM per consuletica/crm#450 (Revisore del CRM su Agentico)
+**Priorità:** Media
+**Dipende da:** CR-036 (attività, correzioni, linee guida, Revisore), CR-037 (pannello a gruppi)
+
+### Motivazione
+Il CRM toglie il suo Revisore (correzioni, linee guida, proposte, tab in Posta) e usa quello di Agentico. Il componente
+`AgenticoGuidelines` esisteva ma il pannello non lo montava: le proposte della panoramica non avevano dove aprirsi.
+
+### Scope
+- Tab "Linee guida" nel gruppo in alto, dopo "Da rivedere", per chi amministra (non per un membro): gli agenti del
+  server (le schede, senza il Revisore) e, per quello scelto, le linee guida approvate e le proposte da decidere.
+- Le proposte della panoramica lo aprono sul loro agente (`onOpenGuidelines`); `open('guidelines')` e
+  `#agentico/guidelines` lo aprono.
+- `AgenticoGuidelinesTab` esportato.
+
+### Checklist
+- [x] Pannello, tipo del tab, icona, export
+- [x] Test: admin vede il tab dopo Da rivedere, la proposta e la approva; il membro non lo vede
+- [x] Rilascio (0.77.0)
+- [ ] Il CRM lo usa al posto del tab Revisore in Posta (consuletica/crm#450)
+
 ## CR-062 — "Copia la chiave" di una memoria
 
 **Stato:** ✅ rilasciata il 14/12/2026 (0.76.0), per Playbook #9 (Brain → Agentico)

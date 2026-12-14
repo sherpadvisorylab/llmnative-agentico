@@ -71,7 +71,7 @@ interface AgenticoSettingsContextValue {
 }
 
 /** CR-037: a tab of the panel, by id. */
-export type AgenticoPanelTab = 'overview' | 'activity' | 'reviews' | 'connections' | 'memory' | 'projects' | 'chats' | 'subagents' | 'tools' | 'workflows' | 'pages' | 'mcp' | `host-${string}`;
+export type AgenticoPanelTab = 'overview' | 'activity' | 'reviews' | 'guidelines' | 'connections' | 'memory' | 'projects' | 'chats' | 'subagents' | 'tools' | 'workflows' | 'pages' | 'mcp' | `host-${string}`;
 
 /** CR-037: the hash of a link that opens the panel, on a tab with `#agentico/<tab>` (#45: on a project with `#agentico/projects/<id>`). */
 export const AGENTICO_HASH = '#agentico';

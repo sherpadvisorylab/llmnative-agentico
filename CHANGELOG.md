@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.77.0] - 2026-12-14
+
+### Added (CR-063)
+- The Guidelines tab of the panel, after To review, for whoever administers the organization: the agents of the server
+  (their cards, the Reviewer aside) and, for the one chosen, its approved guidelines and the proposals to approve or
+  reject (`AgenticoGuidelinesTab`, exported with `AgenticoGuidelines`). The proposals of the overview open it on their
+  agent (`onOpenGuidelines`). The panel opens on it with `open('guidelines')` or `#agentico/guidelines`.
+
 ## [0.76.0] - 2026-12-14
 
 ### Added (CR-062)

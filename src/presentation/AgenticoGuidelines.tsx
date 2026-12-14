@@ -12,6 +12,30 @@ import { SaveFooter } from './saveState';
 /** The id the Reviewer writes its proposals with (`REVIEWER_AGENT` of the server). */
 const REVIEWER = 'agenticoReviewer';
 
+/**
+ * CR-063: the tab Guidelines of the panel: the agents of the server (their cards, the Reviewer aside) and, for the one
+ * chosen, its approved guidelines and the proposals to decide. Nothing without the activity log of a server.
+ */
+export function AgenticoGuidelinesTab({ backend, agent, locale }: { backend: AgenticoBackend; agent?: string; locale?: string }) {
+    const t = useAgenticoI18n();
+    const [agents, setAgents] = useState<Array<{ id: string; label?: string }> | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const client = backend.activity;
+    useEffect(() => {
+        if (!client?.cards) return undefined;
+        let live = true;
+        client.cards().then(
+            (cards) => { if (live) setAgents(cards.filter((card) => card.id !== REVIEWER).map((card) => ({ id: card.id, label: card.label }))); },
+            (failure) => { if (live) setError(interpolate(t.activityLoadError, { error: reasonOf(failure) })); },
+        );
+        return () => { live = false; };
+    }, [client, t]);
+    if (!client) return null;
+    if (error) return <Alert variant="danger">{error}</Alert>;
+    if (!agents) return null;
+    return <AgenticoGuidelines backend={backend} agents={agents} {...(agent ? { agent } : {})} {...(locale ? { locale } : {})} />;
+}
+
 const byText = (t: AgenticoDict, by: string) => (by === REVIEWER ? t.guidelinesReviewer : by);
 
 /** Why the Reviewer proposed nothing, in words. */

@@ -104,6 +104,28 @@ describe('the panel in groups (CR-037)', () => {
         expect(within(row).getByText('here')).toBeInTheDocument();
     });
 
+    it('Guidelines (CR-063): an admin sees the guidelines of each agent and the proposals to decide, a member does not', async () => {
+        const { backend, as } = await setup(ADMIN);
+        await backend.activity!.propose('leadClassifier', ['Quotes are leads.'], 'Many quotes were missed.');
+        const view = renderPanel(backend, 'guidelines');
+        fireEvent.click(screen.getByText('open'));
+        const dialog = await screen.findByRole('dialog');
+        await waitFor(() => expect(tabNamed(dialog, 'Guidelines')).toHaveAttribute('aria-selected', 'true'));
+        expect(tabNames(dialog).indexOf('Guidelines')).toBe(tabNames(dialog).indexOf('To review') + 1);
+        expect(await within(dialog).findByText('Many quotes were missed.')).toBeInTheDocument();
+        expect(within(dialog).getByText('Quotes are leads.')).toBeInTheDocument();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+        await waitFor(async () => expect((await backend.activity!.guidelines('leadClassifier')).guidelines?.lines).toEqual(['Quotes are leads.']));
+        view.unmount();
+
+        as(MEMBER);
+        renderPanel(backend);
+        fireEvent.click(screen.getByText('open'));
+        const mine = await screen.findByRole('dialog');
+        await waitFor(() => expect(tabNamed(mine, 'My activity')).toBeInTheDocument());
+        expect(tabNames(mine)).not.toContain('Guidelines');
+    });
+
     it('a member sees only their activity, without To review, Projects, Budgets or Memory', async () => {
         const { backend } = await setup(MEMBER);
         renderPanel(backend);
