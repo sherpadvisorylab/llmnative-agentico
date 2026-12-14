@@ -10,9 +10,9 @@ import { RunnerError } from '@llmnative/runner/client';
 
 // CR-026: the tabs Connections, Memory and Projects of the settings, on a real server of Agentico in memory.
 
-function backendFor(identity: AgenticoIdentity, options: { runner?: boolean; tenantOwned?: boolean; server?: Partial<Parameters<typeof createAgenticoServer>[0]> } = {}) {
+function backendFor(identity: AgenticoIdentity, options: { runner?: boolean; owners?: string[]; tenantOwned?: boolean; server?: Partial<Parameters<typeof createAgenticoServer>[0]> } = {}) {
     const stores = memoryStores();
-    if (options.runner) void stores.records.put('agentico_runners', { id: 'r1', name: 'Runner', url: 'https://runner.test', createdAt: 1, updatedAt: 1 });
+    if (options.runner) void stores.records.put('agentico_runners', { id: 'r1', name: 'Runner', url: 'https://runner.test', ...(options.owners ? { owners: options.owners } : {}), createdAt: 1, updatedAt: 1 });
     // CR-043: no default runner: the namespace of the tests is put on it.
     if (options.runner) void stores.records.put('agentico_namespaces', { id: 'cms-acme', runnerId: 'r1' });
     // A runner reached through a fake connection has its platform key.
@@ -263,7 +263,7 @@ describe('the settings on the server of Agentico', () => {
         expect(within(sheet).queryByRole('button', { name: 'Back to the environment' })).toBeNull();
     });
 
-    it('#44: a runner before 2.14 says it is to be updated; an admin of an organization neither sees nor sets the workers', async () => {
+    it('#44: a runner before 2.14 says it is to be updated; the admin of an organization that does not own it neither reads nor sets them', async () => {
         const status = { version: '2.13.1', agentImage: 'x', updatable: true, load: { chats: 0, answering: 0, completions: 0, maxChats: 4 }, machine: { totalBytes: 1, availableBytes: 1, cpus: 2 }, tenants: [] };
         const old = () => ({ platform: { status: async () => status, limits: async () => { throw new RunnerError(404, 'not found'); } } }) as never;
         const backend = backendFor({ user: { id: 'bea' }, role: 'platform', project: 'cms' }, { runner: true, server: { connectRunner: old } });
@@ -277,6 +277,18 @@ describe('the settings on the server of Agentico', () => {
         const admin = backendFor({ user: { id: 'adele' }, role: 'admin', project: 'cms', tenant: 'acme' }, { runner: true, server: { connectRunner: old } });
         await expect(admin.runnerLimits.get('r1')).rejects.toThrow('forbidden');
         await expect(admin.runnerLimits.set('r1', { maxRuns: 1 })).rejects.toThrow('forbidden');
+        // Where organizations own their runners, one it does not own is not theirs either.
+        const other = backendFor({ user: { id: 'adele' }, role: 'admin', project: 'cms', tenant: 'acme' }, { runner: true, owners: ['cms-beta'], tenantOwned: true, server: { connectRunner: old } });
+        await expect(other.runnerLimits.set('r1', { maxRuns: 1 })).rejects.toThrow('RUNNER_NOT_FOUND');
+        // A member is no administrator of runners.
+        const member = backendFor({ user: { id: 'ana' }, role: 'member', project: 'cms', tenant: 'acme' }, { runner: true, server: { connectRunner: old } });
+        await expect(member.runnerLimits.get('r1')).rejects.toThrow();
+        // The admin of an organization that owns it (a runner of the studio): as its update, they set them.
+        const saved: unknown[] = [];
+        const owned = () => ({ platform: { status: async () => status, setLimits: async (patch: unknown) => { saved.push(patch); return { maxRuns: 2, agentMemory: null, agentCpus: null, source: { maxRuns: 'saved', agentMemory: 'none', agentCpus: 'none' }, environment: {} }; } } }) as never;
+        const owner = backendFor({ user: { id: 'adele' }, role: 'admin', project: 'cms', tenant: 'acme' }, { runner: true, owners: ['cms-acme'], tenantOwned: true, server: { connectRunner: owned } });
+        expect((await owner.runnerLimits.set('r1', { maxRuns: 2 })).maxRuns).toBe(2);
+        expect(saved).toEqual([{ maxRuns: 2 }]);
     });
 
     it('while a runner updates, its restart (the proxy answers 502) is not shown as an error; once done, nothing is left (CR-042)', async () => {

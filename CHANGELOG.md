@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.72.0] - 2026-12-14
+
+### Added (#44)
+- The sheet of a runner has a **Workers** section (runner 2.14): how many agents of the runs work at once, the memory
+  and the cores of each, what the machine suggests and where each value comes from (saved, environment, none). Saved
+  with `PUT /v1/platform/limits`, they hold from the next agent without restart; "Back to the environment" puts the
+  values of the runner back. For whoever administers the runner (the platform, or the admin of an organization that
+  owns it, as its update); a runner before 2.14 is told to be updated. Backend `runnerLimits.get/set`, routes
+  `GET|PUT /runners/<id>/limits`.
+- The details of a workflow let the admin of the organization change its rules for it (runner 2.15): longest run,
+  failures in a row before the error, runs at once per group; empty puts the package's value back. A member reads them
+  as they hold. Backend `packages.setWorkflowRules`, route `PUT /packages/workflows/<owner>/<name>/rules`;
+  `WorkflowState.rules`.
+- `@llmnative/runner` ^2.15.0.
+
 ## [0.71.1] - 2026-12-13
 
 ### Fixed

@@ -1004,15 +1004,14 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 }
             }
             if (id && sub === 'update' && method === 'GET') return json(200, { update: await fleet.selfUpdateState(id, viewer) });
-            // #44 (runner 2.14): the workers of the machine — the platform only, the machine is shared by every organization.
+            // #44 (runner 2.14): the workers of the machine — whoever administers the runner (as its update).
             if (id && sub === 'limits' && (method === 'GET' || method === 'PUT')) {
-                if (!viewer.platform) return json(403, { error: 'forbidden' });
-                if (method === 'GET') return json(200, { limits: await fleet.limits(id) });
+                if (method === 'GET') return json(200, { limits: await fleet.limits(id, viewer) });
                 const given = await body(request);
                 const patch: Record<string, unknown> = {};
                 for (const field of ['maxRuns', 'agentMemory', 'agentCpus'] as const) if (field in given) patch[field] = given[field];
                 try {
-                    const limits = await fleet.setLimits(id, patch as never);
+                    const limits = await fleet.setLimits(id, patch as never, viewer);
                     log('runner limits', { runner: id, by: identity.user.id, maxRuns: limits.maxRuns, agentMemory: limits.agentMemory, agentCpus: limits.agentCpus });
                     return json(200, { limits });
                 } catch (failure) {

@@ -1,5 +1,5 @@
-// #44 (runner 2.14): the workers of the machine of a runner, in its sheet, for the platform only (the machine is shared
-// by every organization on it): how many agents of the runs work at once, the memory and the cores of each, what the
+// #44 (runner 2.14): the workers of the machine of a runner, in its sheet, for whoever administers it (the platform, or
+// the admin of an organization that owns it, as its update; on a shared machine they hold for all): how many agents of the runs work at once, the memory and the cores of each, what the
 // machine suggests and where each value comes from. Saved on the runner, they hold for the next agent, no restart.
 import React, { useEffect, useState } from 'react';
 import { ActionButton, Alert, Form, Input, LoadingButton, String as TextInput, interpolate } from '@llmnative/react';

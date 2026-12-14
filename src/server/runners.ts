@@ -525,11 +525,11 @@ export function createFleet(deps: FleetDeps) {
 
         /**
          * #44 (runner 2.14): the limits of the machine of a runner — the workers (the agents of the runs at once), the
-         * memory and the cores of each — for the platform only: the machine is shared by every organization on it.
-         * A runner before 2.14 answers 404: it is to be updated (RUNNER_TOO_OLD).
+         * memory and the cores of each — for whoever administers it (the platform, or the admin of an organization that
+         * owns it, as its update). A runner before 2.14 answers 404: it is to be updated (RUNNER_TOO_OLD).
          */
-        async limits(id: string): Promise<RunnerLimits> {
-            const platform = (await connectTo(await runnerOf(id))).platform as RunnerConnection['platform'];
+        async limits(id: string, viewer?: RunnerViewer): Promise<RunnerLimits> {
+            const platform = (await connectTo(await runnerOf(id, viewer))).platform as RunnerConnection['platform'];
             if (!platform.limits) throw new FleetError('conflict', 'RUNNER_TOO_OLD');
             return platform.limits().catch((failure: unknown) => {
                 throw failure instanceof RunnerError && failure.status === 404 ? new FleetError('conflict', 'RUNNER_TOO_OLD') : failure;
@@ -537,8 +537,8 @@ export function createFleet(deps: FleetDeps) {
         },
 
         /** #44: sets them for the next agents (no restart); `null` goes back to the environment of the runner. */
-        async setLimits(id: string, patch: RunnerLimitsPatch): Promise<RunnerLimits> {
-            const platform = (await connectTo(await runnerOf(id))).platform as RunnerConnection['platform'];
+        async setLimits(id: string, patch: RunnerLimitsPatch, viewer?: RunnerViewer): Promise<RunnerLimits> {
+            const platform = (await connectTo(await runnerOf(id, viewer))).platform as RunnerConnection['platform'];
             if (!platform.setLimits) throw new FleetError('conflict', 'RUNNER_TOO_OLD');
             return platform.setLimits(patch).catch((failure: unknown) => {
                 throw failure instanceof RunnerError && failure.status === 404 ? new FleetError('conflict', 'RUNNER_TOO_OLD') : failure;

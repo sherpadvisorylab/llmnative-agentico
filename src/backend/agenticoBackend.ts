@@ -192,7 +192,7 @@ export interface AgenticoBackend {
         linkCoolify(runnerId: string, link: { url: string; serviceUuid: string; token?: string }): Promise<AgenticoRunnerCoolify | undefined>;
         unlinkCoolify(runnerId: string): Promise<void>;
     };
-    /** #44 (runner 2.14): the workers of the machine of a runner, for the platform (RUNNER_TOO_OLD before 2.14). */
+    /** #44 (runner 2.14): the workers of the machine of a runner, for whoever administers it (RUNNER_TOO_OLD before 2.14). */
     runnerLimits: {
         get(runnerId: string): Promise<AgenticoRunnerLimits>;
         set(runnerId: string, patch: AgenticoRunnerLimitsPatch): Promise<AgenticoRunnerLimits>;

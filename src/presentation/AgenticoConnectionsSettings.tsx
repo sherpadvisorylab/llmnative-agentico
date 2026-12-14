@@ -615,8 +615,8 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
                         <p className="text-xs text-muted-foreground">{t.connDefaultHelp}</p>
                     </div>
                 )}
-                {/* #44 (runner 2.14): the workers of the machine, for the platform only (every organization on it shares it). */}
-                {platform && status && !running && !asking && <AgenticoRunnerWorkers backend={backend} runnerId={runner.id} machine={status.machine} />}
+                {/* #44 (runner 2.14): the workers of the machine, for whoever administers the runner (its sheet is theirs only). */}
+                {status && !running && !asking && <AgenticoRunnerWorkers backend={backend} runnerId={runner.id} machine={status.machine} />}
                 {(running || asking) && update && <Alert variant="info">{interpolate(t.runnerUpdating, { from: update.from, to: update.to })}</Alert>}
                 {update?.status === 'failed' && !running && (
                     <Alert variant="danger">
