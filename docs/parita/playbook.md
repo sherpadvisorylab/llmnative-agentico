@@ -56,7 +56,7 @@ migrazione si fa sugli stessi repository e sulla stessa finestra.
 | E5 | Ciclo di release con QA, release watch e rollout watch (CD) | `server/release`, `server/releaseWatch`, `server/rolloutWatch`, `server/deploy` | ✅ | |
 | E6 | Local run | `server/localRuns` | ✅ | |
 | E7 | Installer, auto-update, Coolify del runner (passano nel pacchetto runner, D7) | `server/installer`, `server/autoUpdate`, `server/coolify`, `presentation/serverAutoUpdate`, `runner/docker` | ✅ | |
-| E8 | Un turno vero su un'issue di prova, dall'etichetta `needs:` al commento con l'uso | prova manuale P1 | ⬜ | ✅ 2/12/2026, sherpalab/testt#3: analyst con l'abbonamento del tenant `sherpalab` (`t:36f7a3fc`, claude-sonnet-5-5), claim, uscita con `transition` su `analyst-blocked-human` (domande aperte giuste: niente pagina Contatti, orari mancanti), commento con l'uso (0,095 $, 43 s) |
+| E8 | Un turno vero su un'issue di prova, dall'etichetta `needs:` alla sua riga in Agentico → Attività con costo e chi ha pagato (Playbook #4; prima: il commento con l'uso) | prova manuale P1 | ⬜ | ✅ 2/12/2026, sherpalab/testt#3: analyst con l'abbonamento del tenant `sherpalab` (`t:36f7a3fc`, claude-sonnet-5-5), claim, uscita con `transition` su `analyst-blocked-human` (domande aperte giuste: niente pagina Contatti, orari mancanti), commento con l'uso (0,095 $, 43 s) |
 
 ## Sapere, memoria, progettazione
 
@@ -78,7 +78,7 @@ migrazione si fa sugli stessi repository e sulla stessa finestra.
 | G1 | Jonny (`project-chat`): 20 tools (sapere, CR, CI, journal, attività, turni, impostazioni, bozze e apertura di CR, priorità, pausa, rilasci, deploy), 5 con approvazione | `application/projectChat`, `presentation/projectThreadEvents`, `server/chatSources` | ✅ | |
 | G2 | Sotto agente `design` nel pannello | `domain/design` | ✅ | |
 | G3 | Server di Agentico nello studio (`/api/agentico/<company>`, `tenantOwned`, abbinamento dei runner, chiavi dei tenant), chat in `.data/chats` | `server/agentico`, `server/api` | ✅ | ✅ fase 1: app `playbook`, organizzazione = company, progetto = repository; test 702/702 |
-| G4 | Statistiche e KPI, uso di GitHub, log dei turni, valutazione ESLOC/COCOMO con le tariffe umane | `domain/stats`, `domain/statsContext`, `domain/githubUsageStats`, `domain/humanRates`, `runner/usage`, `runner/turnLogs`, `runner/githubUsage`, `runner/valuation`, `server/usage` | ✅ | |
+| G4 | Statistiche e KPI, uso di GitHub, log dei turni, valutazione ESLOC/COCOMO con le tariffe umane | `domain/stats`, `domain/statsContext`, `domain/githubUsageStats`, `domain/humanRates`, `runner/usage`, `runner/turnLogs`, `runner/githubUsage`, `runner/valuation`, `server/usage` | ✅ | Playbook #4 (15/12/2026): costo, token e modelli dei turni tolti dalle statistiche, sono in Agentico → Panoramica e Attività (il runner notifica le run dei workflow a `/api/agentico-events`); restano KPI, flusso, tempi, contesto, ESLOC/COCOMO e GitHub |
 | G5 | Attività di un progetto e azioni sulle issue | `domain/activity`, `domain/issueActions`, `server/issueActions`, `domain/turnSteps` | ✅ | |
 | G6 | Notifiche | `server/notifications` | ✅ | |
 
@@ -92,7 +92,7 @@ migrazione si fa sugli stessi repository e sulla stessa finestra.
 
 ## Prove manuali
 
-- **P1 Turno vero**: su un repository di prova, apri una CR. Il dispatcher deve far partire l'agente giusto, che fa claim, lavora ed esce con `transition`. Controlla il commento con l'uso e la riga nelle statistiche dello studio.
+- **P1 Turno vero**: su un repository di prova, apri una CR. Il workflow `playbook/playbook` deve far partire l'agente giusto, che fa claim, lavora ed esce con `transition`. Controlla la riga del turno in Agentico → Attività, con costo e chi ha pagato (Playbook #4: costo e uso dei turni non sono più nelle statistiche dello studio).
 - **P2 Pacchetto per l'IDE**: scarica il pacchetto di un progetto per Claude Code e verifica skill, `.playbook/*`, memoria via MCP e chiave nel `.env`.
 - **P3 Jonny**: in chat apri una bozza di CR e approvala, consulta CI e attività, avvia e chiudi un rilascio di prova.
 
