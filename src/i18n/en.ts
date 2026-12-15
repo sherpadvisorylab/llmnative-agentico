@@ -396,6 +396,7 @@ export const agenticoEn: AgenticoDict = {
     runnerNameLabel: "Name",
     runnerNameHelp: "Empty: it follows the address.",
     runnerAvailable: "{version} available",
+    runnerImageOf: "{image}, on llmnative-runner {version}",
     runnerUpdateBox: "Update the runner to {version}.",
     runnerUpdateButton: "Update",
     runnerWorkersTitle: "Workers",

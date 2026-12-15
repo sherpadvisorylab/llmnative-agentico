@@ -370,6 +370,8 @@ export interface AgenticoDict {
     runnerNameLabel: string;
     runnerNameHelp: string;
     runnerAvailable: string;
+    /** #50: a runner built FROM llmnative-runner: its image and the version of the base. */
+    runnerImageOf: string;
     runnerUpdateBox: string;
     runnerUpdateButton: string;
     runnerWorkersTitle: string;

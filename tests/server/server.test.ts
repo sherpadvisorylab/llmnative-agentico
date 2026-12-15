@@ -33,7 +33,9 @@ function fakeRunner(options: { grantNeeded?: string[] } = {}) {
                 calls.push({ what: 'status', args: [key] });
                 // CR-040: an address where no runner answers.
                 if (url.includes('nobody')) throw new Error('unreachable');
-                return { version: '1.2.0', agentImage: 'x', load: { chats: 0, answering: 0, completions: 0, maxChats: 4 }, machine: { totalBytes: 1, availableBytes: 1, cpus: 2 }, tenants };
+                // #50 (runner 2.18): a runner built FROM llmnative-runner says its image.
+                const image = url.includes('derived') ? { image: { repository: 'ghcr.io/acme/app-runner', version: '0.74.0' } } : {};
+                return { version: '1.2.0', ...image, agentImage: 'x', load: { chats: 0, answering: 0, completions: 0, maxChats: 4 }, machine: { totalBytes: 1, availableBytes: 1, cpus: 2 }, tenants };
             },
             async tenants() { return tenants; },
             async createTenant(id, options) {
@@ -106,6 +108,12 @@ function setup(extra: { tenantOwned?: { runners?: boolean; memories?: boolean };
         }
         // CR-034: the latest release of the runner, as npm has it.
         if (url === 'https://registry.npmjs.org/@llmnative%2frunner/latest') return Response.json({ name: '@llmnative/runner', version: '2.5.0' });
+        // #50: the tags of the image of a runner built FROM llmnative-runner, behind the anonymous token of its registry.
+        if (url === 'https://ghcr.io/v2/acme/app-runner/tags/list?n=1000') {
+            if (new Headers(init.headers).get('authorization') !== 'Bearer anon') return new Response('{}', { status: 401, headers: { 'www-authenticate': 'Bearer realm="https://ghcr.io/token",service="ghcr.io",scope="repository:acme/app-runner:pull"' } });
+            return Response.json({ name: 'acme/app-runner', tags: ['0.74.0', '0.75.0', '0.10.0', 'latest', '0.76.0-rc.1'] });
+        }
+        if (url === 'https://ghcr.io/token?service=ghcr.io&scope=repository%3Aacme%2Fapp-runner%3Apull') return Response.json({ token: 'anon' });
         return new Response('{}', { status: 404 });
     }) as typeof fetch;
     const server = createAgenticoServer({
@@ -244,6 +252,11 @@ describe('the server of Agentico', () => {
         expect(runner.calls.filter((c) => c.what === 'update').map((c) => c.args[0])).toEqual(['2.5.0']);
         expect((await call(boss, 'POST', `/runners/${runnerId}/update`, { version: '1.0.0' })).json).toEqual({ error: 'same' });
         expect((await call(boss, 'GET', `/runners/${runnerId}/update`)).json.update).toMatchObject({ status: 'done', to: '2.5.0' });
+        // #50 (runner 2.18): the latest release for a runner: of llmnative-runner, or of its image when it is built FROM it.
+        expect((await call(boss, 'GET', `/runners/${runnerId}/latest`)).json).toEqual({ version: '2.5.0' });
+        expect((await call(boss, 'PATCH', `/runners/${runnerId}`, { url: 'https://derived.test' })).status).toBe(200);
+        expect((await call(boss, 'GET', `/runners/${runnerId}/latest`)).json).toEqual({ version: '0.75.0', image: 'ghcr.io/acme/app-runner' });
+        await call(boss, 'PATCH', `/runners/${runnerId}`, { url: 'https://runner.test' });
         // CR-040: a new address of the runner, kept only when it answers there with its key.
         expect((await call(boss, 'PATCH', `/runners/${runnerId}`, { url: 'http://moved.test' })).json).toEqual({ error: 'INVALID_URL' });
         expect((await call(boss, 'PATCH', `/runners/${runnerId}`, { url: 'https://nobody.test' })).json).toEqual({ error: 'RUNNER_UNREACHABLE' });

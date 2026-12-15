@@ -296,7 +296,7 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChat
                         badges={(
                             <span className="flex items-center gap-2">
                                 {status !== undefined && <Badge variant={status ? 'success' : 'danger'}>{status ? t.connOnline : t.connOffline}</Badge>}
-                                {status?.version && <span className="text-xs text-muted-foreground">v{status.version}</span>}
+                                {status?.version && <span className="text-xs text-muted-foreground">v{status.image?.version ?? status.version}</span>}
                             </span>
                         )}
                         // CR-040: the accounts of the workspace are on its runner only: there they are added, as on the Cloud.
@@ -492,9 +492,10 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
     const [coolify, setCoolify] = useState<AgenticoRunnerCoolify | undefined>((runner as RunnerEntry & { coolify?: AgenticoRunnerCoolify }).coolify);
     useEffect(() => {
         let live = true;
-        backend.runnerUpdates.latest().then((value) => { if (live) setLatest(value); }, () => undefined);
+        // #50: the latest release for this runner (of its image, when it is built FROM llmnative-runner).
+        backend.runnerUpdates.latest(runner.id).then((value) => { if (live) setLatest(value); }, () => undefined);
         return () => { live = false; };
-    }, [backend]);
+    }, [backend, runner.id]);
     const update = (status as unknown as { update?: AgenticoRunnerUpdate } | null)?.update;
     const updatable = Boolean((status as { updatable?: boolean } | null)?.updatable);
     const running = update?.status === 'running';
@@ -505,7 +506,9 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
         const timer = setTimeout(() => setReloadKey((value) => value + 1), 4000);
         return () => clearTimeout(timer);
     }, [running, asking, reloadKey]);
-    const newer = latest && status?.version && newerVersion(latest, status.version) ? latest : null;
+    // #50 (runner 2.18): a runner built FROM llmnative-runner is at the version of its image.
+    const release = status ? status.image?.version ?? status.version : undefined;
+    const newer = latest && release && newerVersion(latest, release) ? latest : null;
     const startUpdate = async (version: string) => {
         setAsking(true);
         setError(null);
@@ -588,7 +591,8 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
                 {error && <Alert variant="danger">{error}</Alert>}
                 <div className="flex flex-wrap items-center gap-2">
                     {status !== null && <Badge variant="success">{t.connOnline}</Badge>}
-                    {status?.version && <Badge variant="light">v{status.version}</Badge>}
+                    {release && <Badge variant="light">v{release}</Badge>}
+                    {status?.image && <span className="text-xs text-muted-foreground">{interpolate(t.runnerImageOf, { image: status.image.repository.split('/').pop() ?? status.image.repository, version: status.version })}</span>}
                     {newer && !running && <Badge variant="warning">{interpolate(t.runnerAvailable, { version: newer })}</Badge>}
                 </div>
                 <Form appearance="empty" showNotice={false} defaultValues={{ runnerName: name, runnerUrl: url }} onSubmit={() => false}>

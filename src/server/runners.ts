@@ -196,6 +196,9 @@ const entryOf = (record: RunnerRecord): RunnerEntry => ({
 });
 
 /** CR-034: how the update of a runner on Coolify goes, from the version the runner answers with (null: it does not answer). */
+/** #50 (runner 2.18): the release of a runner: of its image when it is built FROM llmnative-runner, else its own. */
+export const releaseOf = (status: Pick<RunnerStatus, 'version' | 'image'>): string => status.image?.version ?? status.version;
+
 function coolifyUpdateState(coolify: RunnerCoolify | undefined, version: string | null, at: number): RunnerSelfUpdate | null {
     const update = coolify?.update;
     if (!update) return null;
@@ -448,7 +451,7 @@ export function createFleet(deps: FleetDeps) {
             const record = await runnerOf(id, viewer);
             const status = await (await connectTo(record)).platform.status();
             if (!record.coolify) return status;
-            const update = coolifyUpdateState(record.coolify, status.version, now());
+            const update = coolifyUpdateState(record.coolify, releaseOf(status), now());
             return { ...status, updatable: true, ...(update ? { update } : {}) } as RunnerStatus;
         },
 
@@ -493,7 +496,10 @@ export function createFleet(deps: FleetDeps) {
             const runner = await connectTo(record);
             if (record.coolify) {
                 if (!/^\d+\.\d+\.\d+$/.test(version)) throw refusal('invalid');
-                const from = (await runner.platform.status()).version;
+                const current = await runner.platform.status();
+                // #50: Coolify sets the version of llmnative-runner; a runner built FROM it is updated by who builds it.
+                if (current.image) throw refusal('image-on-coolify');
+                const from = current.version;
                 if (from === version) throw refusal('same');
                 if (coolifyUpdateState(record.coolify, from, now())?.status === 'running') throw refusal('running');
                 try {
@@ -516,7 +522,7 @@ export function createFleet(deps: FleetDeps) {
             const record = await runnerOf(id, viewer);
             const runner = await connectTo(record);
             if (record.coolify) {
-                const version = await runner.platform.status().then((status) => status.version, () => null);
+                const version = await runner.platform.status().then(releaseOf, () => null);
                 return coolifyUpdateState(record.coolify, version, now());
             }
             const platform = runner.platform as RunnerConnection['platform'];

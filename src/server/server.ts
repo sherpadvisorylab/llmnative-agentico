@@ -25,6 +25,7 @@ import { CLOUD_PLACE, cleanProjectSettings, type MemoryPlace, type ProjectSettin
 import { resolveAgentModel, runnerDefaultModel, type AgentEffort, type AgentProjectModels } from '../domain/projectModels';
 import { agentPackageOf, packageName, type AppPackage, type PackageKind } from '../domain/runnerPackages';
 import { createPackages, PACKAGE_RUNS, PackagesError, type AgenticoPackages, type PackageLaunch, type PackageRunStreamItem } from './packages';
+import { latestImageRelease } from './imageReleases';
 
 /** CR-047: where each project works (its key `organization/project`, as its budget and its models). */
 export const PROJECT_SETTINGS = 'agentico_project_settings';
@@ -1038,6 +1039,13 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             if (id && sub === 'status' && method === 'GET') return json(200, await fleet.status(id, viewer));
             // CR-034: the latest release of the runner (npm), and the update of a runner by itself (runner 2.5).
             if (id === 'latest' && !sub && method === 'GET') return json(200, { version: await latestRunnerRelease(fetchImpl) });
+            // #50 (runner 2.18): the latest release for this runner: of its image when it is built FROM llmnative-runner
+            // (the tags of its repository), else of llmnative-runner. The image comes from the runner, never the request.
+            if (id && sub === 'latest' && method === 'GET') {
+                const { image } = await fleet.status(id, viewer);
+                if (!image) return json(200, { version: await latestRunnerRelease(fetchImpl) });
+                return json(200, { version: await latestImageRelease(image.repository, fetchImpl), image: image.repository });
+            }
             if (id && sub === 'update' && method === 'POST') {
                 const given = await body(request);
                 const version = String(given.version ?? '');

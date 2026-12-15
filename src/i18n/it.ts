@@ -396,6 +396,7 @@ export const agenticoIt: AgenticoDict = {
     runnerNameLabel: "Nome",
     runnerNameHelp: "Vuoto: segue l'indirizzo.",
     runnerAvailable: "disponibile la {version}",
+    runnerImageOf: "{image}, su llmnative-runner {version}",
     runnerUpdateBox: "Aggiorna il runner alla {version}.",
     runnerUpdateButton: "Aggiorna",
     runnerWorkersTitle: "Worker",

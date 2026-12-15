@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.79.0] - 2026-12-16
+
+### Fixed
+- The update of a runner built FROM llmnative-runner (as Playbook's `playbook-runner`) could not work: Agentico offered
+  the version of llmnative-runner and the runner set it in a variable its compose does not use (#50). With runner 2.18 a
+  runner says its image (`image: { repository, version }`): Agentico shows the version of that image, with the base
+  ("playbook-runner, on llmnative-runner 2.18.0"), and offers the latest release of that image, read from the tags of
+  its registry (`GET runners/:id/latest`, public registries, kept ten minutes). On Coolify such a runner is refused
+  (`image-on-coolify`). A runner of llmnative-runner is offered its releases as before.
+
+### Changed
+- `@llmnative/runner` ^2.18.0.
+
 ## [0.78.0] - 2026-12-15
 
 ### Added

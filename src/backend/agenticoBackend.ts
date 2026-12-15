@@ -199,7 +199,8 @@ export interface AgenticoBackend {
     runnerAccountNames(): Promise<Array<{ provider: string; id: string; label?: string }>>;
     /** CR-034: the latest release of the runner, and the update of a runner by itself (runner 2.5). */
     runnerUpdates: {
-        latest(): Promise<string | null>;
+        /** #50: with a runner, the latest release for it: of its image when it is built FROM llmnative-runner. */
+        latest(runnerId?: string): Promise<string | null>;
         start(runnerId: string, version: string): Promise<AgenticoRunnerUpdate>;
         state(runnerId: string): Promise<AgenticoRunnerUpdate | null>;
         /** Links a runner to its resource of Coolify (checked there); without a token, the one linked before is kept. */
@@ -520,7 +521,7 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
         }),
         /** CR-034: the names of the accounts of the namespace on the runner (provider, id, name), for the replies of the chat. */
         runnerUpdates: {
-            latest: async () => (await call<{ version: string | null }>('GET', '/runners/latest')).version,
+            latest: async (runnerId) => (await call<{ version: string | null }>('GET', runnerId ? `/runners/${encodeURIComponent(runnerId)}/latest` : '/runners/latest')).version,
             start: async (runnerId, version) => (await call<{ update: AgenticoRunnerUpdate }>('POST', `/runners/${encodeURIComponent(runnerId)}/update`, { version })).update,
             state: async (runnerId) => (await call<{ update: AgenticoRunnerUpdate | null }>('GET', `/runners/${encodeURIComponent(runnerId)}/update`)).update,
             linkCoolify: async (runnerId, link) => (await call<{ runner: { coolify?: AgenticoRunnerCoolify } }>('PUT', `/runners/${encodeURIComponent(runnerId)}/coolify`, link)).runner.coolify,
