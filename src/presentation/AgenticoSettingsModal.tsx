@@ -168,8 +168,10 @@ export function AgenticoSettingsModal() {
             size="2xl"
             stackedBehind={stacked}
             onClose={close}
-            // CR-039: on a wide screen the body does not scroll: the menu stays, the tab scrolls on its own.
-            bodyClassName="md:overflow-hidden"
+            // CR-039: on a wide screen the body does not scroll: the menu stays, the tab scrolls on its own. Important:
+            // the CSS of the framework comes after the app's and has `.overflow-auto` (the body's base) in the same layer,
+            // so a plain `md:overflow-hidden` loses to it and the body scrolls too (two scrollbars).
+            bodyClassName="md:!overflow-hidden"
             footer={(
                 <>
                     {all[index]?.id === 'chats' && chatsState && <LoadingButton variant="primary" label={t.settingsSave} disabled={!chatsState.dirty} onClick={() => chatsState.save()} />}
@@ -184,10 +186,11 @@ export function AgenticoSettingsModal() {
                 onChange={(next) => setActive(all[next]?.id)}
                 // CR-039: a narrow menu with a line on its right, the content without a box around it; on a wide screen
                 // each scrolls on its own, as tall as the body (the menu stays where it is while the tab scrolls). The
-                // tab scrolls in the pane of the framework (side layouts): its box does not, or there are two scrollbars.
+                // tab scrolls in the pane of the framework (side layouts): its box does not, or there are two scrollbars. The
+                // menu's scroll is important too: the framework's `md:overflow-visible` of the menu comes after it.
                 wrapperClassName="h-full"
                 className="h-full"
-                menuClassName="md:w-56 md:gap-0.5 md:self-stretch md:overflow-y-auto md:border-r md:border-border/60 md:pr-3"
+                menuClassName="md:w-56 md:gap-0.5 md:self-stretch md:!overflow-y-auto md:border-r md:border-border/60 md:pr-3"
                 contentClassName="min-w-0 rounded-none border-0 bg-transparent p-0 shadow-none md:self-stretch md:pl-1 md:pr-1"
             >
                 {top.map(item)}

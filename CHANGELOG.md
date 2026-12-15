@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.77.1] - 2026-12-15
+
+### Fixed
+- The settings of Agentico have one scrollbar again on a wide screen (the fix of 0.69.3 did not hold in the apps). The
+  CSS of the framework comes after the app's and repeats `.overflow-auto` and `md:overflow-visible` in the same layer,
+  so the body's `md:overflow-hidden` and the menu's `md:overflow-y-auto` lost to them: the body scrolled around the tab,
+  and the menu did not scroll on a short screen. Both are now important.
+
 ## [0.77.0] - 2026-12-14
 
 ### Added (CR-063)
