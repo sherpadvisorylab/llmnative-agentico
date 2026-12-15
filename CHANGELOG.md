@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.80.0] - 2026-12-16
+
+### Added
+
+- CR-067: the agents of a workflow live in the chat. A card whose data name the object a workflow works on (`agenticoWorkflowObject`) shows, under its body, one box per run on that object read from Activity: agent and short role, a loader with the elapsed time while it runs, then outcome, summary, duration, cost and Details (opens the run in Activity); before the first run, "waiting for the workflow". Read every 5 s while something moves, else every minute, only while the chat is open.
+- CR-067: `AgentCardOutcome.data` is merged into the data of the card, so an action (e.g. opening a CR) can name the object the workflow now works on.
+- CR-067: the activity log is filtered by object (`GET agents/-/activity?object=`, `AgenticoActivityFilter.object`).
+
+### Changed
+
+- CR-067: the role of a run of a workflow is shown short in Activity (`reviewer` instead of `playbook__software-delivery__reviewer`).
+
 ## [0.79.1] - 2026-12-16
 
 ### Fixed

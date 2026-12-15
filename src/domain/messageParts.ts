@@ -89,6 +89,11 @@ export interface AgentCardOutcome {
     status: 'done' | 'dismissed' | 'error';
     text: string;
     link?: { label: string; url: string };
+    /**
+     * CR-067: merged into the `data` of the card (not kept in the outcome), e.g. `agenticoWorkflowObject` when the
+     * action gave a record to a workflow: the card then follows the runs of its agents.
+     */
+    data?: Record<string, unknown>;
 }
 
 /**

@@ -70,7 +70,7 @@
 | [CR-062](#cr-062--copia-la-chiave-di-una-memoria) | "Copia la chiave" di una memoria | Media | CR-027 | ✅ rilasciata (0.76.0) |
 | [CR-063](#cr-063--linee-guida-e-proposte-nel-pannello) | Linee guida e proposte nel pannello | Media | CR-036, CR-037 | ✅ rilasciata (0.77.0) |
 | [CR-064](#cr-064--il-progetto-e-il-ruolo-delle-run-di-workflow-nellattività) | Il progetto e il ruolo delle run di workflow nell'Attività | Alta | CR-057, runner 2.17.0 | ✅ |
-| [CR-067](#cr-067--gli-agenti-di-un-workflow-nella-chat-mentre-lavorano) | Gli agenti di un workflow nella chat, mentre lavorano | Media | CR-057, CR-064 | ⬜ |
+| [CR-067](#cr-067--gli-agenti-di-un-workflow-nella-chat-mentre-lavorano) | Gli agenti di un workflow nella chat, mentre lavorano | Media | CR-057, CR-064 | 🔄 |
 | [CR-066](#cr-066--gli-aggiornamenti-disponibili-nellintestazione-delle-impostazioni) | Gli aggiornamenti disponibili nell'intestazione delle impostazioni | Media | runner 2.5 (aggiornamento da sé) | ⬜ |
 | [CR-065](#cr-065--la-select-dei-modelli-raggruppata-esportata-per-le-app) | La select dei modelli raggruppata, esportata per le app | Media | CR-042 | ⬜ |
 
@@ -78,7 +78,7 @@
 
 ## CR-067 — Gli agenti di un workflow nella chat, mentre lavorano
 
-**Stato:** ⬜ todo · Issue #51
+**Stato:** 🔄 in corso · Issue #51
 **Priorità:** Media
 **Dipende da:** CR-057 (run dei workflow nell'Attività), CR-064 (progetto e ruolo)
 
@@ -95,11 +95,14 @@ developer e reviewer la lavorano. Sembra che il pulsante non abbia fatto nulla. 
 - i18n, documentazione, test.
 
 ### Checklist
-- [ ] Legame tra la card e le run del suo oggetto
-- [ ] Flusso degli eventi delle run verso la chat, con i permessi
-- [ ] Box con loader ed esito, catena completa alla riapertura
-- [ ] i18n, documentazione, test
-- [ ] Rilascio
+- [x] Legame tra la card e le run del suo oggetto: `agenticoWorkflowObject` nei dati della card, messo dall'esito
+  dell'azione (`AgentCardOutcome.data`); filtro `object` dell'Attività (`context.refs.object`)
+- [x] Flusso delle run verso la chat, con i permessi: la card rilegge l'Attività (gli stessi permessi) ogni 5 s
+  mentre qualcosa si muove, ogni minuto altrimenti, solo a chat aperta; nessun canale nuovo
+- [x] Box con loader ed esito, catena completa alla riapertura (i box si ricavano dall'Attività, la card salva solo
+  l'oggetto); Dettagli apre la run nell'Attività; ruolo breve anche nell'Attività
+- [x] i18n, documentazione, test
+- [x] Rilascio 0.80.0
 - [ ] Verifica in Playbook: una CR aperta dalla chat
 
 ## CR-066 — Gli aggiornamenti disponibili nell'intestazione delle impostazioni

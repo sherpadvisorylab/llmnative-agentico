@@ -49,7 +49,7 @@ const definition = (): Definition => ({
     }],
     onCardAction: async (params, card, action) => {
         actions.push({ project: params.project, card: card.id, action });
-        return action === 'open' ? { status: 'done', text: 'CR #12 opened', link: { label: '#12', url: 'https://github.com/acme/crm/issues/12' } } : { status: 'dismissed', text: 'Discarded' };
+        return action === 'open' ? { status: 'done', text: 'CR #12 opened', link: { label: '#12', url: 'https://github.com/acme/crm/issues/12' }, data: { agenticoWorkflowObject: 'acme/crm#12' } } : { status: 'dismissed', text: 'Discarded' };
     },
 });
 
@@ -69,6 +69,8 @@ describe('a card in a chat (CR-014)', () => {
         await act(async () => { await result.current.cardAction(entry.id, part.id, 'open'); });
         expect(actions).toEqual([{ project: 'crm', card: 'draft', action: 'open' }]);
         expect(cardOf(result.current.activity).part.outcome).toEqual({ status: 'done', text: 'CR #12 opened', link: { label: '#12', url: 'https://github.com/acme/crm/issues/12' } });
+        // CR-067: the data of the outcome go into the card (the object the workflow now works on).
+        expect(cardOf(result.current.activity).part.data).toEqual({ type: 'feature', agenticoWorkflowObject: 'acme/crm#12' });
     });
 
     it('shows a turn left half way (the chat saved while it ran) as stopped when the chat is reopened', async () => {

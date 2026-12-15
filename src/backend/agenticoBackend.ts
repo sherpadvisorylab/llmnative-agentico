@@ -283,7 +283,7 @@ export interface AgenticoBackend {
 }
 
 /** CR-036: the filters of the activity log. */
-export type AgenticoActivityFilter = { agent?: string; role?: string; caller?: 'trigger' | 'chat' | 'user'; status?: AgentRun['status']; project?: string; from?: string; to?: string; trials?: boolean; limit?: number };
+export type AgenticoActivityFilter = { agent?: string; role?: string; object?: string; caller?: 'trigger' | 'chat' | 'user'; status?: AgentRun['status']; project?: string; from?: string; to?: string; trials?: boolean; limit?: number };
 
 /** CR-036: the totals of the overview, as the server gives them. */
 export type AgenticoActivityOverview = {

@@ -758,6 +758,9 @@ describe('CR-057: the workflows on the runner', () => {
         expect(await ids('?project=site')).toEqual([row.id]);
         expect(await ids('?agent=cms/classifier&role=architect')).toEqual([row.id]);
         expect(await ids('?role=developer')).toEqual([]);
+        // CR-067: the runs on an object (the boxes of a card of the chat).
+        expect(await ids(`?object=${encodeURIComponent('acme/site#7')}`)).toEqual([row.id]);
+        expect(await ids(`?object=${encodeURIComponent('acme/site#8')}`)).toEqual([]);
         // The project counts in its budget, by the key of the organization.
         expect(projectBudgetKey(row.context)).toBe('acme/site');
     });

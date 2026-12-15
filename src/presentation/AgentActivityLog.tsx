@@ -10,6 +10,8 @@ import type { AgentCardPart, AgentMessagePart, AgentQuestionAnswer, AgentQuestio
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
 import { runCardData } from '../domain/chatPackages';
 import { RunnerRunCard } from './RunnerRunCard';
+import { workflowObjectOf } from '../domain/workflowObjectRuns';
+import { WorkflowObjectRuns } from './WorkflowObjectRuns';
 
 /** Un blocco ```lang ... ``` dentro al testo, o testo semplice attorno — il modello spesso
  * mescola un commento libero con un blocco di codice/JSON (vedi lo screenshot che ha portato
@@ -457,6 +459,8 @@ function HostCardPart({ entry, part, questions }: { entry: AgentActivityEntry; p
     const [viewing, setViewing] = useState(false);
     const actionable = Boolean(questions?.onCardAction && questions.canAnswer(entry.id) && !part.outcome);
     const outcomeVariant = part.outcome?.status === 'done' ? 'text-success' : part.outcome?.status === 'error' ? 'text-destructive' : 'text-muted-foreground';
+    // CR-067: a card that gave a record to a workflow shows its agents at work on it.
+    const workflowObject = workflowObjectOf(part);
     return (
         <Card
             headerClassName="flex items-center justify-between gap-2 px-3 py-2"
@@ -509,6 +513,7 @@ function HostCardPart({ entry, part, questions }: { entry: AgentActivityEntry; p
             )}
         >
             {part.body ? <ChatMarkdown content={part.body} className="break-words text-xs leading-relaxed text-foreground" /> : null}
+            {workflowObject && <WorkflowObjectRuns object={workflowObject} />}
             {viewing && part.details && (
                 <Modal title={part.title} position="right" size="lg" onClose={() => setViewing(false)} footer={<ActionButton label={t.cardClose} variant="outline-secondary" onClick={() => setViewing(false)} />}>
                     <ChatMarkdown content={part.details} className="break-words text-sm leading-relaxed text-foreground" />

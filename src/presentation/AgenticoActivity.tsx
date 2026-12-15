@@ -10,19 +10,21 @@ import type { AgentRun } from '../domain/agentRun';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
 import { alertText, money, reasonOf, type AgenticoCurrency } from './activityFormat';
 import { SaveFooter } from './saveState';
+import { roleLabel } from '../domain/workflowObjectRuns';
+import { useAgenticoSettings } from './AgenticoSettingsContext';
 
 function useClient(backend: AgenticoBackend): AgenticoActivityClient | null {
     return backend.activity ?? null;
 }
 
-/** CR-064: the agent of a run, with the role it worked as when a workflow named one (`agent · role`). */
+/** CR-064: the agent of a run, with the role it worked as when a workflow named one (`agent · role`, CR-067: short). */
 export function agentOf(row: Pick<AgentActivity, 'agent' | 'context'>): string {
-    return row.context?.role ? `${row.agent} · ${row.context.role}` : row.agent;
+    return row.context?.role ? `${row.agent} · ${roleLabel(row.context.role)}` : row.agent;
 }
 
 // The value of a choice of the filter of the agents: the agent, and its role after a newline (never in either).
 const agentKey = (agent: string, role?: string) => (role ? `${agent}\n${role}` : agent);
-const agentLabel = (key: string) => key.split('\n').join(' · ');
+const agentLabel = (key: string) => { const [agent, role] = key.split('\n'); return role ? `${agent} · ${roleLabel(role)}` : agent; };
 function agentFilter(key: string): AgenticoActivityFilter {
     const [agent, role] = key.split('\n');
     return { agent: agent || undefined, role: role || undefined };
@@ -171,6 +173,14 @@ export function AgenticoActivityView({ backend, locale, projects, currency }: { 
     const [rows, setRows] = useState<AgentActivity[] | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [open, setOpen] = useState<AgentActivity | null>(null);
+    // CR-067: a link to a run (`open('activity', <id>)`, the Details of a box of the chat) opens its detail.
+    const { tab, target } = useAgenticoSettings();
+    const [followed, setFollowed] = useState<string | undefined>(undefined);
+    useEffect(() => {
+        if (!client || tab !== 'activity' || !target || target === followed) return;
+        setFollowed(target);
+        void client.get(target).then((row) => { if (row) setOpen(row); }).catch(() => undefined);
+    }, [client, tab, target, followed]);
 
     const load = useCallback(async () => {
         if (!client) return;

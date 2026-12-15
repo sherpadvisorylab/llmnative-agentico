@@ -52,6 +52,8 @@ export interface AgentActivityFilter {
     project?: string;
     /** CR-064: the role a generic agent worked as (`context.role`). */
     role?: string;
+    /** CR-067: the record a workflow works on (`context.refs.object`, e.g. `owner/repo#9`). */
+    object?: string;
     /** ISO times, inclusive. */
     from?: string;
     to?: string;
@@ -284,6 +286,7 @@ export function createActivity(options: AgentActivityOptions) {
         if (filter.callerKind) where['caller.kind'] = filter.callerKind;
         if (filter.project) where['context.project'] = filter.project;
         if (filter.role) where['context.role'] = filter.role;
+        if (filter.object) where['context.refs.object'] = filter.object;
         const rows = await queryRecords<AgentActivity>(records, ACTIVITY, {
             where,
             ...(filter.from ? { since: { field: 'at', value: filter.from } } : {}),

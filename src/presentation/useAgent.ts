@@ -605,8 +605,11 @@ export function useAgent<TParams, TContext, TResult>(
             outcome = { status: 'error', text: extractErrorMessage(err) };
         }
         if (!outcome) return;
+        // CR-067: the data of an outcome go into the card (e.g. the object a workflow now works on).
+        const { data, ...kept } = outcome;
+        outcome = kept;
         setActivity((prev) => prev.map((a) => (a.id !== entryId ? a : {
-            ...a, parts: a.parts?.map((p) => (p.type === 'card' && p.id === partId ? { ...p, outcome } : p)),
+            ...a, parts: a.parts?.map((p) => (p.type === 'card' && p.id === partId ? { ...p, outcome: kept, ...(data ? { data: { ...p.data, ...data } } : {}) } : p)),
         })));
         // The model hears what came of it with the next message (a draft opened as a CR is no draft any more).
         const said = cardOutcomeNote({ ...part, outcome }, part.actions?.find((action) => action.id === actionId)?.label);
