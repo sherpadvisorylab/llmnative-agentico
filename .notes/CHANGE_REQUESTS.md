@@ -73,7 +73,7 @@
 
 ## CR-063 — Linee guida e proposte nel pannello
 
-**Stato:** 🔄 rilasciata il 14/12/2026 (0.77.0), da usare nel CRM per consuletica/crm#450 (Revisore del CRM su Agentico)
+**Stato:** ✅ rilasciata il 14/12/2026 (0.77.0); in uso nel CRM al posto del suo Revisore (consuletica/crm#450, in produzione dal 14/12/2026), verificata dall'Admin il 15/12/2026
 **Priorità:** Media
 **Dipende da:** CR-036 (attività, correzioni, linee guida, Revisore), CR-037 (pannello a gruppi)
 
@@ -92,7 +92,7 @@ Il CRM toglie il suo Revisore (correzioni, linee guida, proposte, tab in Posta) 
 - [x] Pannello, tipo del tab, icona, export
 - [x] Test: admin vede il tab dopo Da rivedere, la proposta e la approva; il membro non lo vede
 - [x] Rilascio (0.77.0)
-- [ ] Il CRM lo usa al posto del tab Revisore in Posta (consuletica/crm#450)
+- [x] Il CRM lo usa al posto del tab Revisore in Posta (consuletica/crm#450)
 
 ## CR-062 — "Copia la chiave" di una memoria
 
