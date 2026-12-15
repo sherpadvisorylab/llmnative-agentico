@@ -569,6 +569,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                     ...(kind === 'trigger' || kind === 'chat' || kind === 'user' ? { callerKind: kind } : {}),
                     ...(status === 'ok' || status === 'below-threshold' || status === 'needs-approval' || status === 'error' ? { status } : {}),
                     ...(query('project') ? { project: query('project') } : {}),
+                    ...(query('role') ? { role: query('role') } : {}),
                     ...(query('from') ? { from: query('from') } : {}),
                     ...(query('to') ? { to: query('to') } : {}),
                     ...(query('trials') === 'true' ? { trials: true } : {}),

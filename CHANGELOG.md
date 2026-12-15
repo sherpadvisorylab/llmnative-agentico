@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.78.0] - 2026-12-15
+
+### Added
+- CR-064: the runs of a workflow carry their project and their role in the Activity. A run whose object named a choice
+  (`origin.choice`, `@llmnative/runner` 2.17.0) writes `context.project` (the project id, so the project's budget and
+  the project filter count it) and the new `context.role` (e.g. `architect`). The Activity shows the agent as
+  `package · role`, its agents filter tells the roles apart, and `GET activity` takes `?role=`. A run without a choice
+  is written as before.
+
+### Changed
+- `@llmnative/runner` ^2.17.0.
+
 ## [0.77.1] - 2026-12-15
 
 ### Fixed

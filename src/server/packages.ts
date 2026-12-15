@@ -844,11 +844,13 @@ export function createPackages(deps: {
             const origin = record.origin;
             if (!origin) return null;
             const organization = deps.organizationOf?.(namespace);
+            // CR-064 (runner 2.17): the project and the role of the run, as the object of the workflow named them.
+            const { project, role } = choiceContext(origin.choice, organization);
             const request: AgentRunRequest = {
                 agent: record.name,
                 ...(record.command ? { command: record.command } : {}),
                 input: {},
-                context: { ...(organization ? { organization } : {}), refs: { workflow: origin.workflow, trigger: origin.trigger, ...(origin.object ? { object: origin.object } : {}) } },
+                context: { ...(organization ? { organization } : {}), ...(project ? { project } : {}), ...(role ? { role } : {}), refs: { workflow: origin.workflow, trigger: origin.trigger, ...(origin.object ? { object: origin.object } : {}) } },
                 caller: { kind: 'trigger', id: `workflow:${origin.workflow}:${origin.trigger}` },
                 runId: record.runId,
             };
@@ -962,3 +964,16 @@ export function createPackages(deps: {
 }
 
 export type AgenticoPackages = ReturnType<typeof createPackages>;
+
+/**
+ * CR-064: the project and the role of a run of a workflow, from the choice its object named (runner 2.17). The choice
+ * names the project by its key (`<organization>/<project>`, as the choices are written on the runner): the activity
+ * keeps the project of the organization as every other run does, its id.
+ */
+export function choiceContext(choice: { project?: unknown; agent?: unknown } | undefined, organization?: string): { project?: string; role?: string } {
+    if (!choice) return {};
+    const key = typeof choice.project === 'string' ? choice.project.trim().slice(0, 300) : '';
+    const project = organization && key.startsWith(`${organization}/`) ? key.slice(organization.length + 1) : key;
+    const role = typeof choice.agent === 'string' ? choice.agent.trim().slice(0, 120) : '';
+    return { ...(project ? { project } : {}), ...(role ? { role } : {}) };
+}

@@ -15,6 +15,19 @@ function useClient(backend: AgenticoBackend): AgenticoActivityClient | null {
     return backend.activity ?? null;
 }
 
+/** CR-064: the agent of a run, with the role it worked as when a workflow named one (`agent · role`). */
+export function agentOf(row: Pick<AgentActivity, 'agent' | 'context'>): string {
+    return row.context?.role ? `${row.agent} · ${row.context.role}` : row.agent;
+}
+
+// The value of a choice of the filter of the agents: the agent, and its role after a newline (never in either).
+const agentKey = (agent: string, role?: string) => (role ? `${agent}\n${role}` : agent);
+const agentLabel = (key: string) => key.split('\n').join(' · ');
+function agentFilter(key: string): AgenticoActivityFilter {
+    const [agent, role] = key.split('\n');
+    return { agent: agent || undefined, role: role || undefined };
+}
+
 function statusBadge(t: AgenticoDict, run: Pick<AgentRun, 'status' | 'confidence' | 'workflowFailures' | 'waitsForCredit'>) {
     // Runner 2.11: a run of a workflow out of credit is no error: its object waits.
     if (run.waitsForCredit) return <Badge variant="light">{run.waitsForCredit.until ? interpolate(t.workflowWaitsCreditUntil, { until: run.waitsForCredit.until.slice(0, 16).replace('T', ' ') }) : t.workflowWaitsCredit}</Badge>;
@@ -74,7 +87,7 @@ function RunDetail({ client, row, locale, currency, onClose, onChanged }: { clie
     const [notice, setNotice] = useState<{ variant: 'success' | 'danger' | 'info'; text: string } | null>(null);
     const usage = row.usage;
     return (
-        <Modal title={interpolate(t.activityDetailOf, { agent: row.agent })} size="xl" position="right" onClose={onClose} showCancel={false}>
+        <Modal title={interpolate(t.activityDetailOf, { agent: agentOf(row) })} size="xl" position="right" onClose={onClose} showCancel={false}>
             <div className="space-y-4">
                 {notice && <Alert variant={notice.variant}>{notice.text}</Alert>}
                 <div className="flex flex-wrap items-center gap-2">
@@ -172,9 +185,10 @@ export function AgenticoActivityView({ backend, locale, projects, currency }: { 
     useEffect(() => { void load(); }, [load]);
 
     // The agents in the filter: those seen in the runs loaded without an agent chosen.
+    // CR-064: an agent and the role it worked as (a generic agent of a workflow), one choice each.
     const [agents, setAgents] = useState<string[]>([]);
     useEffect(() => {
-        if (rows && !filter.agent) setAgents((known) => [...new Set([...known, ...rows.map((row) => row.agent)])].sort());
+        if (rows && !filter.agent) setAgents((known) => [...new Set([...known, ...rows.map((row) => agentKey(row.agent, row.context.role))])].sort());
     }, [rows, filter.agent]);
 
     if (!client) return null;
@@ -187,7 +201,7 @@ export function AgenticoActivityView({ backend, locale, projects, currency }: { 
         <Card title={t.activityTitle} header={<ActionButton variant="link" icon="refresh-cw" ariaLabel={t.activityRerun} onClick={() => void load()} />}>
             <Form appearance="empty" showNotice={false} defaultValues={{}}>
                 <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-5">
-                    <Select name="agent" placeholderOption={{ label: t.activityAllAgents, value: '' }} options={agents.map((agent) => ({ label: agent, value: agent }))} onChange={({ value }) => set({ agent: value ? String(value) : undefined })} />
+                    <Select name="agent" placeholderOption={{ label: t.activityAllAgents, value: '' }} options={agents.map((key) => ({ label: agentLabel(key), value: key }))} onChange={({ value }) => set(agentFilter(value ? String(value) : ''))} />
                     <Select
                         name="caller"
                         placeholderOption={{ label: t.activityAllCallers, value: '' }}
@@ -225,7 +239,7 @@ export function AgenticoActivityView({ backend, locale, projects, currency }: { 
                         const row = rows.find((item) => item.id === record._key)!;
                         switch (key) {
                             case 'when': return new Date(row.at).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' });
-                            case 'agent': return row.agent;
+                            case 'agent': return agentOf(row);
                             case 'project': return row.context.project ?? '—';
                             case 'caller': return callerText(t, row);
                             case 'outcome': return statusBadge(t, row);

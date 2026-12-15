@@ -7,6 +7,11 @@ export type AgentCaller = { kind: 'trigger' | 'chat' | 'user'; id: string };
 export interface AgentRunContext {
     organization?: string;
     project?: string;
+    /**
+     * CR-064: the role the agent works as, when a workflow runs a generic agent for one of its roles (the agent of the
+     * project it names, e.g. `architect`): shown beside the agent and filtered on.
+     */
+    role?: string;
     page?: string;
     /** References to records (e.g. `{ lead: 'L12' }`), and keys the app reads in its hooks. */
     refs?: Record<string, string>;

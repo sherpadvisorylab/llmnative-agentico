@@ -10,6 +10,8 @@ import {
     agentPackageOf, checkPackage, createAgenticoServer, isActive, defineToolPackage, defineWorkflowPackage, memoryStores, packPackage, packageFiles, packageVersion,
     type AgentPackage, type AgentSpec, type AgenticoIdentity, type AppPackage, type RunnerConnection,
 } from '../../src/server';
+import { choiceContext } from '../../src/server/packages';
+import { projectBudgetKey } from '../../src/domain/agentActivity';
 
 const classifier: AgentSpec = {
     id: 'classifier', label: 'Classifier', version: '3', description: 'Says what an email is.',
@@ -72,9 +74,9 @@ function fakeRunner() {
     /** The test says how a run in the background goes. */
     const drive = {
         /** CR-057: the runner starts a run of a workflow by itself (a webhook, a time). */
-        workflow: (tenant: string, workflow: string, object: string, trigger = 'github') => {
+        workflow: (tenant: string, workflow: string, object: string, trigger = 'github', choice?: { project: string; agent: string }) => {
             const runId = `run_wf${++made}`;
-            background.set(runId, { record: { runId, tenant, kind: 'agent', name: 'cms/classifier', status: 'queued', createdAt: '2026-12-12T10:00:00.000Z', session: 'wabc', origin: { workflow, trigger, object, step: 1 } }, events: [] });
+            background.set(runId, { record: { runId, tenant, kind: 'agent', name: 'cms/classifier', status: 'queued', createdAt: '2026-12-12T10:00:00.000Z', session: 'wabc', origin: { workflow, trigger, object, step: 1, ...(choice ? { choice } : {}) } }, events: [] });
             emit(runId, { type: 'status', status: 'queued' });
             return runId;
         },
@@ -737,6 +739,35 @@ describe('CR-057: the workflows on the runner', () => {
         // Told twice: one row.
         expect(await tell({ event: 'finished', runId })).toBe(204);
         expect((await cms.stores.records.list<any>('agentico_activity')).filter((item) => item.caller?.id?.startsWith('workflow:'))).toHaveLength(1);
+    });
+
+    it('CR-064: a run whose object named a choice (runner 2.17) has its project and role on the log, and is filtered on them', async () => {
+        const { runner, cms, tell, rowOfRun } = await ready();
+        const chosen = runner.drive.workflow('acme', 'cms/triage', 'acme/site#7', 'github', { project: 'acme/site', agent: 'architect' });
+        runner.drive.finish(chosen);
+        expect(await tell({ event: 'finished', runId: chosen })).toBe(204);
+        // The project of the organization by its id, as every other run; the role beside it.
+        expect(await rowOfRun(chosen)).toMatchObject({ agent: 'cms/classifier', context: { organization: 'acme', project: 'site', role: 'architect' } });
+        const plain = runner.drive.workflow('acme', 'cms/triage', 'issue-10');
+        runner.drive.finish(plain);
+        expect(await tell({ event: 'finished', runId: plain })).toBe(204);
+        expect((await rowOfRun(plain)).context).not.toHaveProperty('project');
+        expect((await rowOfRun(plain)).context).not.toHaveProperty('role');
+        const ids = async (query: string) => (await cms.call(cms.admin, 'GET', `/agents/-/activity${query}`)).json.activity.map((item: any) => item.id);
+        const row = await rowOfRun(chosen);
+        expect(await ids('?project=site')).toEqual([row.id]);
+        expect(await ids('?agent=cms/classifier&role=architect')).toEqual([row.id]);
+        expect(await ids('?role=developer')).toEqual([]);
+        // The project counts in its budget, by the key of the organization.
+        expect(projectBudgetKey(row.context)).toBe('acme/site');
+    });
+
+    it('CR-064: choiceContext: the id of the project of the organization, a key of another kept as it is, nothing without', () => {
+        expect(choiceContext({ project: 'acme/site', agent: 'architect' }, 'acme')).toEqual({ project: 'site', role: 'architect' });
+        expect(choiceContext({ project: 'other/site', agent: 'dev' }, 'acme')).toEqual({ project: 'other/site', role: 'dev' });
+        expect(choiceContext({ project: 'site', agent: ' ' }, 'acme')).toEqual({ project: 'site' });
+        expect(choiceContext(undefined, 'acme')).toEqual({});
+        expect(choiceContext({ project: 42, agent: 'x' } as never)).toEqual({ role: 'x' });
     });
 
     it('nobody told: the runs are read again from the runner when the activity is opened', async () => {
