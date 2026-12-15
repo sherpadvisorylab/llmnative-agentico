@@ -57,6 +57,7 @@
 
 | CR | Real state | What is missing |
 |----|-----------|-----------------|
+| CR-067 | ⬜ | The agents of a workflow in the chat while they work: a box per run under the card that started it, a loader, then the outcome. Seen in the end to end test of Playbook #4. Issue #51. |
 | CR-066 | ⬜ | The available updates in the header of the settings: an "Update all" button with a menu, only when there is one (runners first). Seen in the end to end test of Playbook #4. Issue #49. |
 | CR-065 | ⬜ | The grouped model select (`ModelEffortPicker`) exported for the apps, with a mode without effort and as a field of a form; the groups of the Cloud. For the design session of Playbook. Issue #48. |
 | CR-064 | 🔄 | Released in 0.78.0, to verify in Playbook. The project and the role of a run of a workflow in the Activity (`origin.choice` of runner 2.17.0, llmnative-runner#12). Seen in the end to end test of Playbook #4. Issue #47. |

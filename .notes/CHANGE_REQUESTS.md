@@ -70,10 +70,37 @@
 | [CR-062](#cr-062--copia-la-chiave-di-una-memoria) | "Copia la chiave" di una memoria | Media | CR-027 | ✅ rilasciata (0.76.0) |
 | [CR-063](#cr-063--linee-guida-e-proposte-nel-pannello) | Linee guida e proposte nel pannello | Media | CR-036, CR-037 | ✅ rilasciata (0.77.0) |
 | [CR-064](#cr-064--il-progetto-e-il-ruolo-delle-run-di-workflow-nellattività) | Il progetto e il ruolo delle run di workflow nell'Attività | Alta | CR-057, runner 2.17.0 | 🔄 |
+| [CR-067](#cr-067--gli-agenti-di-un-workflow-nella-chat-mentre-lavorano) | Gli agenti di un workflow nella chat, mentre lavorano | Media | CR-057, CR-064 | ⬜ |
 | [CR-066](#cr-066--gli-aggiornamenti-disponibili-nellintestazione-delle-impostazioni) | Gli aggiornamenti disponibili nell'intestazione delle impostazioni | Media | runner 2.5 (aggiornamento da sé) | ⬜ |
 | [CR-065](#cr-065--la-select-dei-modelli-raggruppata-esportata-per-le-app) | La select dei modelli raggruppata, esportata per le app | Media | CR-042 | ⬜ |
 
 ---
+
+## CR-067 — Gli agenti di un workflow nella chat, mentre lavorano
+
+**Stato:** ⬜ todo · Issue #51
+**Priorità:** Media
+**Dipende da:** CR-057 (run dei workflow nell'Attività), CR-064 (progetto e ruolo)
+
+### Motivazione
+Aperta una CR dalla chat, la chat dice solo "CR opened: it enters the workflow" e non cambia più, mentre architect,
+developer e reviewer la lavorano. Sembra che il pulsante non abbia fatto nulla. Visto nella prova di Playbook #4
+(sherpalab/testt #9).
+
+### Scope
+- Sotto la card che avvia il lavoro, un box per ogni run di workflow su quell'oggetto: agente e ruolo, loader mentre
+  lavora; a fine run esito, riassunto, link, durata e costo; poi il box dell'agente successivo.
+- In tempo reale, filtrato per chi può vedere quelle run; persistente alla riapertura della chat.
+- Legame card → run: l'oggetto dichiarato dalla card (`origin.object` / `context.refs`).
+- i18n, documentazione, test.
+
+### Checklist
+- [ ] Legame tra la card e le run del suo oggetto
+- [ ] Flusso degli eventi delle run verso la chat, con i permessi
+- [ ] Box con loader ed esito, catena completa alla riapertura
+- [ ] i18n, documentazione, test
+- [ ] Rilascio
+- [ ] Verifica in Playbook: una CR aperta dalla chat
 
 ## CR-066 — Gli aggiornamenti disponibili nell'intestazione delle impostazioni
 
