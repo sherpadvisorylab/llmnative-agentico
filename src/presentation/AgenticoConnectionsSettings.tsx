@@ -36,6 +36,7 @@ import { useAgenticoI18n } from '../i18n';
 import { nameOfHost } from './hostName';
 import { ModelEffortPicker, ModelEffortPill, type AgenticoEffort, type ModelEffortGroup, type ModelEffortValue } from './ModelEffortPicker';
 import { SaveFooter, useDirty } from './saveState';
+import { failedUpdateStillHolds } from './runnerUpdateOutcome';
 
 const reason = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure));
 
@@ -626,7 +627,8 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
                 {/* #44 (runner 2.14): the workers of the machine, for whoever administers the runner (its sheet is theirs only). */}
                 {status && !running && !asking && <AgenticoRunnerWorkers backend={backend} runnerId={runner.id} machine={status.machine} />}
                 {(running || asking) && update && <Alert variant="info">{interpolate(t.runnerUpdating, { from: update.from, to: update.to })}</Alert>}
-                {update?.status === 'failed' && !running && (
+                {/* 0.79.1: not once the runner is at another release than the one the failed update went back to. */}
+                {failedUpdateStillHolds(update, release) && !running && (
                     <Alert variant="danger">
                         {update.error === 'timeout'
                             // Coolify puts nothing back by itself: what is there is to be seen in its panel.

@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.79.1] - 2026-12-16
+
+### Fixed
+- The sheet of a runner no longer shows a failed update once the runner is at another release than the one that
+  update went back to: after the runner of sherpalab was moved by hand to playbook-runner 0.75.0, it still said "the
+  update to 2.17.0 did not work: the runner is back on 2.16.0" (the outcome stays in the data of the runner).
+
 ## [0.79.0] - 2026-12-16
 
 ### Fixed
