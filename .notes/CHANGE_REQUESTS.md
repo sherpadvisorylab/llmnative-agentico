@@ -69,7 +69,7 @@
 | [CR-061](#cr-061--il-sotto-agente-con-cui-parte-una-chat-nuova) | Il sotto agente con cui parte una chat nuova | Alta | CR-060, CR-006 | ✅ rilasciata (0.75.1) |
 | [CR-062](#cr-062--copia-la-chiave-di-una-memoria) | "Copia la chiave" di una memoria | Media | CR-027 | ✅ rilasciata (0.76.0) |
 | [CR-063](#cr-063--linee-guida-e-proposte-nel-pannello) | Linee guida e proposte nel pannello | Media | CR-036, CR-037 | ✅ rilasciata (0.77.0) |
-| [CR-064](#cr-064--il-progetto-e-il-ruolo-delle-run-di-workflow-nellattività) | Il progetto e il ruolo delle run di workflow nell'Attività | Alta | CR-057, runner 2.17.0 | 🔄 |
+| [CR-064](#cr-064--il-progetto-e-il-ruolo-delle-run-di-workflow-nellattività) | Il progetto e il ruolo delle run di workflow nell'Attività | Alta | CR-057, runner 2.17.0 | ✅ |
 | [CR-067](#cr-067--gli-agenti-di-un-workflow-nella-chat-mentre-lavorano) | Gli agenti di un workflow nella chat, mentre lavorano | Media | CR-057, CR-064 | ⬜ |
 | [CR-066](#cr-066--gli-aggiornamenti-disponibili-nellintestazione-delle-impostazioni) | Gli aggiornamenti disponibili nell'intestazione delle impostazioni | Media | runner 2.5 (aggiornamento da sé) | ⬜ |
 | [CR-065](#cr-065--la-select-dei-modelli-raggruppata-esportata-per-le-app) | La select dei modelli raggruppata, esportata per le app | Media | CR-042 | ⬜ |
@@ -155,7 +155,7 @@ dal pannello usano la `Select` del framework con una lista unica "modello · pro
 
 ## CR-064 — Il progetto e il ruolo delle run di workflow nell'Attività
 
-**Stato:** 🔄 rilasciata il 15/12/2026 (0.78.0), da verificare in Playbook · Issue #47
+**Stato:** ✅ rilasciata il 15/12/2026 (0.78.0), verificata in Playbook il 15/12/2026 (sherpalab/testt#9) · Issue #47
 **Priorità:** Alta
 **Dipende da:** CR-057 (run dei workflow nell'Attività), llmnative-runner#12 (`origin.choice`, runner 2.17.0)
 
@@ -176,7 +176,7 @@ nell'origine.
 - [x] Progetto e ruolo nell'Attività
 - [x] Test
 - [x] Rilascio (0.78.0)
-- [ ] Verifica in Playbook: un turno del workflow con il progetto e il ruolo
+- [x] Verifica in Playbook: un turno del workflow con il progetto e il ruolo
 
 ## CR-063 — Linee guida e proposte nel pannello
 

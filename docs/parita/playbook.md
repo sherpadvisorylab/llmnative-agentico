@@ -56,7 +56,7 @@ migrazione si fa sugli stessi repository e sulla stessa finestra.
 | E5 | Ciclo di release con QA, release watch e rollout watch (CD) | `server/release`, `server/releaseWatch`, `server/rolloutWatch`, `server/deploy` | ✅ | |
 | E6 | Local run | `server/localRuns` | ✅ | |
 | E7 | Installer, auto-update, Coolify del runner (passano nel pacchetto runner, D7) | `server/installer`, `server/autoUpdate`, `server/coolify`, `presentation/serverAutoUpdate`, `runner/docker` | ✅ | |
-| E8 | Un turno vero su un'issue di prova, dall'etichetta `needs:` alla sua riga in Agentico → Attività con costo e chi ha pagato (Playbook #4; prima: il commento con l'uso) | prova manuale P1 | ⬜ | ✅ 2/12/2026, sherpalab/testt#3: analyst con l'abbonamento del tenant `sherpalab` (`t:36f7a3fc`, claude-sonnet-5-5), claim, uscita con `transition` su `analyst-blocked-human` (domande aperte giuste: niente pagina Contatti, orari mancanti), commento con l'uso (0,095 $, 43 s) |
+| E8 | Un turno vero su un'issue di prova, dall'etichetta `needs:` alla sua riga in Agentico → Attività con costo e chi ha pagato (Playbook #4; prima: il commento con l'uso) | prova manuale P1 | ⬜ | ✅ 15/12/2026, sherpalab/testt#9: architect → developer → reviewer, tre righe in Agentico → Attività con progetto `testt`, ruolo, chi ha pagato (`claude-code · t:36f7a3fc (subscription)`), token, durata e costo (Agentico 0.78.0, CR-064; runner di Playbook 0.74.0 su llmnative-runner 2.17.0). Prima: 2/12/2026, sherpalab/testt#3, con l'uso nel commento |
 
 ## Sapere, memoria, progettazione
 
