@@ -68,8 +68,62 @@
 | [CR-060](#cr-060--sotto-agenti-in-linea-nella-chat-e-menu-con-) | Sotto agenti in linea nella chat e menu con "/" | Alta | CR-033, CR-056, CR-006 | 🔄 |
 | [CR-061](#cr-061--il-sotto-agente-con-cui-parte-una-chat-nuova) | Il sotto agente con cui parte una chat nuova | Alta | CR-060, CR-006 | ✅ rilasciata (0.75.1) |
 | [CR-062](#cr-062--copia-la-chiave-di-una-memoria) | "Copia la chiave" di una memoria | Media | CR-027 | ✅ rilasciata (0.76.0) |
+| [CR-063](#cr-063--linee-guida-e-proposte-nel-pannello) | Linee guida e proposte nel pannello | Media | CR-036, CR-037 | ✅ rilasciata (0.77.0) |
+| [CR-064](#cr-064--il-progetto-e-il-ruolo-delle-run-di-workflow-nellattività) | Il progetto e il ruolo delle run di workflow nell'Attività | Alta | CR-057, runner 2.17.0 | ⬜ |
+| [CR-065](#cr-065--la-select-dei-modelli-raggruppata-esportata-per-le-app) | La select dei modelli raggruppata, esportata per le app | Media | CR-042 | ⬜ |
 
 ---
+
+## CR-065 — La select dei modelli raggruppata, esportata per le app
+
+**Stato:** ⬜ todo · Issue #48
+**Priorità:** Media
+**Dipende da:** CR-042 (`ModelEffortPicker` nel pannello)
+
+### Motivazione
+Il pannello sceglie i modelli con `ModelEffortPicker`: raggruppati per dove girano (runner, Cloud) e per provider, sotto
+due intestazioni fisse, con lo sforzo in fondo. Il componente non è esportato, e le app che chiedono un modello fuori
+dal pannello usano la `Select` del framework con una lista unica "modello · provider". È il caso della finestra
+"Nuova sessione di design" di Playbook.
+
+### Scope
+- Export di `ModelEffortPicker`, `ModelEffortPill` e dei loro tipi.
+- Opzione senza sforzo (`effort={false}`): solo il modello, nel menu e nella pillola.
+- Uso come campo di un form del framework (larghezza, errore, etichetta accessibile) o un adattatore documentato.
+- I gruppi costruiti dalle connessioni Cloud dell'organizzazione, con i valori `modelsDevKey(provider)/id`.
+- README, `llms.txt`, test.
+
+### Checklist
+- [ ] Export e opzione senza sforzo
+- [ ] Campo di form (o adattatore) e gruppi del Cloud
+- [ ] Test e documentazione
+- [ ] Rilascio
+- [ ] Playbook lo usa nella finestra di design
+
+## CR-064 — Il progetto e il ruolo delle run di workflow nell'Attività
+
+**Stato:** ⬜ todo · Issue #47
+**Priorità:** Alta
+**Dipende da:** CR-057 (run dei workflow nell'Attività), llmnative-runner#12 (`origin.choice`, runner 2.17.0)
+
+### Motivazione
+Nella prova end to end di Playbook (#4, P1) le righe dei turni del workflow avevano la colonna Progetto vuota e come
+agente il pacchetto generico `playbook/playbook-agent`. `trackRun` costruisce la riga dall'origine della run, che non ha
+né il progetto né il ruolo. Il runner li conosce (la scelta del modello, 2.16) e con llmnative-runner#12 li mette
+nell'origine.
+
+### Scope
+- `context.project` da `origin.choice.project` in `trackRun`.
+- Il ruolo (`choice.agent`) sulla riga, mostrato accanto al pacchetto e trovato dal filtro degli agenti.
+- Run senza `choice`: come oggi.
+- `@llmnative/runner` alla 2.17.0; i18n; test.
+
+### Checklist
+- [ ] Runner 2.17.0 con `origin.choice` (llmnative-runner#12)
+- [ ] Progetto e ruolo nell'Attività
+- [ ] Test
+- [ ] Rilascio
+- [ ] Verifica in Playbook: un turno del workflow con il progetto e il ruolo
 
 ## CR-063 — Linee guida e proposte nel pannello
 

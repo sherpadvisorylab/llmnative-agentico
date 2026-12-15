@@ -57,6 +57,8 @@
 
 | CR | Real state | What is missing |
 |----|-----------|-----------------|
+| CR-065 | ⬜ | The grouped model select (`ModelEffortPicker`) exported for the apps, with a mode without effort and as a field of a form; the groups of the Cloud. For the design session of Playbook. Issue #48. |
+| CR-064 | ⬜ | The project and the role of a run of a workflow in the Activity (`origin.choice` of runner 2.17.0, llmnative-runner#12). Seen in the end to end test of Playbook #4. Issue #47. |
 | CR-060 | 🔄 | Sub agents in line in the chat (an agent on the runner runs as a tool call: its card in the chat, its outcome back to the model in the same turn), the menu with `/` and the button *Sub agents*. Released in 0.70.0, checked in the studio of Playbook on the runner (Claude Code). Missing: the check in the CMS and the CRM. Issue #43. |
 | CR-055 | 🔄 | The packages of other apps in the chat (remote subagents and tools of the orchestrator, offered by the Pages, `registerPackageDestination`), done locally on 2026-12-11 with tests. Missing: a check in a real app with a runner holding packages of another app. Released in 0.65.0. |
 | CR-054 | 🔄 | Packages on the runner (runner 2.7.0): server (sync, activation, tool config, run, `where`, MCP) and the section *On the runner* in Sub agents and Tools, done locally on 2026-12-11 with tests. Missing: a real Docker run of a tool. Released in 0.64.0. |
