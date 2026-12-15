@@ -70,9 +70,35 @@
 | [CR-062](#cr-062--copia-la-chiave-di-una-memoria) | "Copia la chiave" di una memoria | Media | CR-027 | ✅ rilasciata (0.76.0) |
 | [CR-063](#cr-063--linee-guida-e-proposte-nel-pannello) | Linee guida e proposte nel pannello | Media | CR-036, CR-037 | ✅ rilasciata (0.77.0) |
 | [CR-064](#cr-064--il-progetto-e-il-ruolo-delle-run-di-workflow-nellattività) | Il progetto e il ruolo delle run di workflow nell'Attività | Alta | CR-057, runner 2.17.0 | 🔄 |
+| [CR-066](#cr-066--gli-aggiornamenti-disponibili-nellintestazione-delle-impostazioni) | Gli aggiornamenti disponibili nell'intestazione delle impostazioni | Media | runner 2.5 (aggiornamento da sé) | ⬜ |
 | [CR-065](#cr-065--la-select-dei-modelli-raggruppata-esportata-per-le-app) | La select dei modelli raggruppata, esportata per le app | Media | CR-042 | ⬜ |
 
 ---
+
+## CR-066 — Gli aggiornamenti disponibili nell'intestazione delle impostazioni
+
+**Stato:** ⬜ todo · Issue #49
+**Priorità:** Media
+**Dipende da:** l'aggiornamento da sé del runner (runner 2.5), `runnerUpdates`
+
+### Motivazione
+Un aggiornamento si scopre solo aprendo la scheda giusta (Connessioni → il runner). Con più runner, e più cose da
+aggiornare, passa inosservato. Visto nella prova di Playbook #4, aggiornando il runner di sherpalab alla 2.17.0.
+
+### Scope
+- Nell'intestazione delle impostazioni un pulsante **Aggiorna tutto** con menu a tendina e il numero degli
+  aggiornamenti, visibile solo se ce n'è almeno uno.
+- Il menu: una riga per aggiornamento (cosa, versione attuale → nuova, "Aggiorna", link alla scheda).
+- "Aggiorna tutto" uno alla volta, con lo stato di ognuno; un fallito resta in lista con il motivo.
+- Fonti: i runner che l'utente può aggiornare; lista estendibile (es. pacchetti).
+- Solo ciò che l'utente può aggiornare; i18n; documentazione; test.
+
+### Checklist
+- [ ] Fonte degli aggiornamenti (runner) e permessi
+- [ ] Pulsante e menu nell'intestazione
+- [ ] Aggiorna tutto in sequenza, con gli esiti
+- [ ] i18n, documentazione, test
+- [ ] Rilascio
 
 ## CR-065 — La select dei modelli raggruppata, esportata per le app
 
