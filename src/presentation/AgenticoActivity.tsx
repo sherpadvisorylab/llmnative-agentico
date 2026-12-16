@@ -47,6 +47,41 @@ function callerText(t: AgenticoDict, row: AgentActivity) {
     return interpolate(row.caller.kind === 'chat' ? t.activityCallerChat : t.activityCallerUser, { id: row.caller.id });
 }
 
+/** A cell of the Activity: its value, and under it a muted line; cut with an ellipsis, the whole in its tooltip. */
+function Cell({ main, sub, title, nowrap = false, right = false }: { main: React.ReactNode; sub?: React.ReactNode; title?: string; nowrap?: boolean; right?: boolean }) {
+    return (
+        <span className={`flex min-w-0 flex-col leading-tight ${right ? 'items-end text-right' : ''}`} title={title || undefined}>
+            <span className={`${nowrap ? 'whitespace-nowrap' : 'line-clamp-1 break-all'} tabular-nums text-foreground`}>{main}</span>
+            {sub ? <span className={`${nowrap ? 'whitespace-nowrap' : 'line-clamp-1 break-all'} mt-0.5 text-xs text-muted-foreground`}>{sub}</span> : null}
+        </span>
+    );
+}
+
+/** The name of a run in the Activity: its role (`Reviewer`), else the last part of its agent. */
+function runName(row: Pick<AgentActivity, 'agent' | 'context'>): string {
+    const name = (row.context?.role ? roleLabel(row.context.role) : undefined) ?? row.agent.split('/').pop() ?? row.agent;
+    return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/**
+ * A model by its short name, as the runner names it: without its provider, and a Claude by its family
+ * (`anthropic/claude-sonnet-5-5` → `sonnet`); the whole in the tooltip.
+ */
+const modelShort = (model: string) => {
+    const bare = model.replace(/^[^/:]+[/:]/, '');
+    return bare.match(/^claude-(opus|sonnet|haiku|fable)(?:-[\d.-]+)?$/)?.[1] ?? bare;
+};
+
+/** Whether a run was paid by a subscription (a fixed cost: nothing real to show). */
+const onSubscription = (row: AgentActivity) => row.usage.paidBy?.kind === 'subscription' || row.subscriptionCost !== undefined;
+
+/** Who asked, short: the kind of the trigger (its id in the tooltip), the person or the chat. */
+function callerShort(t: AgenticoDict, row: AgentActivity) {
+    if (row.caller.kind !== 'trigger') return callerText(t, row);
+    const last = row.caller.id.split(/[:/]/).pop();
+    return last ? `${t.activityCallerTrigger} · ${last}` : t.activityCallerTrigger;
+}
+
 const pretty = (value: unknown) => JSON.stringify(value ?? null, null, 2);
 
 /** The answer a person writes for a run (JSON in the shape of its result): saved as a correction. */
@@ -124,6 +159,8 @@ function RunDetail({ client, row, locale, currency, onClose, onChanged }: { clie
                         { label: t.activityPaidBy, value: usage.paidBy ? `${usage.paidBy.provider}${usage.paidBy.account ? ` · ${usage.paidBy.account}` : ''} (${usage.paidBy.kind})` : '—' },
                         { label: t.activityTokens, value: `${usage.inputTokens} / ${usage.outputTokens}` },
                         { label: t.activityCost, value: row.unpriced && row.cost === undefined ? t.activityUnpriced : money(row.cost, locale, currency) },
+                        // CR-069: a run on a subscription, at its cost of use: apart, never in the cost.
+                        ...(row.subscriptionCost !== undefined ? [{ label: t.activitySubscriptionCost, value: money(row.subscriptionCost, locale, currency) }] : []),
                         { label: t.activityDuration, value: `${(usage.durationMs / 1000).toFixed(1)} s` },
                         ...(row.reason ? [{ label: t.activityReason, value: row.reason }] : []),
                         ...(row.error ? [{ label: t.activityErrorDetail, value: `${row.error}${row.detail ? `: ${row.detail}` : ''}` }] : []),
@@ -232,30 +269,59 @@ export function AgenticoActivityView({ backend, locale, projects, currency }: { 
             {rows && rows.length === 0 && <p className="text-sm text-muted-foreground">{t.activityEmpty}</p>}
             {rows && rows.length > 0 && (
                 <Table
+                    // Five columns, each a value and a muted line under it (as the logs of runs of the big consoles): no
+                    // scroll to the side; the whole of each in its tooltip and in the detail of the run.
                     columns={[
-                        { key: 'when', label: t.activityWhen },
+                        { key: 'when', label: t.activityWhen, className: 'w-px' },
                         { key: 'agent', label: t.activityAgent },
-                        { key: 'project', label: t.activityProject },
-                        { key: 'caller', label: t.activityCaller },
-                        { key: 'outcome', label: t.activityOutcome },
+                        { key: 'outcome', label: t.activityOutcome, className: 'w-px' },
                         { key: 'model', label: t.activityModel },
-                        { key: 'cost', label: t.activityCost },
-                        { key: 'duration', label: t.activityDuration },
+                        { key: 'cost', label: t.activityCost, className: 'w-px text-right' },
                     ]}
                     records={rows.map((row) => ({ _key: row.id }))}
-                    pagination={{ limit: 25 }}
+                    pagination={{ limit: 25, sticky: false }}
                     onRowClick={(record) => setOpen(rows.find((row) => row.id === record._key) ?? null)}
                     renderCell={(record, key) => {
                         const row = rows.find((item) => item.id === record._key)!;
+                        const at = new Date(row.at);
                         switch (key) {
-                            case 'when': return new Date(row.at).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' });
-                            case 'agent': return agentOf(row);
-                            case 'project': return row.context.project ?? '—';
-                            case 'caller': return callerText(t, row);
-                            case 'outcome': return statusBadge(t, row);
-                            case 'model': return row.usage.model ?? '—';
-                            case 'cost': return row.unpriced && row.cost === undefined ? t.activityUnpriced : money(row.cost, locale, currency);
-                            case 'duration': return `${(row.usage.durationMs / 1000).toFixed(1)} s`;
+                            case 'when': return (
+                                <Cell
+                                    main={at.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
+                                    sub={at.toLocaleDateString(locale, { day: '2-digit', month: 'short' })}
+                                    title={at.toLocaleString(locale)}
+                                    nowrap
+                                />
+                            );
+                            case 'agent': return (
+                                <Cell
+                                    main={runName(row)}
+                                    sub={[row.agent, row.context.project].filter(Boolean).join(' · ')}
+                                    title={[agentOf(row), row.context.project].filter(Boolean).join(' · ')}
+                                />
+                            );
+                            case 'outcome': return (
+                                <span className="flex flex-col items-start gap-0.5" title={callerText(t, row)}>
+                                    {statusBadge(t, row)}
+                                    <span className="whitespace-nowrap text-xs text-muted-foreground">{callerShort(t, row)}</span>
+                                </span>
+                            );
+                            case 'model': return (
+                                <Cell
+                                    main={row.usage.model ? modelShort(row.usage.model) : '—'}
+                                    sub={`${(row.usage.durationMs / 1000).toFixed(1)} s`}
+                                    title={row.usage.model ?? ''}
+                                />
+                            );
+                            case 'cost': return (
+                                <Cell
+                                    main={onSubscription(row) && !row.cost ? t.activitySubscription : row.unpriced && row.cost === undefined ? t.activityUnpriced : money(row.cost, locale, currency)}
+                                    // CR-069: the cost of use of a run on a subscription, not real, under the real one.
+                                    {...(row.subscriptionCost ? { sub: interpolate(t.activityNotReal, { amount: money(row.subscriptionCost, locale, currency) }), title: t.activitySubscriptionCost } : {})}
+                                    nowrap
+                                    right
+                                />
+                            );
                             default: return null;
                         }
                     }}
@@ -336,7 +402,7 @@ export function AgenticoReviewQueue({ backend, locale, project, onCount }: { bac
 }
 
 /** CR-039: one of the three totals on top of the overview, as in the prototype. */
-function OverviewTile({ label, value, note, bar }: { label: string; value: React.ReactNode; note?: React.ReactNode; bar?: number }) {
+function OverviewTile({ label, value, note, bar, footer }: { label: string; value: React.ReactNode; note?: React.ReactNode; bar?: number; footer?: React.ReactNode }) {
     return (
         <div className="rounded-xl border border-border bg-card p-4">
             <p className="text-xs text-muted-foreground">{label}</p>
@@ -347,6 +413,7 @@ function OverviewTile({ label, value, note, bar }: { label: string; value: React
                     <Percentage value={Math.min(bar, 100)} appearance="bar" showText={false} variant={bar >= 100 ? 'danger' : bar >= 80 ? 'warning' : 'primary'} />
                 </div>
             )}
+            {footer && <p className="mt-2 text-xs text-muted-foreground">{footer}</p>}
         </div>
     );
 }
@@ -401,7 +468,7 @@ export function AgenticoOverview({ backend, me, locale, currency, onOpenReviews,
         const spend = overview?.spend;
         if (!spend) return null;
         const budget = Object.values(spend.budgets.projects ?? {}).reduce((sum, value) => sum + value, 0);
-        return { spent: spend.spend.total, budget };
+        return { spent: spend.spend.total, budget, notReal: spend.spend.subscription?.total ?? 0 };
     }, [overview]);
 
     if (!client) return null;
@@ -427,6 +494,8 @@ export function AgenticoOverview({ backend, me, locale, currency, onOpenReviews,
                                 value={money(totals.spent, locale, shown)}
                                 note={totals.budget > 0 ? interpolate(t.overviewOfBudgetLine, { budget: money(totals.budget, locale, shown) }) : t.overviewNoBudget}
                                 {...(totals.budget > 0 ? { bar: (totals.spent / totals.budget) * 100 } : {})}
+                                // CR-069: the runs on a subscription at their cost of use, apart from the spend.
+                                {...(totals.notReal > 0 ? { footer: interpolate(t.overviewSubscriptionLine, { amount: money(totals.notReal, locale, shown) }) } : {})}
                             />
                         )}
                     </div>
@@ -519,6 +588,9 @@ export function AgenticoOverview({ backend, me, locale, currency, onOpenReviews,
                                                                     {budget ? <span className="text-muted-foreground">{interpolate(t.overviewOf, { budget: money(budget, locale, shown) })}</span> : null}
                                                                 </div>
                                                                 {budget ? <Percentage value={Math.min((spent / budget) * 100, 100)} appearance="bar" showText={false} variant={spent >= budget ? 'danger' : spent / budget >= 0.8 ? 'warning' : 'primary'} /> : null}
+                                                                {overview.spend.spend.subscription?.projects[key] ? (
+                                                                    <p className="text-xs text-muted-foreground" title={t.activitySubscriptionCost}>{interpolate(t.activityNotReal, { amount: money(overview.spend.spend.subscription.projects[key], locale, shown) })}</p>
+                                                                ) : null}
                                                             </div>
                                                         ) : '—'}
                                                     </td>

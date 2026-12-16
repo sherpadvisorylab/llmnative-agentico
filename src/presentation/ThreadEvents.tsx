@@ -9,23 +9,13 @@ import { useAgenticoI18n } from '../i18n';
 import { SheetName, type TurnSheetValue } from './TurnSheet';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 
-/** Where the person's choice to see the events or not is kept (this browser only). */
-export const THREAD_EVENTS_STORAGE_KEY = 'llmnative.agentico.threadEvents';
-
 /**
- * Whether the events are shown (the filter in the header of the panel): on unless the person turned them off; never
- * when the settings of Agentico turn them off (CR-022), and then the filter is not offered.
+ * Whether the events of the host not about the objects of the chat are shown in it: as the settings of Agentico say
+ * (Chats, CR-022). The turns on the objects the chat follows are there anyway (CR-067).
  */
-export function useShowThreadEvents(): [boolean, (show: boolean) => void, boolean] {
+export function useShowThreadEvents(): boolean {
     const { settings } = useAgenticoSettings();
-    const [show, setShow] = useState(() => {
-        try { return localStorage.getItem(THREAD_EVENTS_STORAGE_KEY) !== 'off'; } catch { return true; }
-    });
-    const set = (next: boolean) => {
-        setShow(next);
-        try { localStorage.setItem(THREAD_EVENTS_STORAGE_KEY, next ? 'on' : 'off'); } catch { /* not kept: fine */ }
-    };
-    return settings.threadEvents ? [show, set, true] : [false, () => undefined, false];
+    return Boolean(settings.threadEvents);
 }
 
 /** The events of `thread` from `from` to `to`, as the host has them; none without a source or a thread. */

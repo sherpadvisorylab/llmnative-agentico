@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentSpec } from '../../src';
-import { inputSimilarity, monthlySpend, pickExamples, runCost, type AgentActivity, type AgentCorrection } from '../../src';
+import { inputSimilarity, monthlySpend, pickExamples, runCost, withSubscriptionCost, type AgentActivity, type AgentCorrection } from '../../src';
 import {
     ACTIVITY, ALERTS, CORRECTIONS, REVIEWER_AGENT, REVIEWS, createActivity, createAgenticoServer, createAgentRunner, memoryStores,
     type AgenticoIdentity, type AgentAlert, type AgentModelPort, type AgentReview, type AgentServerTool,
@@ -163,7 +163,41 @@ describe('costs and budgets (AC3)', () => {
             row({ cost: 0, usage: { inputTokens: 1, outputTokens: 1, durationMs: 1, fingerprint: 'f', paidBy: { provider: 'runner', kind: 'subscription' } } }),
             row({ cost: undefined, unpriced: true }),
         ], '2026-12');
-        expect(spend).toEqual({ total: 3, keys: { vertex: 1, 'anthropic:k2': 2 }, projects: { 'acme/crm': 3 }, unpriced: 1 });
+        expect(spend).toEqual({ total: 3, keys: { vertex: 1, 'anthropic:k2': 2 }, projects: { 'acme/crm': 3 }, unpriced: 1, subscription: { total: 0, keys: {}, projects: {} } });
+    });
+
+    it('CR-069: a run on a subscription costs 0 for real and its cost of use apart, never in the spend', () => {
+        const pricing = { models: { haiku: { input: 1, output: 2 } } };
+        const usage = { inputTokens: 0, outputTokens: 0, durationMs: 1, fingerprint: 'x' };
+        const attempt = { fallback: false, attempt: 1, status: 'ok' as const, confidence: 1, at: '' };
+        const subscription = { provider: 'claude-code', account: 't:a1', kind: 'subscription' as const };
+        // The cost the runner gave, else the price list; a run on a key has only the real cost.
+        expect(runCost({ usage, attempts: [{ ...attempt, model: 'sonnet', inputTokens: 10, outputTokens: 10, costUsd: 0.42, paidBy: subscription }] }, pricing)).toEqual({ cost: 0, subscriptionCost: 0.42 });
+        expect(runCost({ usage, attempts: [{ ...attempt, model: 'claude-code/haiku', inputTokens: 1_000_000, outputTokens: 1_000_000, paidBy: subscription }] }, pricing)).toEqual({ cost: 0, subscriptionCost: 3 });
+        expect(runCost({ usage: { ...usage, inputTokens: 5, outputTokens: 5, costUsd: 0.42, paidBy: subscription }, attempts: [] })).toEqual({ cost: 0, subscriptionCost: 0.42 });
+        expect(runCost({ usage, attempts: [{ ...attempt, model: 'p/haiku', inputTokens: 10, outputTokens: 10, costUsd: 0.5, paidBy: { provider: 'p', kind: 'key' } }] }, pricing)).toEqual({ cost: 0.5 });
+
+        const row = (over: Partial<AgentActivity>): AgentActivity => ({
+            id: Math.random().toString(), agent: 'a', command: 'run', status: 'ok', fallback: false, attempts: [], caller: { kind: 'trigger', id: 't' }, context: where, input: {}, at: '2026-12-02T00:00:00Z',
+            usage: { inputTokens: 1, outputTokens: 1, durationMs: 1, fingerprint: 'f', paidBy: { provider: 'vertex', kind: 'key' } }, cost: 1, ...over,
+        });
+        const spend = monthlySpend([
+            row({}),
+            row({ cost: 0, subscriptionCost: 0.42, usage: { inputTokens: 1, outputTokens: 1, durationMs: 1, fingerprint: 'f', paidBy: subscription } }),
+            row({ cost: 0, subscriptionCost: 1, trial: true, usage: { inputTokens: 1, outputTokens: 1, durationMs: 1, fingerprint: 'f', paidBy: subscription } }),
+        ], '2026-12');
+        expect(spend).toEqual({ total: 1, keys: { vertex: 1 }, projects: { 'acme/crm': 1 }, unpriced: 0, subscription: { total: 0.42, keys: { 'claude-code:t:a1': 0.42 }, projects: { 'acme/crm': 0.42 } } });
+    });
+
+    it('CR-069: a row written before keeps nothing, its cost of use is read from its attempts', () => {
+        const row = {
+            id: 'r', agent: 'a', command: 'run', status: 'ok', fallback: false, caller: { kind: 'trigger', id: 't' }, context: where, input: {}, at: '2026-12-02T00:00:00Z', cost: 0,
+            attempts: [{ fallback: false, attempt: 1, status: 'ok', confidence: 1, at: '', model: 'sonnet', inputTokens: 1, outputTokens: 1, costUsd: 0.42, paidBy: { provider: 'claude-code', kind: 'subscription' } }],
+            usage: { inputTokens: 1, outputTokens: 1, durationMs: 1, fingerprint: 'f', paidBy: { provider: 'claude-code', kind: 'subscription' } },
+        } as AgentActivity;
+        expect(withSubscriptionCost(row).subscriptionCost).toBe(0.42);
+        const paid = { ...row, attempts: [], usage: { ...row.usage, paidBy: { provider: 'vertex', kind: 'key' as const } } } as AgentActivity;
+        expect(withSubscriptionCost(paid)).toBe(paid);
     });
 
     it('stops a trigger at the budget of its project without calling the model; a person goes on only having confirmed', async () => {

@@ -45,7 +45,7 @@ export { agentSpecContent, agentSpecHash, agentFingerprint, canonicalJson, check
 export type { AgentSpec, AgentSpecCommand, AgentDefaults, AgentEnvelope, AgentTrigger } from './domain/agentSpec';
 export type { AgentAttempt, AgentCaller, AgentPaidBy, AgentRun, AgentRunContext, AgentRunError, AgentRunRequest, AgentRunStatus, AgentRunUsage, AgentRunnerRef, AgentWrite } from './domain/agentRun';
 export { isRunSettled } from './domain/agentRun';
-export { dayOf, fallbackRates, inputSimilarity, learningScope, monthOf, monthlySpend, paidByKey, pickExamples, priceOf, projectBudgetKey, runCost } from './domain/agentActivity';
+export { dayOf, fallbackRates, inputSimilarity, learningScope, monthOf, monthlySpend, paidByKey, pickExamples, priceOf, projectBudgetKey, runCost, withSubscriptionCost, type SubscriptionSpend } from './domain/agentActivity';
 export { checkModelChoice, cleanProjectModels, resolveAgentModel, resolveModelChoice, runnerDefaultModel } from './domain/projectModels';
 export type { AgentEffort, AgentModelChoice, AgentModelField, AgentModelOrigin, AgentProjectModels, ResolvedAgentModel, AgentModelSource, ResolvedModelChoice } from './domain/projectModels';
 export { cleanProjectSettings, CLOUD_PLACE } from './domain/projectSettings';

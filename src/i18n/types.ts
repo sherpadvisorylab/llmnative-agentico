@@ -81,9 +81,6 @@ export interface AgenticoDict {
     eventOpen: string;
     /** CR-020: an event still going on (its spinner). */
     eventRunning: string;
-    /** CR-019: the filter in the header: show the events of the host, or the conversation only. */
-    showEvents: string;
-    hideEvents: string;
     /** CR-022: the settings modal of Agentico. */
     settingsTitle: string;
     settingsSave: string;
@@ -255,6 +252,12 @@ export interface AgenticoDict {
     /** `{error}` = reason */
     activityActionError: string;
     activityUnpriced: string;
+    /** CR-069: the cost of use of a run on a subscription (not real), its label; `{amount}` not real; the month's. */
+    activitySubscriptionCost: string;
+    /** In the column of the cost, a run on a subscription (its real cost is fixed). */
+    activitySubscription: string;
+    activityNotReal: string;
+    overviewSubscriptionLine: string;
     reviewsTitle: string;
     reviewsEmpty: string;
     reviewsBelow: string;

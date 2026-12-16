@@ -22,7 +22,7 @@ const classifier: AgentSpec = {
     defaults: { model: 'p/light', threshold: 0.8, retries: 0 },
 };
 
-async function setup() {
+async function setup(paidBy: { provider: string; account?: string; kind: 'key' | 'subscription' } = { provider: 'p', kind: 'key' }) {
     const stores = memoryStores();
     let who: AgenticoIdentity = { user: { id: 'app' }, role: 'platform', app: 'crm', organization: 'acme', project: 'crm' };
     const confidences = [0.3, 0.95];
@@ -34,7 +34,7 @@ async function setup() {
         naming: 'organization',
         agents: {
             code: [{ spec: classifier }],
-            model: async () => ({ output: { confidence: confidences.shift() ?? 0.9, reason: 'it asks for a quote', result: { kind: 'lead' } }, inputTokens: 1000, outputTokens: 1000, paidBy: { provider: 'p', kind: 'key' } }),
+            model: async () => ({ output: { confidence: confidences.shift() ?? 0.9, reason: 'it asks for a quote', result: { kind: 'lead' } }, inputTokens: 1000, outputTokens: 1000, paidBy }),
             activity: { pricing: { models: { light: { input: 1, output: 1 } } } },
         },
     });
@@ -90,5 +90,20 @@ describe('the views of the activity of the agents', () => {
         expect(screen.getByText('1 to review in crm')).toBeInTheDocument();
         expect(screen.getByText('$0.004')).toBeInTheDocument();
         expect(screen.getByText('no budget')).toBeInTheDocument();
+    });
+
+    it('CR-069: a run on a subscription costs nothing for real; its cost of use shows apart, not real, out of the spend', async () => {
+        const { backend } = await setup({ provider: 'claude-code', account: 't:a1', kind: 'subscription' });
+        const { unmount } = render(<AgenticoActivityView backend={backend} locale="en" />, { wrapper: wrap });
+        await screen.findByText('ok 0.95');
+        expect(screen.getAllByText('$0.002 not real')).toHaveLength(2);
+        // No real amount for a fixed cost: the subscription said instead.
+        expect(screen.getAllByText('Subscription')).toHaveLength(2);
+        fireEvent.click(screen.getByText('ok 0.95'));
+        const dialog = await screen.findByRole('dialog', { name: 'Run of leadClassifier' });
+        expect(within(dialog).getByText('Cost not real (subscription)')).toBeInTheDocument();
+        unmount();
+        render(<AgenticoOverview backend={backend} locale="en" />, { wrapper: wrap });
+        expect(await screen.findByText('Subscriptions: $0.004 at their cost of use (not real)')).toBeInTheDocument();
     });
 });

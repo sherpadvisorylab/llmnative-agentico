@@ -134,12 +134,8 @@ describe('the events of a chat', () => {
         act(() => changed());
         expect(await screen.findByRole('listitem', { name: 'Fra: Fra claimed #291' })).toBeInTheDocument();
 
-        // The filter: the conversation only, kept in this browser.
-        fireEvent.click(screen.getByRole('button', { name: 'Conversation only' }));
-        await waitFor(() => expect(screen.queryByRole('listitem', { name: /Leo:/ })).toBeNull());
-        expect(localStorage.getItem('llmnative.agentico.threadEvents')).toBe('off');
-        fireEvent.click(screen.getByRole('button', { name: 'Show what the agents did' }));
-        expect(await screen.findByRole('listitem', { name: /Leo:/ })).toBeInTheDocument();
+        // No filter in the header: the settings of the chats say whether they are shown.
+        expect(screen.queryByRole('button', { name: 'Conversation only' })).toBeNull();
     });
 
     it('a session has those from its start: a new one starts empty, the ones before it are at the end of the session before', async () => {
@@ -168,7 +164,7 @@ describe('the events of a chat', () => {
 
     it('CR-067: those of the object a card follows go under the card, its buttons gone, even with the events hidden', async () => {
         registerSubagents([manifest([])]);
-        localStorage.setItem('llmnative.agentico.threadEvents', 'off');
+        localStorage.setItem('llmnative.agentico.settings', JSON.stringify({ threadEvents: false }));
         const card = {
             type: 'card', id: 'cr', title: 'Login with SSO', details: '## Summary', actions: [{ id: 'open', label: 'Open the CR', variant: 'primary' }],
             data: { agenticoWorkflowObject: 'acme/shop#13' },

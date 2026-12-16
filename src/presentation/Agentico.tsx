@@ -629,7 +629,7 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
     const hasError = !!(task && !task.agent.running && task.agent.error);
     // CR-019: what happened around this chat (the host's events), from the last message of the session before it
     // (else from its start): among its turns by time, unless the person keeps to the conversation.
-    const [showEvents, setShowEvents, eventsOffered] = useShowThreadEvents();
+    const showEvents = useShowThreadEvents();
     const settingsPanel = useAgenticoSettings();
     const hasSettings = useHasAgenticoSettings();
     const openedAt = useRef<{ id?: string; at: number }>({ at: Date.now() });
@@ -878,17 +878,6 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
                 {/* Storico — TUTTE le chat salvate dello scope (vedi AgenticoHistoryDropdown),
                     mescolate across subagent, più recenti prima. Nessuna dipendenza da
                     `isOpen`/task: uno stato locale a sé, sempre disponibile col pannello aperto. */}
-                {/* CR-019: what the agents did, or the conversation only (kept in this browser). */}
-                {task?.thread && threadEvents && eventsOffered && (
-                    <ActionButton
-                        icon={showEvents ? 'activity' : 'message-square'}
-                        ariaLabel={showEvents ? t.hideEvents : t.showEvents}
-                        title={showEvents ? t.hideEvents : t.showEvents}
-                        variant="link"
-                        className={`p-1 ${showEvents ? 'text-primary' : 'text-muted-foreground'}`}
-                        onClick={() => setShowEvents(!showEvents)}
-                    />
-                )}
                 {scope && (
                     <AgenticoHistoryDropdown
                         scopeId={scope.id}

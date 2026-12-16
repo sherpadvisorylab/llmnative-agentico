@@ -7,7 +7,7 @@ import { canonicalJson, type AgentSpec, type AgentSpecCommand } from '../domain/
 import { agentSchemaError } from '../domain/agentSchema';
 import { isWorkflowWait, type AgentPaidBy, type AgentRun, type AgentRunContext, type AgentRunRequest } from '../domain/agentRun';
 import {
-    dayOf, fallbackRates, learningScope, learningSections, monthOf, monthlySpend, paidByKey, pickExamples, projectBudgetKey, runCost,
+    dayOf, fallbackRates, learningScope, learningSections, monthOf, monthlySpend, paidByKey, pickExamples, projectBudgetKey, runCost, withSubscriptionCost,
     type AgentActivity, type AgentAlert, type AgentBudgets, type AgentCorrection, type AgentGuidelines, type AgentPricing, type AgentProposal, type AgentReview,
 } from '../domain/agentActivity';
 import { agenticoLearningPromptsEn, type AgenticoLearningPrompts } from '../domain/prompts';
@@ -195,7 +195,9 @@ export function createActivity(options: AgentActivityOptions) {
 
     /** The rows of an organization since a time (the totals and the alerts). */
     async function rowsSince(organization: string | undefined, since: string, viewerAll = false): Promise<AgentActivity[]> {
-        const rows = await queryRecords<AgentActivity>(records, ACTIVITY, { ...(viewerAll ? {} : organization ? { where: { 'context.organization': organization } } : {}), since: { field: 'at', value: since } });
+        const read = await queryRecords<AgentActivity>(records, ACTIVITY, { ...(viewerAll ? {} : organization ? { where: { 'context.organization': organization } } : {}), since: { field: 'at', value: since } });
+        // CR-069: the rows written before their cost not real was kept, with it.
+        const rows = read.map((row) => withSubscriptionCost(row, options.pricing));
         return viewerAll || organization ? rows : rows.filter((row) => !row.context?.organization);
     }
 
@@ -304,12 +306,12 @@ export function createActivity(options: AgentActivityOptions) {
         });
         const limit = Math.min(Math.max(filter.limit ?? 100, 1), 500);
         // CR-059: a run of a workflow tried again (under `failuresToError`) is no error of the log.
-        return rows.filter((row) => visible(row, viewer) && (filter.trials || !row.trial) && (!filter.to || row.at <= filter.to) && !(filter.status === 'error' && isWorkflowWait(row))).slice(0, limit);
+        return rows.filter((row) => visible(row, viewer) && (filter.trials || !row.trial) && (!filter.to || row.at <= filter.to) && !(filter.status === 'error' && isWorkflowWait(row))).slice(0, limit).map((row) => withSubscriptionCost(row, options.pricing));
     }
 
     async function get(id: string, viewer: AgentActivityViewer): Promise<AgentActivity | null> {
         const row = await records.get<AgentActivity>(ACTIVITY, id);
-        return row && visible(row, viewer) ? row : null;
+        return row && visible(row, viewer) ? withSubscriptionCost(row, options.pricing) : null;
     }
 
     /** The rows older than the retention, deleted. */
@@ -827,7 +829,12 @@ export function createActivity(options: AgentActivityOptions) {
         const openAlerts = viewer.user ? [] : await alerts(viewer, true);
         const openProposals = viewer.user ? [] : (await records.list<AgentProposal>(PROPOSALS)).filter((item) => item.status === 'open' && (viewer.platform || !viewer.organization || item.scope === viewer.organization || item.scope.startsWith(`${viewer.organization}/`)));
         return {
-            activity: { runs: rows.length, byStatus, byProject: runsByProject, cost: Math.round(rows.reduce((sum, row) => sum + (row.cost ?? 0), 0) * 1e6) / 1e6 },
+            activity: {
+                runs: rows.length, byStatus, byProject: runsByProject,
+                cost: Math.round(rows.reduce((sum, row) => sum + (row.cost ?? 0), 0) * 1e6) / 1e6,
+                // CR-069: the runs on a subscription at their cost of use, apart (not real, out of the spend).
+                subscriptionCost: Math.round(rows.reduce((sum, row) => sum + (row.subscriptionCost ?? 0), 0) * 1e6) / 1e6,
+            },
             review: { open: open.length, byProject },
             ...(budgets ? { spend: budgets } : {}),
             ...(currency ? { currency } : {}),

@@ -289,7 +289,8 @@ export type AgenticoActivityFilter = { agent?: string; role?: string; object?: s
 /** CR-036: the totals of the overview, as the server gives them. */
 export type AgenticoActivityOverview = {
     /** CR-039: `byProject`, the runs of each project ('-': without a project). */
-    activity: { runs: number; byStatus: Record<string, number>; byProject?: Record<string, number>; cost: number };
+    /** `cost`: the real one; CR-069: `subscriptionCost`, the runs on a subscription at their cost of use (not real). */
+    activity: { runs: number; byStatus: Record<string, number>; byProject?: Record<string, number>; cost: number; subscriptionCost?: number };
     review: { open: number; byProject: Record<string, number> };
     spend?: AgenticoBudgetsView;
     /** CR-037: the currency of the organization (absent: USD). */
@@ -308,7 +309,8 @@ export type AgenticoAgentCard = { id: string; label: string; description?: strin
 export type AgenticoBudgetsView = {
     budgets: AgentBudgets;
     /** In USD (D1). */
-    spend: { total: number; keys: Record<string, number>; projects: Record<string, number>; unpriced: number };
+    /** CR-069: `subscription`, the costs not real of the month (runs on a subscription at their cost of use), apart. */
+    spend: { total: number; keys: Record<string, number>; projects: Record<string, number>; unpriced: number; subscription?: { total: number; keys: Record<string, number>; projects: Record<string, number> } };
     /** CR-047: the percentages a project without its own alerts at before its cap (the server's, else 80). */
     defaultThresholds?: number[];
 };

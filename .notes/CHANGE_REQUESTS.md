@@ -72,11 +72,39 @@
 | [CR-064](#cr-064--il-progetto-e-il-ruolo-delle-run-di-workflow-nellattività) | Il progetto e il ruolo delle run di workflow nell'Attività | Alta | CR-057, runner 2.17.0 | ✅ |
 | [CR-067](#cr-067--gli-agenti-di-un-workflow-nella-chat-mentre-lavorano) | Gli agenti di un workflow nella chat, mentre lavorano | Media | CR-057, CR-064 | ✅ rilasciata (0.81.0) |
 | [CR-068](#cr-068--gli-agenti-di-un-workflow-nella-chat-in-tempo-reale-e-in-diretta) | Gli agenti di un workflow nella chat, in tempo reale e in diretta | Media | CR-067, CR-056, CR-057 | ✅ rilasciata (0.82.0) |
-| [CR-069](https://github.com/sherpadvisorylab/llmnative-agentico/issues/53) | Costi reali e costi non reali (abbonamenti) separati | Media | CR-036, CR-068 | ⬜ |
+| [CR-069](https://github.com/sherpadvisorylab/llmnative-agentico/issues/53) | Costi reali e costi non reali (abbonamenti) separati | Media | CR-036, CR-068 | ✅ |
 | [CR-066](#cr-066--gli-aggiornamenti-disponibili-nellintestazione-delle-impostazioni) | Gli aggiornamenti disponibili nell'intestazione delle impostazioni | Media | runner 2.5 (aggiornamento da sé) | ⬜ |
 | [CR-065](#cr-065--la-select-dei-modelli-raggruppata-esportata-per-le-app) | La select dei modelli raggruppata, esportata per le app | Media | CR-042 | ⬜ |
 
 ---
+
+## CR-069 — Costi reali e costi non reali (abbonamenti) separati
+
+**Stato:** ✅ completata · Issue #53
+**Priorità:** Media
+**Dipende da:** CR-036, CR-068
+
+### Motivazione
+Una run pagata da un abbonamento ha costo 0 nell'Attività e il costo d'uso che il runner calcola non restava da nessuna
+parte: le statistiche non dicevano quanto vale il lavoro fatto in abbonamento. Richiesta dopo la prova della CR-068.
+
+### Scope
+- `AgentActivity.subscriptionCost`: il costo d'uso delle run in abbonamento (`costUsd` del runner, altrimenti il
+  listino), mai nel costo reale; le righe già scritte lo ricavano dai tentativi (`withSubscriptionCost`).
+- `monthlySpend` con `subscription { total, keys, projects }` a parte; spesa, budget, limiti e avvisi solo sul reale.
+- `GET overview`: `activity.subscriptionCost` e `spend.spend.subscription`.
+- Attività (riga e dettaglio), Panoramica, Progetti e account di un provider: il costo non reale a parte.
+
+### Criteri di accettazione
+- Una run in abbonamento con `costUsd` 0,42 ha costo reale 0 e non reale 0,42.
+- Il totale reale del mese è uguale a prima; quello non reale è a parte.
+- Budget e avvisi non cambiano per le run in abbonamento; una run a consumo ha solo il costo reale.
+
+### Checklist
+- [x] Dominio, server, API, viste
+- [x] i18n (en, it, de), `llms.txt`, CHANGELOG
+- [x] Test (4 nuovi, 439 verdi)
+- [x] Prova nello studio (Playbook, sherpalab/testt), rilascio 0.84.0
 
 ## CR-068 — Gli agenti di un workflow nella chat, in tempo reale e in diretta
 

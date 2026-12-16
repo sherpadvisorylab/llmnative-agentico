@@ -14,6 +14,11 @@ export interface AgentActivity extends Omit<AgentRun, 'preview' | 'replayed'> {
     cost?: number;
     /** A model with no price (and no cost from the port): counted apart. */
     unpriced?: boolean;
+    /**
+     * CR-069: what the attempts paid by a subscription would cost at use (the runner's cost, else the price list), in
+     * USD: not a real cost (the subscription is a fixed one), never in `cost`, the spend, the budgets or the alerts.
+     */
+    subscriptionCost?: number;
     /** A trial (a reviewer trying guidelines): out of the totals, the alerts and the queue. */
     trial?: boolean;
     /** The review this run waits for, when it entered the queue. */
@@ -188,9 +193,10 @@ export function priceOf(pricing: AgentPricing | undefined, model: string | undef
 
 /**
  * The cost of a run in USD. A subscription has a fixed cost: 0 here, out of the spend. The cost the model port
- * gave comes first; else each attempt priced from the list. `unpriced`: some attempt had neither.
+ * gave comes first; else each attempt priced from the list. `unpriced`: some attempt had neither. CR-069:
+ * `subscriptionCost`, what its attempts paid by a subscription would cost at use, the same way: a cost not real.
  */
-export function runCost(run: Pick<AgentRun, 'attempts' | 'usage'>, pricing?: AgentPricing): { cost?: number; unpriced?: boolean } {
+export function runCost(run: Pick<AgentRun, 'attempts' | 'usage'>, pricing?: AgentPricing): { cost?: number; unpriced?: boolean; subscriptionCost?: number } {
     const attempts = run.attempts.length
         ? run.attempts
         : run.usage.inputTokens || run.usage.outputTokens || run.usage.costUsd !== undefined
@@ -199,9 +205,16 @@ export function runCost(run: Pick<AgentRun, 'attempts' | 'usage'>, pricing?: Age
     let cost = 0;
     let known = false;
     let unpriced = false;
+    let subscription = 0;
+    let subscriptionKnown = false;
     for (const attempt of attempts) {
         if (attempt.paidBy?.kind === 'subscription') {
             known = true;
+            const price = typeof attempt.costUsd === 'number' ? undefined : priceOf(pricing, attempt.model);
+            if (typeof attempt.costUsd === 'number') subscription += attempt.costUsd;
+            else if (price && (attempt.inputTokens || attempt.outputTokens)) subscription += (attempt.inputTokens * price.input + attempt.outputTokens * price.output) / 1_000_000;
+            else continue;
+            subscriptionKnown = true;
             continue;
         }
         if (typeof attempt.costUsd === 'number') {
@@ -218,21 +231,46 @@ export function runCost(run: Pick<AgentRun, 'attempts' | 'usage'>, pricing?: Age
         cost += (attempt.inputTokens * price.input + attempt.outputTokens * price.output) / 1_000_000;
         known = true;
     }
-    return { ...(known ? { cost: Math.round(cost * 1e6) / 1e6 } : {}), ...(unpriced ? { unpriced: true } : {}) };
+    return {
+        ...(known ? { cost: Math.round(cost * 1e6) / 1e6 } : {}),
+        ...(unpriced ? { unpriced: true } : {}),
+        ...(subscriptionKnown ? { subscriptionCost: Math.round(subscription * 1e6) / 1e6 } : {}),
+    };
+}
+
+/** CR-069: a row written before its `subscriptionCost` was kept, with it (from its attempts); else as it is. */
+export function withSubscriptionCost(row: AgentActivity, pricing?: AgentPricing): AgentActivity {
+    if (row.subscriptionCost !== undefined || !(row.usage?.paidBy?.kind === 'subscription' || (row.attempts ?? []).some((attempt) => attempt.paidBy?.kind === 'subscription'))) return row;
+    const { subscriptionCost } = runCost(row, pricing);
+    return subscriptionCost === undefined ? row : { ...row, subscriptionCost };
 }
 
 /** Whether a row counts in the totals: not a trial, and paid by a key (a subscription is a fixed cost). */
 const spends = (row: AgentActivity) => !row.trial && typeof row.cost === 'number' && row.cost > 0;
 
-/** The spend of a month, per key that paid and per project. */
-export function monthlySpend(rows: readonly AgentActivity[], month: string): { total: number; keys: Record<string, number>; projects: Record<string, number>; unpriced: number } {
+/** CR-069: the costs not real of a month (the runs on a subscription at their cost of use), per subscription and project. */
+export type SubscriptionSpend = { total: number; keys: Record<string, number>; projects: Record<string, number> };
+
+/**
+ * The spend of a month, per key that paid and per project: the real one, the budgets and the alerts count only it.
+ * CR-069: `subscription`, the costs not real of the runs on a subscription, apart.
+ */
+export function monthlySpend(rows: readonly AgentActivity[], month: string): { total: number; keys: Record<string, number>; projects: Record<string, number>; unpriced: number; subscription: SubscriptionSpend } {
     const keys: Record<string, number> = {};
     const projects: Record<string, number> = {};
     let total = 0;
     let unpriced = 0;
+    const subscription: SubscriptionSpend = { total: 0, keys: {}, projects: {} };
     for (const row of rows) {
         if (row.trial || monthOf(row.at) !== month) continue;
         if (row.unpriced) unpriced += 1;
+        if (row.subscriptionCost) {
+            subscription.total += row.subscriptionCost;
+            const paid = row.usage.paidBy?.kind === 'subscription' ? row.usage.paidBy : [...row.attempts].reverse().find((item) => item.paidBy?.kind === 'subscription')?.paidBy;
+            if (paid) subscription.keys[paidByKey(paid)] = (subscription.keys[paidByKey(paid)] ?? 0) + row.subscriptionCost;
+            const project = projectBudgetKey(row.context);
+            if (project) subscription.projects[project] = (subscription.projects[project] ?? 0) + row.subscriptionCost;
+        }
         if (!spends(row)) continue;
         const cost = row.cost!;
         total += cost;
@@ -248,6 +286,11 @@ export function monthlySpend(rows: readonly AgentActivity[], month: string): { t
         keys: Object.fromEntries(Object.entries(keys).map(([key, value]) => [key, round(value)])),
         projects: Object.fromEntries(Object.entries(projects).map(([key, value]) => [key, round(value)])),
         unpriced,
+        subscription: {
+            total: round(subscription.total),
+            keys: Object.fromEntries(Object.entries(subscription.keys).map(([key, value]) => [key, round(value)])),
+            projects: Object.fromEntries(Object.entries(subscription.projects).map(([key, value]) => [key, round(value)])),
+        },
     };
 }
 

@@ -217,7 +217,7 @@ export function AgenticoGuidelines({ backend, agents, agent: initial, locale }: 
                                 <Table
                                     columns={[{ key: 'when', label: t.activityWhen }, { key: 'by', label: t.guidelinesProposeReason }, { key: 'status', label: t.activityOutcome }]}
                                     records={decided.map((proposal) => ({ _key: proposal.id }))}
-                                    pagination={{ limit: 10 }}
+                                    pagination={{ limit: 10, sticky: false }}
                                     renderCell={(record, key) => {
                                         const proposal = decided.find((item) => item.id === record._key)!;
                                         switch (key) {

@@ -70,6 +70,10 @@ export function AgenticoKeySpend({ provider, store, client, locale, readOnly }: 
                                         : interpolate(t.projectsBudgetSpent, { spent: money(spent, locale, currency), limit: money(limit, locale, currency) })}
                                 </span>
                             </div>
+                            {/* CR-069: an account of a subscription: its runs at their cost of use, not real. */}
+                            {view.spend.subscription?.keys[key] ? (
+                                <p className="text-xs text-muted-foreground" title={t.activitySubscriptionCost}>{interpolate(t.activityNotReal, { amount: money(view.spend.subscription.keys[key], locale, currency) })}</p>
+                            ) : null}
                             {pct !== undefined && (
                                 <div className="flex items-center gap-2">
                                     <span className="flex-1"><Percentage value={Math.min(pct, 100)} appearance="bar" showText={false} variant={pct >= 100 ? 'danger' : pct >= 80 ? 'warning' : 'success'} /></span>

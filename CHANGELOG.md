@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.84.0] - 2026-12-16
+
+### Added
+
+- CR-069: costs real and not real apart. A run on a subscription keeps what it would cost at use (`AgentActivity.subscriptionCost`: the cost of the runner, else the price list), never added to the real cost (0, as before). `runCost` gives it, `withSubscriptionCost` fills it in for the rows written before, `monthlySpend` sums it apart (`subscription { total, keys, projects }`), `GET overview` gives it (`activity.subscriptionCost`, `spend.spend.subscription`). Spend, budgets, limits and alerts count only the real cost.
+- CR-069: the Activity shows under the cost of a run on a subscription "<amount> not real", and its detail "Cost not real (subscription)"; the Overview says the subscriptions of the month at their cost of use under the spend; Projects and the accounts of a provider show their cost not real apart.
+
+### Changed
+
+- No button in the header of a chat to show or hide the events of the agents: the turns on the objects of the chat are in it anyway (CR-067); the other events of the host follow the setting of the chats (Chats › events). `useShowThreadEvents()` gives a boolean; the keys `showEvents` and `hideEvents` are gone.
+- The pagination of Activity and Guidelines scrolls with the table, no bar fixed to the bottom.
+- The Activity in five columns, each a value and a muted line under it, with no scroll to the side: when (time, day), agent (its role, its agent and project), outcome (its badge, who asked), model (without its provider, the duration), cost (the real one, the one not real under it; "Subscription" for a run on a subscription). A Claude model by its family (`sonnet`), as the runner names it. The whole of each in its tooltip and in the detail of the run.
+
 ## [0.83.0] - 2026-12-16
 
 ### Added

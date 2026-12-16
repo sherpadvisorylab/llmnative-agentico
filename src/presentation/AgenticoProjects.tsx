@@ -230,6 +230,10 @@ export function AgenticoProjects({ backend, me, locale, onStack }: { backend: Ag
                                     </div>
                                     {pct !== undefined && <Percentage value={Math.min(pct, 100)} appearance="bar" showText={false} variant={barVariant(pct)} />}
                                     {pct !== undefined && pct >= 100 && <div className="mt-1"><Badge variant="danger">{t.projectsBudgetAtLimit}</Badge></div>}
+                                    {/* CR-069: its runs on a subscription at their cost of use, out of the budget. */}
+                                    {view?.spend.subscription?.projects[place.key] ? (
+                                        <div className="mt-1 text-xs text-muted-foreground" title={t.activitySubscriptionCost}>{interpolate(t.activityNotReal, { amount: money(view.spend.subscription.projects[place.key], locale, currency) })}</div>
+                                    ) : null}
                                 </div>
                             );
                             case 'days': return (
