@@ -35,7 +35,7 @@ export { defineSubagent } from './domain/defineSubagent';
 export { registerSubagents, getSubagentRegistry, findSubagentManifest, subagentAppOptions, getChatSubagents, registerPackageDestination, slashNameOf, newChatChanged, newChatSubagent, onNewChatChange, type SubagentAppOptions, type NewChatStart } from './domain/subagentRegistry';
 export { chatPackageId, reloadChatPackages, followRun, runCard, runCardData, getChatPackagesClient, type ChatRunCardData, type ChatPackagesClient } from './domain/chatPackages';
 export { zodOfAgentSchema } from './domain/agentSchemaZod';
-export { WORKFLOW_OBJECT_KEY, workflowObjectOf, roleLabel, runSummary, nextPollMs } from './domain/workflowObjectRuns';
+export { WORKFLOW_OBJECT_KEY, workflowObjectOf, roleLabel, followedObjects, splitObjectEvents, objectTurns, type ObjectTurns } from './domain/workflowObjectRuns';
 export { subagentSpec, subagentFingerprint } from './domain/subagentSpec';
 export { registerCrossAgentTools, createCrossAgentTools, type CrossAgentToolContext, type CrossAgentToolFactory } from './domain/crossAgentTools';
 export { toJsonSchema, toMcpTool, type McpTool } from './domain/mcpTool';

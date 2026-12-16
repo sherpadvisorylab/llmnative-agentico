@@ -10,8 +10,8 @@ import type { AgentCardPart, AgentMessagePart, AgentQuestionAnswer, AgentQuestio
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
 import { runCardData } from '../domain/chatPackages';
 import { RunnerRunCard } from './RunnerRunCard';
-import { workflowObjectOf } from '../domain/workflowObjectRuns';
-import { WorkflowObjectRuns } from './WorkflowObjectRuns';
+import { followedObjects } from '../domain/workflowObjectRuns';
+import { ObjectTurns } from './ObjectTurns';
 
 /** Un blocco ```lang ... ``` dentro al testo, o testo semplice attorno — il modello spesso
  * mescola un commento libero con un blocco di codice/JSON (vedi lo screenshot che ha portato
@@ -459,24 +459,29 @@ function HostCardPart({ entry, part, questions }: { entry: AgentActivityEntry; p
     const [viewing, setViewing] = useState(false);
     const actionable = Boolean(questions?.onCardAction && questions.canAnswer(entry.id) && !part.outcome);
     const outcomeVariant = part.outcome?.status === 'done' ? 'text-success' : part.outcome?.status === 'error' ? 'text-destructive' : 'text-muted-foreground';
-    // CR-067: a card that gave a record to a workflow shows its agents at work on it.
-    const workflowObject = workflowObjectOf(part);
+    // CR-067: the title opens what the card links to (e.g. the CR opened), else its whole text (no View button).
+    const link = part.outcome?.link;
+    const title = link
+        ? <a className="min-w-0 text-xs font-semibold text-foreground underline-offset-2 hover:underline" href={link.url} target="_blank" rel="noopener noreferrer">{part.title}</a>
+        : part.details
+            ? <button type="button" className="min-w-0 text-start text-xs font-semibold text-foreground underline-offset-2 hover:underline" title={t.cardView} onClick={() => setViewing(true)}>{part.title}</button>
+            : <span className="min-w-0 text-xs font-semibold text-foreground">{part.title}</span>;
+    const hasActions = !part.outcome && (part.actions ?? []).length > 0;
     return (
         <Card
             headerClassName="flex items-center justify-between gap-2 px-3 py-2"
             bodyClassName="px-3 py-2"
             header={(
                 <>
-                    <span className="min-w-0 text-xs font-semibold text-foreground">{part.title}</span>
+                    {title}
                     {part.badge && <Badge variant={part.badge.variant ?? 'info'}>{part.badge.label}</Badge>}
                 </>
             )}
-            footer={(
+            footer={hasActions || part.outcome ? (
                 <div className="space-y-1.5 px-3 py-2">
                     {/* One row: the secondary actions as icons (their name on hover and for screen readers),
-                        the primary one with its label on the right; what came of an action under it. */}
-                    <div className="flex items-center gap-1">
-                        {part.details && <ActionButton icon="eye" ariaLabel={t.cardView} title={t.cardView} variant="outline-secondary" onClick={() => setViewing(true)} />}
+                        the primary one with its label on the right; once one ran, only what came of it (CR-067). */}
+                    {hasActions && <div className="flex items-center gap-1">
                         {(part.actions ?? []).filter((action) => action.variant !== 'primary' && action.icon).map((action) => (
                             <LoadingButton
                                 key={action.id}
@@ -500,7 +505,7 @@ function HostCardPart({ entry, part, questions }: { entry: AgentActivityEntry; p
                                 />
                             ))}
                         </span>
-                    </div>
+                    </div>}
                     {part.outcome && (
                         <p className={`text-xs ${outcomeVariant}`}>
                             {part.outcome.text}
@@ -510,10 +515,9 @@ function HostCardPart({ entry, part, questions }: { entry: AgentActivityEntry; p
                         </p>
                     )}
                 </div>
-            )}
+            ) : undefined}
         >
             {part.body ? <ChatMarkdown content={part.body} className="break-words text-xs leading-relaxed text-foreground" /> : null}
-            {workflowObject && <WorkflowObjectRuns object={workflowObject} />}
             {viewing && part.details && (
                 <Modal title={part.title} position="right" size="lg" onClose={() => setViewing(false)} footer={<ActionButton label={t.cardClose} variant="outline-secondary" onClick={() => setViewing(false)} />}>
                     <ChatMarkdown content={part.details} className="break-words text-sm leading-relaxed text-foreground" />
@@ -812,6 +816,9 @@ export function AgentActivityLog({ activity, questions, docked, pinUserMessages 
                         </ul>
                     )}
                 </li>
+                {/* CR-067: the turns of the agents of a workflow on what a card of this turn gave it, after the turn,
+                    aligned with the other events. */}
+                {[...followedObjects(turn.entries)].map((object) => <ObjectTurns key={object} object={object} />)}
                 </React.Fragment>
             ))}
             {slots[turns.length].map((event) => <ThreadEventCard key={event.id} event={event} />)}

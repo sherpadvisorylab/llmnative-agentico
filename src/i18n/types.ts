@@ -224,11 +224,9 @@ export interface AgenticoDict {
     activityStatusQueued: string;
     activityStatusRunning: string;
     activityStatusCancelled: string;
-    /** CR-067: the runs of a workflow on the object of a card of the chat. */
+    /** CR-067: the turns of a workflow on the object of a card of the chat. */
     workflowRunsWaiting: string;
-    workflowRunsWorking: string;
-    workflowRunsDetails: string;
-    workflowRunsError: string;
+    workflowRunsNext: string;
     activityTrial: string;
     activityFallback: string;
     /** `{agent}` = agent */

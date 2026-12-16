@@ -71,10 +71,36 @@
 | [CR-063](#cr-063--linee-guida-e-proposte-nel-pannello) | Linee guida e proposte nel pannello | Media | CR-036, CR-037 | ✅ rilasciata (0.77.0) |
 | [CR-064](#cr-064--il-progetto-e-il-ruolo-delle-run-di-workflow-nellattività) | Il progetto e il ruolo delle run di workflow nell'Attività | Alta | CR-057, runner 2.17.0 | ✅ |
 | [CR-067](#cr-067--gli-agenti-di-un-workflow-nella-chat-mentre-lavorano) | Gli agenti di un workflow nella chat, mentre lavorano | Media | CR-057, CR-064 | 🔄 |
+| [CR-068](#cr-068--gli-agenti-di-un-workflow-nella-chat-in-tempo-reale-e-in-diretta) | Gli agenti di un workflow nella chat, in tempo reale e in diretta | Media | CR-067, CR-056, CR-057 | ⬜ |
 | [CR-066](#cr-066--gli-aggiornamenti-disponibili-nellintestazione-delle-impostazioni) | Gli aggiornamenti disponibili nell'intestazione delle impostazioni | Media | runner 2.5 (aggiornamento da sé) | ⬜ |
 | [CR-065](#cr-065--la-select-dei-modelli-raggruppata-esportata-per-le-app) | La select dei modelli raggruppata, esportata per le app | Media | CR-042 | ⬜ |
 
 ---
+
+## CR-068 — Gli agenti di un workflow nella chat, in tempo reale e in diretta
+
+**Stato:** ⬜ todo · Issue #52
+**Priorità:** Media
+**Dipende da:** CR-067, CR-056 (le run del runner nella chat), CR-057
+
+### Motivazione
+Con CR-067 i turni compaiono sotto la card, ma in ritardo: la chat li legge dall'app a intervalli e da Agentico
+al browser non c'è un canale che spinga gli eventi. Il runner sa all'istante quando un agente inizia e finisce e
+trasmette in diretta cosa scrive. Visto il 16/12/2026 nella prova della CR-067 (sherpalab/testt #13).
+
+### Scope
+- Le notifiche del runner (inizio, approvazione, fine) dal server di Agentico al browser, con i permessi.
+- La run abbinata al turno raccontato dall'app (stesso oggetto), con durata e costo.
+- La diretta di cosa scrive l'agente e degli strumenti che usa, dentro il suo box.
+- Senza indirizzo pubblico: ricontrollo periodico come oggi; la diretta funziona comunque.
+
+### Checklist
+- [ ] Flusso di eventi verso il browser
+- [ ] Abbinamento run ↔ turno
+- [ ] Diretta nel box
+- [ ] i18n, documentazione, test
+- [ ] Rilascio
+- [ ] Verifica in Playbook
 
 ## CR-067 — Gli agenti di un workflow nella chat, mentre lavorano
 
@@ -103,6 +129,10 @@ developer e reviewer la lavorano. Sembra che il pulsante non abbia fatto nulla. 
   l'oggetto); Dettagli apre la run nell'Attività; ruolo breve anche nell'Attività
 - [x] i18n, documentazione, test
 - [x] Rilascio 0.80.0
+- [x] 0.81.0, dopo la prova su sherpalab/testt #13: i turni sotto la card vengono dagli eventi dell'app
+  (`ThreadEvent.object`, `completes`, `final`) con icona, nome e skill, attese tra un agente e l'altro; il titolo
+  della card apre la CR, niente occhio, i bottoni spariscono dopo l'azione. Il tempo reale e la diretta: CR-068
+- [x] Rilascio 0.81.0 (verificata in Playbook su sherpalab/testt #18: attesa, Leo, Fra, Alex col loader e il riassunto, chiusura)
 - [ ] Verifica in Playbook: una CR aperta dalla chat
 
 ## CR-066 — Gli aggiornamenti disponibili nell'intestazione delle impostazioni

@@ -14,6 +14,8 @@ import { SubagentRunner } from './SubagentRunner';
 import { ManualEntryRunner } from './ManualEntryRunner';
 import { EarlierSessions } from './EarlierSessions';
 import { useShowThreadEvents, useThreadEvents } from './ThreadEvents';
+import { ObjectEventsContext, useObjectEvents } from './ObjectTurns';
+import { followedObjects } from '../domain/workflowObjectRuns';
 import { ORCHESTRATOR_TASK_ID } from './AgenticoContext';
 import type { AgenticoTask } from './AgenticoContext';
 import type { AgentActivityEntry } from './useAgent';
@@ -590,7 +592,13 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
         return open ? chatStartedAt(open) : (displayedActivity.find((entry) => entry.at !== undefined)?.at ?? openedAt.current.at);
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [scope?.id, task?.thread, task?.id, activityCount === 0]);
-    const events = useThreadEvents(task?.thread, eventsFrom, Infinity, showEvents);
+    // CR-067: the events of the objects the cards follow are read even when the person hides the events (they go under
+    // the cards); the others only when shown.
+    const follows = followedObjects(displayedActivity).size > 0;
+    const allEvents = useThreadEvents(task?.thread, eventsFrom, Infinity, showEvents || follows);
+    const objectEvents = useObjectEvents(displayedActivity, allEvents, showEvents);
+    const { threadEvents: eventsSource } = useAgentico();
+    const events = objectEvents.loose;
     // With a part after `panelExtra`, the events after its first entry go with it.
     const splitAt = activityAfterPanelExtra.find((entry) => entry.at !== undefined)?.at;
     const eventsBefore = activityAfterPanelExtra.length === 0 || splitAt === undefined ? events : events.filter((event) => event.at < splitAt);
@@ -891,6 +899,7 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
                             {task.manualEntry && displayedActivity.length === 0 && (
                                 <p className="text-xs text-muted-foreground">{task.manualEntry.prompt}</p>
                             )}
+                            <ObjectEventsContext.Provider value={eventsSource ? objectEvents.byObject : null}>
                             <AgentActivityLog activity={activityBeforePanelExtra} questions={questions} docked={docked} pinUserMessages={!docked} messageActions={messageActions} speaker={task.speaker} events={eventsBefore} />
                             {task.panelExtra && <div className="mt-3">{task.panelExtra}</div>}
                             {/* Conversazione successiva a `panelExtra` (retry, follow-up) — un
@@ -898,6 +907,7 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
                                 lo sticky delle bolle utente è per-<li> rispetto allo scroll
                                 container di questo pannello, non al singolo <ul> che le contiene. */}
                             {activityAfterPanelExtra.length > 0 && <AgentActivityLog activity={activityAfterPanelExtra} questions={questions} docked={docked} pinUserMessages={!docked} messageActions={messageActions} speaker={task.speaker} events={eventsAfter} />}
+                            </ObjectEventsContext.Provider>
                             {!task.agent.running && task.agent.error && (
                                 <div className="mt-2 flex items-center gap-2">
                                     <p className="flex-1 text-xs text-destructive">{task.agent.error}</p>

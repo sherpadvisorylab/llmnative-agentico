@@ -1,81 +1,67 @@
-// CR-067: the agents of a workflow at work on the object a card of the chat gave it, as boxes under the card.
+// CR-067: the turns of the agents of a workflow on the object a card of the chat gave it, under the card.
 import React from 'react';
 import { describe, expect, it } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { I18nProvider } from '@llmnative/react';
-import type { AgenticoBackend } from '../../src/backend/agenticoBackend';
-import type { AgentActivity } from '../../src/domain/agentActivity';
-import { FAST_POLL_MS, SLOW_POLL_MS, durationText, nextPollMs, roleLabel, runSummary, workflowObjectOf, workflowRuns } from '../../src/domain/workflowObjectRuns';
-import { AgenticoSettingsProvider } from '../../src/presentation/AgenticoSettingsContext';
-import { WorkflowObjectRuns } from '../../src/presentation/WorkflowObjectRuns';
+import type { ThreadEvent } from '../../src/domain/threadEvents';
+import { followedObjects, objectTurns, roleLabel, splitObjectEvents, workflowObjectOf } from '../../src/domain/workflowObjectRuns';
+import { ObjectEventsContext, ObjectTurns } from '../../src/presentation/ObjectTurns';
+import { AgenticoProvider, type AgenticoScope } from '../../src';
 import { agentOf } from '../../src/presentation/AgenticoActivity';
 
-const row = (patch: Partial<AgentActivity>): AgentActivity => ({
-    id: 'a1', status: 'ok', agent: 'playbook/generic', command: 'run', fallback: false, attempts: [],
-    usage: { inputTokens: 0, outputTokens: 0, durationMs: 0 } as AgentActivity['usage'],
-    caller: { kind: 'trigger', id: 'workflow:software-delivery:issue' }, context: { refs: { object: 'acme/app#9' } }, input: {},
-    at: '2026-12-16T10:00:00.000Z',
-    ...patch,
-});
+const event = (patch: Partial<ThreadEvent> & { id: string }): ThreadEvent => ({ at: 1, author: { name: 'Fra (Developer)' }, title: 'took it in charge', object: 'acme/app#9', ...patch });
 
-describe('the runs of a workflow on the object of a card', () => {
-    it('reads the object from the data of the card', () => {
+describe('the turns of a workflow under the card of its object', () => {
+    it('reads the object from the data of the card, and the objects the cards of a chat follow', () => {
         expect(workflowObjectOf({ data: { agenticoWorkflowObject: 'acme/app#9' } })).toBe('acme/app#9');
         expect(workflowObjectOf({ data: { agenticoWorkflowObject: '  ' } })).toBeNull();
-        expect(workflowObjectOf({ data: { type: 'feature' } })).toBeNull();
         expect(workflowObjectOf({})).toBeNull();
+        const activity = [{ parts: [{ type: 'text' }, { type: 'card', data: { agenticoWorkflowObject: 'acme/app#9' } }] }, { parts: [{ type: 'card', data: {} }] }];
+        expect([...followedObjects(activity)]).toEqual(['acme/app#9']);
     });
 
-    it('shows the role short, here and in Activity', () => {
+    it('shows the role short in Activity', () => {
         expect(roleLabel('playbook__software-delivery__reviewer')).toBe('reviewer');
         expect(roleLabel('architect')).toBe('architect');
-        expect(roleLabel(undefined)).toBeUndefined();
         expect(agentOf({ agent: 'playbook/generic', context: { role: 'playbook__software-delivery__developer' } })).toBe('playbook/generic · developer');
     });
 
-    it('orders the runs, leaves the trials out, and checks often only while something moves', () => {
-        const now = new Date('2026-12-16T12:00:00.000Z').getTime();
-        const runs = workflowRuns([row({ id: 'b', at: '2026-12-16T11:00:00.000Z' }), row({ id: 'a', at: '2026-12-16T10:00:00.000Z' }), row({ id: 't', trial: true })]);
-        expect(runs.map((item) => item.id)).toEqual(['a', 'b']);
-        expect(nextPollMs([], now)).toBe(FAST_POLL_MS);
-        expect(nextPollMs([row({ status: 'running' })], now)).toBe(FAST_POLL_MS);
-        expect(nextPollMs([row({ at: '2026-12-16T11:55:00.000Z' })], now)).toBe(FAST_POLL_MS);
-        expect(nextPollMs([row({ at: '2026-12-16T11:00:00.000Z' })], now)).toBe(SLOW_POLL_MS);
+    it('puts the events of a followed object under its card, the others among the turns', () => {
+        const events = [event({ id: 'a' }), event({ id: 'b', object: 'acme/app#10' }), event({ id: 'c', object: undefined })];
+        const { byObject, loose } = splitObjectEvents(events, new Set(['acme/app#9']));
+        expect(byObject.get('acme/app#9')!.map((item) => item.id)).toEqual(['a']);
+        expect(loose.map((item) => item.id)).toEqual(['b', 'c']);
     });
 
-    it('says what a run gave, in short', () => {
-        expect(runSummary(row({ result: 'Plan written.' }))).toBe('Plan written.');
-        expect(runSummary(row({ result: { summary: 'PR #10 opened' } }))).toBe('PR #10 opened');
-        expect(runSummary(row({ reason: 'No changes needed' }))).toBe('No changes needed');
-        expect(runSummary(row({ status: 'error', error: 'timeout' as AgentActivity['error'], detail: 'runner' }))).toBe('timeout: runner');
-        expect(runSummary(row({ result: 'x'.repeat(500) })).length).toBe(401);
-        expect(durationText(42_000)).toBe('42 s');
-        expect(durationText(185_000)).toBe('3 min 5 s');
-        expect(durationText(3_720_000)).toBe('1 h 2 min');
+    it('waits for the first agent, shows the one at work, its turn over in place of its start, then waits for the next', () => {
+        expect(objectTurns([])).toEqual({ turns: [], waitingFirst: true, waitingNext: false });
+        const claim = event({ id: 'claim', at: 2, running: true });
+        expect(objectTurns([claim])).toMatchObject({ waitingFirst: false, waitingNext: false });
+        const done = event({ id: 'done', at: 3, title: '→ Alex (Reviewer) · Developed', body: 'Added the section.', completes: 'claim' });
+        const after = objectTurns([{ ...claim, running: false }, done]);
+        expect(after.turns.map((item) => item.id)).toEqual(['done']);
+        expect(after.waitingNext).toBe(true);
+        // Over (closed), or waiting on the person: no wait for an agent.
+        expect(objectTurns([done, event({ id: 'closed', at: 4, final: true })]).waitingNext).toBe(false);
+        expect(objectTurns([event({ id: 'asks', actions: [{ id: 'answer', label: 'Answer' }] })]).waitingNext).toBe(false);
     });
 
-    it('waits for the workflow, then shows one box per agent, running or done', async () => {
-        let rows: AgentActivity[] = [];
-        const asked: unknown[] = [];
-        const backend = { activity: { list: async (filter: unknown) => { asked.push(filter); return { activity: rows }; } } } as unknown as AgenticoBackend;
-        const wrap = ({ children }: { children: React.ReactNode }) => <I18nProvider><AgenticoSettingsProvider config={{ backend }}>{children}</AgenticoSettingsProvider></I18nProvider>;
-        const first = render(<WorkflowObjectRuns object="acme/app#9" />, { wrapper: wrap });
-        await waitFor(() => expect(screen.getByText('Waiting for the workflow to take it on')).toBeTruthy());
-        expect(asked[0]).toEqual({ object: 'acme/app#9', limit: 50 });
+    it('renders the boxes of the agents and the waits', () => {
+        const wrap = (byObject: ReadonlyMap<string, ThreadEvent[]> | null) => ({ children }: { children: React.ReactNode }) => (
+            <I18nProvider><AgenticoProvider scope={{ id: 'acme' } as AgenticoScope}><ObjectEventsContext.Provider value={byObject}>{children}</ObjectEventsContext.Provider></AgenticoProvider></I18nProvider>
+        );
+        const none = render(<ObjectTurns object="acme/app#9" />, { wrapper: wrap(null) });
+        expect(none.container.innerHTML).toBe('');
+        none.unmount();
+        const first = render(<ObjectTurns object="acme/app#9" />, { wrapper: wrap(new Map()) });
+        expect(screen.getByText('Waiting for the workflow to take it on')).toBeTruthy();
         first.unmount();
-
-        rows = [
-            row({ id: 'r2', status: 'running', context: { role: 'playbook__software-delivery__developer', refs: { object: 'acme/app#9' } }, at: new Date().toISOString() }),
-            row({ id: 'r1', result: { summary: 'Plan written.' }, cost: 0.12, usage: { inputTokens: 1, outputTokens: 1, durationMs: 65_000 } as AgentActivity['usage'], context: { role: 'playbook__software-delivery__architect', refs: { object: 'acme/app#9' } }, at: '2020-01-01T10:00:00.000Z' }),
-        ];
-        render(<WorkflowObjectRuns object="acme/app#9" />, { wrapper: wrap });
-        await waitFor(() => expect(screen.getAllByTestId('workflow-run-box')).toHaveLength(2));
-        const [done, running] = screen.getAllByTestId('workflow-run-box');
-        expect(within(done).getByText('playbook/generic · architect')).toBeTruthy();
-        expect(within(done).getByText('Plan written.')).toBeTruthy();
-        expect(within(done).getByText('1 min 5 s')).toBeTruthy();
-        expect(within(done).getByText('Details')).toBeTruthy();
-        expect(within(running).getByText('playbook/generic · developer')).toBeTruthy();
-        expect(within(running).getByText(/^Working · /)).toBeTruthy();
+        const events = [event({ id: 'claim', at: 2 }), event({ id: 'done', at: 3, title: 'Developed', completes: 'claim' })];
+        const { container } = render(<ul><ObjectTurns object="acme/app#9" /></ul>, { wrapper: wrap(new Map([['acme/app#9', events]])) });
+        const list = container.querySelector('ul')!;
+        expect(within(list).getByText('Developed')).toBeTruthy();
+        expect(within(list).queryByText('took it in charge')).toBeNull();
+        expect(within(list).getAllByText('Fra (Developer)').length).toBeGreaterThan(0);
+        expect(within(list).getByText('Waiting for the next agent')).toBeTruthy();
     });
 });

@@ -5,6 +5,9 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { ActionButton, interpolate, useI18n } from '@llmnative/react';
 import { AgentActivityLog } from './AgentActivityLog';
 import { useThreadEvents } from './ThreadEvents';
+import { useAgentico } from './AgenticoContext';
+import { ObjectEventsContext, useObjectEvents } from './ObjectTurns';
+import { followedObjects } from '../domain/workflowObjectRuns';
 import { earlierSessions } from '../domain/chatThread';
 import { chatStartedAt, chatTitle, onEntityChatsChange, type EntityChatSnapshot } from '../domain/entityChatStore';
 import { findSubagentManifest } from '../domain/subagentRegistry';
@@ -27,14 +30,21 @@ function SessionSeparator({ title, meta, action }: { title: string; meta?: strin
 
 /** An earlier session, read-only, with what happened from its start to the start of the session after it. */
 function SessionLog({ chat, thread, from, to, showEvents }: { chat: EntityChatSnapshot; thread: string; from: number; to: number; showEvents: boolean }) {
-    const events = useThreadEvents(thread, from, to, showEvents);
+    // CR-067: a card of the session that follows an object: its turns up to now, also after the session ended.
+    const follows = followedObjects(chat.activity).size > 0;
+    const read = useThreadEvents(thread, from, follows ? Infinity : to, showEvents || follows);
+    const { byObject, loose } = useObjectEvents(chat.activity, read, showEvents);
+    const { threadEvents } = useAgentico();
+    const events = useMemo(() => loose.filter((event) => event.at < to), [loose, to]);
     return (
-        <AgentActivityLog
-            activity={chat.activity}
-            pinUserMessages={false}
-            speaker={findSubagentManifest(chat.subagentId)?.speaker?.(chat.params)}
-            events={events}
-        />
+        <ObjectEventsContext.Provider value={threadEvents ? byObject : null}>
+            <AgentActivityLog
+                activity={chat.activity}
+                pinUserMessages={false}
+                speaker={findSubagentManifest(chat.subagentId)?.speaker?.(chat.params)}
+                events={events}
+            />
+        </ObjectEventsContext.Provider>
     );
 }
 

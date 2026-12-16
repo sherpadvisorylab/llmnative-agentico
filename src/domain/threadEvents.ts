@@ -25,6 +25,15 @@ export interface ThreadEvent {
     open?: boolean;
     /** CR-021: buttons on the card, run by the host (`ThreadEventsSource.onAction`). */
     actions?: ThreadEventAction[];
+    /**
+     * CR-067: the record a workflow works on (e.g. `owner/repo#9`): when a card of the chat follows it
+     * (`agenticoWorkflowObject` in its data), the event is shown under that card, not among the turns.
+     */
+    object?: string;
+    /** CR-067: the id of an earlier event this one ends (a turn over, after its start): shown in its place under a card. */
+    completes?: string;
+    /** CR-067: the work on its object is over (e.g. closed): no wait for a next agent after it. */
+    final?: boolean;
 }
 
 /** CR-021: a button on the card of an event. */

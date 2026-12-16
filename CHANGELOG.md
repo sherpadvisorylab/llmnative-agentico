@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.81.0] - 2026-12-16
+
+### Changed
+
+- CR-067: the turns of a workflow under the card come from the events of the host (`ThreadEvent.object`), as the chat already shows them: the agent with its icon, name and skill, a loader while it works, what it did once over. `ThreadEvent.completes` puts the end of a turn in place of its start; `ThreadEvent.final` ends the work (no wait after it). Before the first turn and between two turns a loader says the workflow is about to take it. Shown under the card even when the person hides the events; out of the turns of the chat.
+- CR-067: a card has no View button any more: its title opens the link of its outcome in a new tab (e.g. the CR opened), else its whole text. Once an action ran, its buttons are gone and only the outcome stays.
+
+### Removed
+
+- The boxes of 0.80.0 read from Activity (`runSummary`, `nextPollMs` and the polling): the turns come from the host. The `object` filter of Activity and the short role stay.
+
 ## [0.80.0] - 2026-12-16
 
 ### Added

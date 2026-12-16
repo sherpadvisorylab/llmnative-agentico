@@ -1,10 +1,11 @@
-// CR-067: a card of the chat that gave a record to a workflow (e.g. a CR opened on GitHub) follows the runs of the
-// agents of the workflow on it, read from the activity log: one box per run, running or done. Nothing is stored in
-// the card but the object: the boxes come back from the log each time.
-import type { AgentActivity } from './agentActivity';
+// CR-067: a card of the chat that gave a record to a workflow (e.g. a CR opened on GitHub) shows, under it, the turns
+// of the agents of the workflow on that record, as the host tells them (its thread events with that `object`): one box
+// per turn, with a loader while the agent works and what it did once it is over, and a wait between two turns.
+// Nothing is stored in the card but the object.
 import type { AgentCardPart } from './messageParts';
+import type { ThreadEvent } from './threadEvents';
 
-/** The key of the card data naming the object a workflow works on (its `context.refs.object`, e.g. `owner/repo#9`). */
+/** The key of the card data naming the object a workflow works on (e.g. `owner/repo#9`). */
 export const WORKFLOW_OBJECT_KEY = 'agenticoWorkflowObject';
 
 /** The object a card follows, when its data name one. */
@@ -23,58 +24,50 @@ export function roleLabel(role: string | undefined): string | undefined {
     return last || role;
 }
 
-/** A run that has not ended yet. */
-export const isRowRunning = (row: Pick<AgentActivity, 'status'>) => row.status === 'queued' || row.status === 'running';
-
-/** The runs of the object, oldest first, without trials. */
-export function workflowRuns(rows: readonly AgentActivity[]): AgentActivity[] {
-    return rows.filter((row) => !row.trial).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
-}
-
-/** When a run ended (its start and its duration), for a run that ended. */
-export function endedAt(row: Pick<AgentActivity, 'at' | 'usage'>): number {
-    return new Date(row.at).getTime() + (row.usage?.durationMs ?? 0);
-}
-
-export const FAST_POLL_MS = 5_000;
-export const SLOW_POLL_MS = 60_000;
-/** After the last run ended, the next agent usually starts within this time: the card keeps checking often. */
-export const RECENT_MS = 10 * 60_000;
-
-/**
- * How long until the card reads the log again: often while nothing ran yet (the workflow is about to take the
- * object), a run is running or the last one ended a few minutes ago; else once a minute.
- */
-export function nextPollMs(rows: readonly AgentActivity[], now: number): number {
-    if (!rows.length || rows.some(isRowRunning)) return FAST_POLL_MS;
-    const last = Math.max(...rows.map(endedAt));
-    return now - last < RECENT_MS ? FAST_POLL_MS : SLOW_POLL_MS;
-}
-
-const MAX_SUMMARY = 400;
-
-/** What a run that ended says, in short: its text, the summary of its result, its reason or its error. */
-export function runSummary(row: Pick<AgentActivity, 'result' | 'reason' | 'error' | 'detail'>): string {
-    const result = row.result as unknown;
-    let text = '';
-    if (typeof result === 'string') text = result;
-    else if (result && typeof result === 'object') {
-        const record = result as Record<string, unknown>;
-        const found = ['summary', 'text', 'message', 'answer'].map((key) => record[key]).find((value) => typeof value === 'string' && value.trim());
-        if (typeof found === 'string') text = found;
+/** The objects the cards of a chat follow. */
+export function followedObjects(activity: ReadonlyArray<{ parts?: ReadonlyArray<{ type: string }> }>): Set<string> {
+    const objects = new Set<string>();
+    for (const entry of activity) {
+        for (const part of entry.parts ?? []) {
+            if (part.type !== 'card') continue;
+            const object = workflowObjectOf(part as AgentCardPart);
+            if (object) objects.add(object);
+        }
     }
-    if (!text && row.reason) text = row.reason;
-    if (!text && row.error) text = row.detail ? `${row.error}: ${row.detail}` : String(row.error);
-    text = text.trim();
-    return text.length > MAX_SUMMARY ? `${text.slice(0, MAX_SUMMARY).trimEnd()}…` : text;
+    return objects;
 }
 
-/** A time in seconds, minutes or hours (`42 s`, `3 min 5 s`, `1 h 2 min`). */
-export function durationText(ms: number): string {
-    const seconds = Math.max(0, Math.round(ms / 1000));
-    if (seconds < 60) return `${seconds} s`;
-    const minutes = Math.floor(seconds / 60);
-    if (minutes < 60) return seconds % 60 ? `${minutes} min ${seconds % 60} s` : `${minutes} min`;
-    const hours = Math.floor(minutes / 60);
-    return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
+/** The events of a chat split: those of an object a card follows (shown under it), and the others (among the turns). */
+export function splitObjectEvents(events: readonly ThreadEvent[], followed: ReadonlySet<string>): { byObject: Map<string, ThreadEvent[]>; loose: ThreadEvent[] } {
+    const byObject = new Map<string, ThreadEvent[]>();
+    const loose: ThreadEvent[] = [];
+    for (const event of events) {
+        if (event.object && followed.has(event.object)) {
+            const list = byObject.get(event.object) ?? [];
+            list.push(event);
+            byObject.set(event.object, list);
+        } else loose.push(event);
+    }
+    return { byObject, loose };
+}
+
+/** What a card shows of the turns on its object. */
+export interface ObjectTurns {
+    /** The turns in order of time; a turn that ended stands in place of its start (`completes`). */
+    turns: ThreadEvent[];
+    /** Nothing happened yet: the workflow is about to take the object. */
+    waitingFirst: boolean;
+    /** The last turn is over, the work is not and nobody waits on the person: the next agent is about to take it. */
+    waitingNext: boolean;
+}
+
+export function objectTurns(events: readonly ThreadEvent[]): ObjectTurns {
+    const ended = new Set(events.map((event) => event.completes).filter((id): id is string => Boolean(id)));
+    const turns = events.filter((event) => !ended.has(event.id)).sort((a, b) => a.at - b.at);
+    const last = turns[turns.length - 1];
+    return {
+        turns,
+        waitingFirst: turns.length === 0,
+        waitingNext: Boolean(last && !last.running && !last.final && !last.actions?.length),
+    };
 }

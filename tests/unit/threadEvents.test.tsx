@@ -165,6 +165,40 @@ describe('the events of a chat', () => {
         expect(loads).toContainEqual(['project:shop', 1000, 3000]);
     });
 
+    it('CR-067: those of the object a card follows go under the card, its buttons gone, even with the events hidden', async () => {
+        registerSubagents([manifest([])]);
+        localStorage.setItem('llmnative.agentico.threadEvents', 'off');
+        const card = {
+            type: 'card', id: 'cr', title: 'Login with SSO', details: '## Summary', actions: [{ id: 'open', label: 'Open the CR', variant: 'primary' }],
+            data: { agenticoWorkflowObject: 'acme/shop#13' },
+            outcome: { status: 'done', text: 'CR #13 opened', link: { label: '#13', url: 'https://github.com/acme/shop/issues/13' } },
+        };
+        const saved: EntityChatSnapshot = {
+            scopeId: 'acme', subagentId: 'design', entityId: 's1', params: { project: 'shop' }, title: 'Shop', savedAt: 3000, startedAt: 1000,
+            history: [],
+            activity: [
+                { id: 'u1', kind: 'user', label: 'Tu', status: 'done', detail: 'open a CR', at: 1000 },
+                { id: 'a1', kind: 'thinking', label: '', status: 'done', at: 1100, parts: [card as never] },
+            ],
+        };
+        localStorage.setItem(STORE, JSON.stringify([saved]));
+        const events = [
+            event('claim', 2000, 'took it in charge', { author: { name: 'Fra (Developer)' }, object: 'acme/shop#13' }),
+            event('done', 2500, 'handed it to Alex · Developed', { author: { name: 'Fra (Developer)' }, object: 'acme/shop#13', completes: 'claim' }),
+            event('other', 2600, '#12 closed', { object: 'acme/shop#12' }),
+        ];
+        renderPanel({ load: () => events }, { resume: saved });
+        expect(await screen.findByRole('listitem', { name: 'Fra (Developer): handed it to Alex · Developed' })).toBeInTheDocument();
+        expect(screen.queryByRole('listitem', { name: /took it in charge/ })).toBeNull();
+        expect(screen.getByText('Waiting for the next agent')).toBeInTheDocument();
+        // Hidden: the events of the chat that no card follows.
+        expect(screen.queryByRole('listitem', { name: /#12 closed/ })).toBeNull();
+        // The title opens the CR; the buttons are gone once used, the outcome stays.
+        expect(screen.getByRole('link', { name: 'Login with SSO' })).toHaveAttribute('href', 'https://github.com/acme/shop/issues/13');
+        expect(screen.queryByRole('button', { name: 'Open the CR' })).toBeNull();
+        expect(screen.getByText('CR #13 opened')).toBeInTheDocument();
+    });
+
     it('without a source the panel has no filter and no events', async () => {
         registerSubagents([manifest([])]);
         const saved: EntityChatSnapshot = {
