@@ -51,6 +51,10 @@ export interface EntityChatActivityEntry {
 export interface ChatAuthor {
     name: string;
     avatarUrl?: string;
+    /** What the agent is (e.g. `Orchestrator`): after its name, in brackets, in the band of the composer. */
+    role?: string;
+    /** The heading of "/" it belongs under (e.g. its workflow): back to it after the X, it is the first line there. */
+    group?: string;
 }
 
 export interface EntityChatSnapshot {

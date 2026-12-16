@@ -229,6 +229,10 @@ describe('an agent on the harness', () => {
         expect(turns).toHaveLength(1);
         expect(turns[0].model).toBe('runner:claude-code/sonnet');
         expect(own).not.toHaveBeenCalled();
+        // The runner takes files: the composer offers them, and they go with the message to the harness.
+        expect(result.current.executorAttachments).toBe(true);
+        await act(async () => { await result.current.sendMessage('Look at this', { attachments: [new File(['hello'], 'note.txt', { type: 'text/plain' })] }); });
+        expect(turns[1].attachments?.length).toBe(1);
     });
 
     it('shows and keeps a reply as replyText makes it, and gives the chat so far back to the model the same way', async () => {

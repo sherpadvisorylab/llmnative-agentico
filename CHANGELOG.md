@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.83.0] - 2026-12-16
+
+### Added
+
+- The agent a chat talks to is a band inside the composer, above the text (framework CR-167): its avatar, `Name (role)` and an X. It stays for the whole chat, also after the first message. `ChatAuthor.role` and `NewChatStart.role` say what the agent is.
+- The X leaves the agent, not the chat: the same chat goes on with Agentico, which is told what was said (`agentLeft`, `chatTranscript`); the replies of the agent keep its name. `leaveNewChatSubagent` and `newChatSubagentLeft` keep a new chat of the panel from starting with that agent again.
+- After the X, "/" goes back to the agent with this chat, as the first line of its group (`ChatAuthor.group`, else "In this chat"); the agent is told what was said meanwhile (`agentBack`). `resumeEntityChat(…, { note })` gives a resumed chat a note for its next turn.
+- The menu "/" as the model picker (framework CR-168): a search on top, a heading per group, each agent as `/Name (role)` with its avatar as in the chat. `SubagentManifest.slashLabel`, `slashGroup` and `author`; an agent of a package sits under its workflow (`Workflow (app)`), else its app.
+
+### Changed
+
+- An agent with an executor of its own alongside the harness takes files when the harness does (the runner): the attachment stays in the composer of the chat of a project, and the files go to the runner with the message.
+- Peer `@llmnative/react` ^3.29.0.
+
 ## [0.82.0] - 2026-12-16
 
 ### Added

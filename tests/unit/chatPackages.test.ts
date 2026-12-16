@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { findSubagentManifest, registerCrossAgentTools, registerPackageDestination, registerSubagents, subagentAppOptions, type SubagentManifest } from '../../src';
-import { chatPackageId, fieldsText, getChatPackageTools, notifyRunDecided, runCard, runCardData, setChatPackages, withRun, withRunEvent, type ChatPackagesLabels, type ChatRunCardData } from '../../src/domain/chatPackages';
+import { chatPackageId, workflowGroupOf, fieldsText, getChatPackageTools, notifyRunDecided, runCard, runCardData, setChatPackages, withRun, withRunEvent, type ChatPackagesLabels, type ChatRunCardData } from '../../src/domain/chatPackages';
 import { zodOfAgentSchema } from '../../src/domain/agentSchemaZod';
 import type { AgentRun } from '../../src/domain/agentRun';
 import type { AgentSchema } from '../../src/domain/agentSchema';
@@ -320,5 +320,20 @@ describe('runs on the runner followed in the chat', () => {
         expect(data).toMatchObject({ status: 'running', after: 3, tools: [{ id: 'c1', status: 'held' }] });
         expect(withRun(data, run({ status: 'error', detail: 'timeout' }))).toMatchObject({ status: 'error', error: 'timeout' });
         expect(runCardData({ data: { other: 1 } })).toBeNull();
+    });
+});
+
+describe('the heading of an agent of a package in "/"', () => {
+    it('is the workflow it is an agent of, with its app; else none (its app then)', () => {
+        const state = { packages: [
+            view({ kind: 'workflow', name: 'shop/delivery', owner: 'shop', label: 'Delivery', agents: ['shop/anna'] }),
+            view({ name: 'shop/anna', owner: 'shop', label: 'Anna (analyst)' }),
+        ] } as unknown as PackagesState;
+        expect(workflowGroupOf(state, 'shop/anna')).toBe('Delivery (shop)');
+        expect(workflowGroupOf(state, 'crm/classifier')).toBeUndefined();
+        setChatPackages(state, client(), labels);
+        const anna = findSubagentManifest(chatPackageId('shop/anna'));
+        expect(anna).toMatchObject({ slashLabel: 'Anna (analyst)', slashGroup: 'Delivery (shop)' });
+        setChatPackages(null, null, labels);
     });
 });

@@ -6,7 +6,7 @@ import type { SubagentUsageCard } from '../domain/subagentUsageCard';
 import { findSubagentManifest, getChatSubagents } from '../domain/subagentRegistry';
 import { chatPackagesVersion, subscribeChatPackages } from '../domain/chatPackages';
 import { ChatPackagesLoader } from './ChatPackagesLoader';
-import { saveEntityChat, syncEntityChats, type ChatAuthor, type EntityChatSnapshot } from '../domain/entityChatStore';
+import { entityChatTaskId, saveEntityChat, syncEntityChats, type ChatAuthor, type EntityChatSnapshot } from '../domain/entityChatStore';
 import type { ThreadEventsSource } from '../domain/threadEvents';
 import { getAgenticoPrompts } from '../domain/prompts';
 import {
@@ -347,10 +347,10 @@ interface AgenticoContextValue {
      * SubagentRunner con `resumeSeed` valorizzato invece di un run/handoff dall'orchestratore
      * (vedi Agentico.tsx). Sostituisce (mai affianca) qualunque task corrente, stesso principio
      * di startOrchestrator/openTask — una chat unica alla volta in tutta l'app. */
-    resumeEntityChat: (subagentId: string, entityId: string, snapshot: EntityChatSnapshot) => void;
+    resumeEntityChat: (subagentId: string, entityId: string, snapshot: EntityChatSnapshot, options?: { note?: string }) => void;
     /** Presente = un resumeEntityChat() è in sospeso, letto da Agentico.tsx per montare il
      * SubagentRunner col resumeSeed giusto — analogo a pendingGoal per l'orchestratore. */
-    pendingResume: { subagentId: string; entityId: string; snapshot: EntityChatSnapshot } | null;
+    pendingResume: { subagentId: string; entityId: string; snapshot: EntityChatSnapshot; note?: string } | null;
     /** Cambia a ogni resumeEntityChat() — usato solo come React `key` sul SubagentRunner di
      * resume (vedi Agentico.tsx), stesso principio di orchestratorRunId. */
     resumeRunId: string | null;
@@ -689,12 +689,15 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
         setTaskState((prev) => (prev && prev.id === taskId ? { ...prev, savedToDisk: true } : prev));
     }, []);
 
-    const [pendingResume, setPendingResume] = useState<{ subagentId: string; entityId: string; snapshot: EntityChatSnapshot } | null>(null);
+    const [pendingResume, setPendingResume] = useState<{ subagentId: string; entityId: string; snapshot: EntityChatSnapshot; note?: string } | null>(null);
     const [resumeRunId, setResumeRunId] = useState<string | null>(null);
 
-    const resumeEntityChat = useCallback((subagentId: string, entityId: string, snapshot: EntityChatSnapshot) => {
+    const resumeEntityChat = useCallback((subagentId: string, entityId: string, snapshot: EntityChatSnapshot, options?: { note?: string }) => {
         openPanel();
-        setPendingResume({ subagentId, entityId, snapshot });
+        // `note`: told to the model with the next message of the person (a chat taken over from another agent).
+        setPendingResume({ subagentId, entityId, snapshot, ...(options?.note ? { note: options.note } : {}) });
+        // The same chat started before (its task the same): the one taken up takes its place, never both.
+        setPendingStart((prev) => (prev && prev.taskId === entityChatTaskId(subagentId, entityId) ? null : prev));
         setResumeRunId(crypto.randomUUID());
     }, [openPanel]);
 

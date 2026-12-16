@@ -732,6 +732,9 @@ function ProcessDetails({ parts }: { parts: AgentMessagePart[] }) {
     );
 }
 
+/** Who wrote a turn of an agent, when its replies are named. */
+const turnSpeaker = (entries: AgentActivityEntry[]) => entries.find((entry) => entry.kind === 'thinking' && entry.author)?.author;
+
 /**
  * CR-018: a turn of the agent in a chat that shows who speaks: its picture in the column on the left; next to it
  * its name and, closed, the reasoning and steps it did before it wrote; under them what it wrote, the whole width.
@@ -800,7 +803,7 @@ export function AgentActivityLog({ activity, questions, docked, pinUserMessages 
     events?: readonly ThreadEvent[];
 }) {
     if (activity.length === 0 && !events?.length) return null;
-    const authors = showAuthors ?? (Boolean(speaker) || activity.some((entry) => entry.kind === 'user' && entry.author));
+    const authors = showAuthors ?? (Boolean(speaker) || activity.some((entry) => entry.author));
     const turns: Array<{ user?: AgentActivityEntry; entries: AgentActivityEntry[] }> = [];
     for (const entry of activity) {
         // CR-033: an event (the person moved to another page) is a line of its own between the turns.
@@ -817,8 +820,9 @@ export function AgentActivityLog({ activity, questions, docked, pinUserMessages 
                 {slots[index].map((event) => <ThreadEventCard key={event.id} event={event} />)}
                 <li>
                     {turn.user && <UserMessageBubble entry={turn.user} pinned={pinUserMessages} actions={messageActions} cut={interrupted(turn.entries)} showAuthor={authors} />}
-                    {speaker && turn.entries.length > 0 ? (
-                        <AgentTurn speaker={speaker} entries={turn.entries} questions={questions} docked={docked} />
+                    {/* A reply named (by an agent the chat had before, the person left it) is that agent's. */}
+                    {(turnSpeaker(turn.entries) ?? speaker) && turn.entries.length > 0 ? (
+                        <AgentTurn speaker={(turnSpeaker(turn.entries) ?? speaker)!} entries={turn.entries} questions={questions} docked={docked} />
                     ) : turn.entries.length > 0 && (
                         <ul className="space-y-0.5">
                             {turn.entries.map((entry) => (

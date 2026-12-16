@@ -400,7 +400,9 @@ export function useAgent<TParams, TContext, TResult>(
                 const mine = own.models?.(params) ?? [];
                 return [...mine, ...(harnessExecutor.models?.(params) ?? []).filter((option) => !mine.some((item) => item.value === option.value))];
             },
-            turn: (turn) => (onHarness(turn.model) ? harnessExecutor.turn(turn) : own.turn(turn)),
+            turn: (turn) => (onHarness(turn.model) ? harnessExecutor.turn(turn) : own.turn(own.attachments ? turn : { ...turn, attachments: undefined })),
+            // The files go with a message when either takes them (the runner does); its own models get them only if they take them.
+            attachments: Boolean(own.attachments || harnessExecutor.attachments),
             ...(harnessExecutor.projectModel ? { projectModel: harnessExecutor.projectModel } : {}),
             ...(harnessExecutor.prepare ? { prepare: harnessExecutor.prepare } : {}),
         };

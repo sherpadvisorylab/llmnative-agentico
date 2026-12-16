@@ -30,6 +30,8 @@ export interface SubagentAppOptions {
 export interface NewChatStart {
     /** The name on the badge of the new chat; none: the label of the manifest. */
     label?: string;
+    /** What it is (e.g. `Orchestrator`): after the name, in brackets, in the band of the composer. */
+    role?: string;
     /** The params of the subagent and its task, from the first message of the person. */
     start: (message: string) => { params: Record<string, unknown>; taskId?: string };
 }
@@ -67,6 +69,26 @@ export function newChatChanged(): void {
 export function onNewChatChange(listener: () => void): () => void {
     newChatListeners.add(listener);
     return () => { newChatListeners.delete(listener); };
+}
+
+/**
+ * The subagent of a new chat the person left (the X of its band, in the new chat or in the chat with it): a new chat
+ * starts with the orchestrator until the app answers with another one (another page, another project).
+ */
+let leftNewChat: { subagentId: string; label: string } | null = null;
+
+/** The person leaves the subagent a new chat starts with here. */
+export function leaveNewChatSubagent(subagentId: string, label: string): void {
+    leftNewChat = { subagentId, label };
+    newChatChanged();
+}
+
+/** Whether the person left this subagent of a new chat; another one forgets it. */
+export function newChatSubagentLeft(start: { subagentId: string; label: string } | null): boolean {
+    if (!leftNewChat) return false;
+    if (start && start.subagentId === leftNewChat.subagentId && start.label === leftNewChat.label) return true;
+    if (start) leftNewChat = null;
+    return false;
 }
 
 /** CR-061: the subagent a new chat starts with here, from the options of the app; `null`: the orchestrator. */

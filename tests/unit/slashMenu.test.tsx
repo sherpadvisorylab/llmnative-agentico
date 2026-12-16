@@ -52,6 +52,22 @@ afterEach(() => {
 });
 
 describe('CR-060: the menu with "/" in the main chat', () => {
+    it('a sub agent shows as its slashLabel under its slashGroup, its slashName to type (framework CR-168)', async () => {
+        registerSubagents([manifest('anna', 'Anna (analyst) · shop', { slashName: 'shop/delivery/anna', slashLabel: 'Anna (analyst)', slashGroup: 'Delivery (shop)', author: { name: 'Anna' } })]);
+        render(
+            <I18nProvider>
+                <AgenticoProvider scope={{ id: 'acme', dataProvider: {} } as never}>
+                    <Probe />
+                    <Agentico />
+                </AgenticoProvider>
+            </I18nProvider>,
+        );
+        await waitFor(() => expect(commands?.length).toBeGreaterThan(0));
+        expect(commands!.map((command) => [command.name, command.label, command.group])).toEqual([['shop/delivery/anna', 'Anna (analyst)', 'Delivery (shop)']]);
+        // With who it is in the chat, its avatar; without, its icon only.
+        expect(commands![0].avatar).toBeTruthy();
+    });
+
     it('lists the sub agents the person may call; the one chosen is a badge of the composer, not text', async () => {
         render(
             <I18nProvider>
@@ -63,7 +79,8 @@ describe('CR-060: the menu with "/" in the main chat', () => {
         );
         await waitFor(() => expect(commands?.length).toBeGreaterThan(0));
         // One for a page only (onlyWhenAnchored) is not in the menu.
-        expect(commands!.map((command) => [command.name, command.description])).toEqual([['liquid', 'Liquid importer']]);
+        // Its line is its label, under "Sub agents" when it gives no heading of its own.
+        expect(commands!.map((command) => [command.name, command.label, command.group])).toEqual([['liquid', 'Liquid importer', 'Sub agents']]);
         expect(await commands![0].handler!({ value: '/li', textBeforeCaret: '/li', textAfterCaret: '', trigger: '/', query: 'li' })).toBe('');
         await waitFor(() => expect(choice).toBe('liquid'));
     });

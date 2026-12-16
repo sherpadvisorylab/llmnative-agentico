@@ -464,6 +464,12 @@ export interface AgenticoDict {
     orchestratorLoading: string;
     /** CR-033: the chips of the tools loaded in the session: the button that takes one away. */
     unloadTool: string;
+    /** The X of the band of the agent of the chat: `{name}`. */
+    leaveAgent: string;
+    /** A message of the person without a name, in what is told to the agent that takes the chat over. */
+    transcriptPerson: string;
+    /** The heading of "/" over the agent the person left in this chat (it talked here before). */
+    slashBack: string;
     /** CR-033: the button that ends a step (a subagent at work in the session) and goes back to the chat. */
     stepBack: string;
     /** CR-033: the line in the chat when a step ends; `{label}` = the subagent, `{outcome}` = stepSaved or stepClosed. */

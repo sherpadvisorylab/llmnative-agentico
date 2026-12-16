@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActionButton, Badge, Chatbot, Dropdown, DropdownItem, Form, Icon, Input, Modal, ModalYesNo, interpolate, useFormController, useI18n } from '@llmnative/react';
+import { ActionButton, Badge, Chatbot, Dropdown, DropdownItem, Form, Icon, Identicon, ImageAvatar, Input, Modal, ModalYesNo, interpolate, useFormController, useI18n } from '@llmnative/react';
 import type { AIModelDescriptor, ChatbotModelOption } from '@llmnative/react';
 import type { AgentModelGroupBadge } from '../domain/agentDefinition';
 import { useAgentico } from './AgenticoContext';
@@ -9,7 +9,7 @@ import { AGENTICO_WIDTH, usePanelWidth, type AgenticoPanelSize } from './panelWi
 import { AgenticoToggle } from './AgenticoToggle';
 import { OrchestratorRunner } from './OrchestratorRunner';
 import { useSlashSubagents, withSlashChoice } from './slashSubagents';
-import { newChatSubagent, onNewChatChange, slashNameOf } from '../domain/subagentRegistry';
+import { leaveNewChatSubagent, newChatSubagent, newChatSubagentLeft, onNewChatChange, slashNameOf } from '../domain/subagentRegistry';
 import { SubagentRunner } from './SubagentRunner';
 import { ManualEntryRunner } from './ManualEntryRunner';
 import { EarlierSessions } from './EarlierSessions';
@@ -19,6 +19,9 @@ import { followedObjects } from '../domain/workflowObjectRuns';
 import { ORCHESTRATOR_TASK_ID } from './AgenticoContext';
 import type { AgenticoTask } from './AgenticoContext';
 import type { AgentActivityEntry } from './useAgent';
+import { newSessionId, type ChatAuthor, type EntityChatSnapshot } from '../domain/entityChatStore';
+import { chatTranscript } from '../domain/chatTranscript';
+import { getAgenticoPrompts } from '../domain/prompts';
 import { useAgenticoI18n } from '../i18n';
 import { useAIModelCatalog } from './useAIModelCatalog';
 import type { SubagentUsageCard } from '../domain/subagentUsageCard';
@@ -86,7 +89,7 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
         if (editing) setText(editing.detail ?? '');
     }, [editing]);
     // CR-021: a text the host put in the field (an action of an event: "explain the questions of Leo").
-    const { draft, slashChoice, setSlashChoice } = useAgentico();
+    const { draft, slashChoice, setSlashChoice, closeTask, resumeEntityChat, scope } = useAgentico();
     // CR-060: the sub agent chosen with "/" goes with the next message of the main chat (a badge until then).
     const choice = task.id === ORCHESTRATOR_TASK_ID ? slashChoice : null;
     const draftSeen = useRef(draft?.nonce ?? 0);
@@ -132,6 +135,39 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
         : agent.alongside ? [...agent.remoteModels, ...flattenModelOptions(agent.modelsByProvider, agent.catalogGroup)]
         : flattenModelOptions(agent.modelsByProvider);
 
+    // The agent the chat talks to, for the whole chat (not only the new one): its X closes the chat with it, and a new
+    // chat starts with the orchestrator. In the main chat, the sub agent chosen with "/".
+    // The chat goes on with Agentico: the same messages (those of the agent named), its cards and their events; the
+    // model hears what was said with the next message; "/" chooses another agent.
+    const leave = () => {
+        const speaker = task.speaker;
+        // The subagent of a new chat here is this agent: a new chat no longer starts with it.
+        const start = newChatSubagent();
+        if (start && start.label === speaker?.name) leaveNewChatSubagent(start.subagentId, start.label);
+        const activity = [...(task.precedingActivity ?? []), ...task.agent.activity]
+            .map((entry) => (entry.kind === 'thinking' && speaker && !entry.author ? { ...entry, author: speaker } : entry));
+        if (!scope || !speaker || !activity.some((entry) => entry.kind === 'user')) { closeTask(task.id); return; }
+        const entityId = newSessionId();
+        const left = listEntityChats(scope.id).find((chat) => entityChatTaskId(chat.subagentId, chat.entityId) === task.id);
+        const prompts = getAgenticoPrompts();
+        const name = speaker.role ? `${speaker.name} (${speaker.role})` : speaker.name;
+        const note = interpolate(prompts.agentLeft ?? '[Until now the person talked in this chat with {agent}. What was said:\n\n{transcript}\n\nFrom now on you answer.]', {
+            agent: name,
+            transcript: chatTranscript(activity, { person: t.transcriptPerson, agent: name }),
+        });
+        resumeEntityChat(ORCHESTRATOR_CHAT_ID, entityId, {
+            scopeId: scope.id, subagentId: ORCHESTRATOR_CHAT_ID, entityId, title: '', savedAt: Date.now(),
+            params: {
+                ...(task.thread ? { thread: task.thread } : {}),
+                // The chat of the agent left: "/" goes back to it.
+                ...(left ? { back: { subagentId: left.subagentId, entityId: left.entityId, name: speaker.name, ...(speaker.role ? { role: speaker.role } : {}), ...(speaker.group ? { group: speaker.group } : {}) } } : {}),
+            },
+            history: [], activity: activity as EntityChatSnapshot['activity'],
+        }, { note });
+    };
+    const header = choice ? slashBand(choice, () => setSlashChoice(null))
+        : task.speaker && task.id !== ORCHESTRATOR_TASK_ID ? <AgentBand author={task.speaker} onLeave={leave} /> : null;
+
     return (
         <>
         {editing && (
@@ -141,7 +177,6 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
                 <ActionButton label={t.cancelEdit} variant="link" className="p-0 text-xs" onClick={() => { setText(''); onCancelEdit?.(); }} />
             </div>
         )}
-        {choice && <SlashChoiceBadge id={choice} onRemove={() => setSlashChoice(null)} />}
         {task.loadedTools && task.loadedTools.length > 0 && (
             // CR-033: the tools loaded on request, for the rest of the session (D2), each one can be taken away.
             <div className="mb-2 flex flex-wrap items-center gap-1" data-loaded-tools="">
@@ -171,8 +206,11 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
             commands={task.composerCommands}
             // CR-060: in the main chat the commands are the sub agents: a button opens them too (framework CR-165).
             {...(task.id === ORCHESTRATOR_TASK_ID ? { commandsButton: { label: t.slashSubagents } } : {})}
+            // The search on top of "/" (framework CR-168), whatever the number of agents.
+            commandsSearchable
             onModelChange={agent.setSelectedModel}
             modelPlaceholder={t.selectModelPlaceholder}
+            {...(header ? { header } : {})}
             minHeight={44}
             maxHeight={220}
         />
@@ -186,18 +224,30 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
  * di useAgent, vedi quel file) cosi la scelta del modello è possibile ANCHE prima che
  * l'orchestratore parta, non solo nei turni di follow-up. */
 /** CR-060: the sub agent chosen with "/" for the next message: its name as a badge, taken away with its ×. */
-function SlashChoiceBadge({ id, label: given, onRemove }: { id: string; label?: string; onRemove: () => void }) {
+/**
+ * The agent the chat talks to, as the band at the top of the composer (framework CR-167): its picture, its name and what
+ * it is in brackets, and the X to leave it. The sub agent chosen with "/" (CR-060) and the one a new chat starts with
+ * (CR-061) have it too.
+ */
+function AgentBand({ author, slash, onLeave }: { author: ChatAuthor; slash?: string; onLeave?: () => void }) {
     const t = useAgenticoI18n();
-    const label = given ?? findSubagentManifest(id)?.label ?? slashNameOf(id);
+    const name = author.role ? `${author.name} (${author.role})` : author.name;
+    const leave = interpolate(t.leaveAgent, { name: author.name });
     return (
-        <div className="mb-2 flex items-center gap-1" data-slash-choice={id}>
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 py-0.5 pl-2 pr-1 text-xs text-foreground" title={`/${slashNameOf(id)}`}>
-                <Icon name="bot" size={12} className="shrink-0" />
-                <span className="max-w-[240px] truncate">{label}</span>
-                <ActionButton icon="x" variant="link" className="p-0" ariaLabel={interpolate(t.unloadTool, { name: label })} title={interpolate(t.unloadTool, { name: label })} onClick={onRemove} />
+        <span className="flex min-w-0 flex-1 items-center gap-2" data-agent-band="" {...(slash ? { 'data-slash-choice': slash, title: `/${slashNameOf(slash)}` } : {})}>
+            {/* The picture only: its name is beside it. */}
+            <span className="flex shrink-0" aria-hidden="true">
+                {author.avatarUrl ? <ImageAvatar src={author.avatarUrl} alt="" width={18} height={18} /> : <Identicon value={author.name} size={18} />}
             </span>
-        </div>
+            <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
+            {onLeave && <ActionButton icon="x" variant="link" className="p-0 text-muted-foreground hover:text-foreground" ariaLabel={leave} title={leave} onClick={onLeave} />}
+        </span>
     );
+}
+
+/** The band of the sub agent chosen with "/": its name; its X takes the choice away. */
+function slashBand(id: string, onRemove: () => void, label?: string) {
+    return <AgentBand author={{ name: label ?? findSubagentManifest(id)?.label ?? slashNameOf(id) }} slash={id} onLeave={onRemove} />;
 }
 
 function AgenticoStarterComposer() {
@@ -212,13 +262,11 @@ function AgenticoStarterComposer() {
     // CR-061: the subagent the app starts a new chat with here (read again when the app says it changed); its badge
     // taken away, or another chosen with "/", the chat starts with the orchestrator.
     const [primary, setPrimary] = useState(newChatSubagent);
-    const [primaryOff, setPrimaryOff] = useState(false);
-    const shown = useRef(primary);
+    // Left with the X of its band (here or in the chat with it): until the app answers with another one.
+    const [primaryOff, setPrimaryOff] = useState(() => newChatSubagentLeft(primary));
     useEffect(() => onNewChatChange(() => {
         const next = newChatSubagent();
-        // Another subagent, or another name (another page): the person's choice of before no longer holds.
-        if (next?.subagentId !== shown.current?.subagentId || next?.label !== shown.current?.label) setPrimaryOff(false);
-        shown.current = next;
+        setPrimaryOff(newChatSubagentLeft(next));
         setPrimary(next);
     }), []);
     const startsWith = !slashChoice && !primaryOff ? primary : null;
@@ -254,8 +302,6 @@ function AgenticoStarterComposer() {
 
     return (
         <>
-        {slashChoice && <SlashChoiceBadge id={slashChoice} onRemove={() => setSlashChoice(null)} />}
-        {startsWith && <SlashChoiceBadge id={startsWith.subagentId} label={startsWith.label} onRemove={() => setPrimaryOff(true)} />}
         <Chatbot
             value={text}
             onChange={setText}
@@ -265,10 +311,14 @@ function AgenticoStarterComposer() {
             attachments
             commands={commands}
             commandsButton={{ label: t.slashSubagents }}
+            commandsSearchable
             models={[...(harness?.models() ?? []), ...flattenModelOptions(modelsByProvider)]}
             selectedModel={selectedModel}
             onModelChange={setSelectedModel}
             modelPlaceholder={t.selectModelPlaceholder}
+            {...(slashChoice ? { header: slashBand(slashChoice, () => setSlashChoice(null)) }
+                : startsWith ? { header: <AgentBand author={{ name: startsWith.label, ...(startsWith.role ? { role: startsWith.role } : {}) }} onLeave={() => leaveNewChatSubagent(startsWith.subagentId, startsWith.label)} /> }
+                : {})}
             minHeight={44}
             maxHeight={220}
         />
@@ -733,7 +783,7 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
     const resumeManifest = pendingResume ? findSubagentManifest(pendingResume.subagentId) : undefined;
     // CR-033: a session with the orchestrator, reopened from the history.
     const resumeRunner = pendingResume?.subagentId === ORCHESTRATOR_CHAT_ID ? (
-        <OrchestratorRunner key={resumeRunId} userGoal="" resume={pendingResume.snapshot} />
+        <OrchestratorRunner key={resumeRunId} userGoal="" resume={pendingResume.snapshot} {...(pendingResume.note ? { note: pendingResume.note } : {})} />
     ) : pendingResume && resumeManifest ? (
         <SubagentRunner
             key={resumeRunId}
@@ -741,6 +791,7 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
             params={pendingResume.snapshot.params}
             taskId={entityChatTaskId(pendingResume.subagentId, pendingResume.entityId)}
             resumeSeed={{ history: pendingResume.snapshot.history, activity: pendingResume.snapshot.activity, ...(pendingResume.snapshot.applied ? { applied: pendingResume.snapshot.applied } : {}) }}
+            {...(pendingResume.note ? { note: pendingResume.note } : {})}
         />
     ) : null;
 
@@ -881,7 +932,8 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
                     {task ? (
                         <>
                             {/* CR-018: the earlier sessions of the same chat, read-only, loaded as the person scrolls up. */}
-                            {scope && task.thread && (
+                            {/* Not for a chat taken over from an agent: its sessions are the agent's, already in it. */}
+                            {scope && task.thread && task.id !== ORCHESTRATOR_TASK_ID && (
                                 <EarlierSessions
                                     scopeId={scope.id}
                                     thread={task.thread}

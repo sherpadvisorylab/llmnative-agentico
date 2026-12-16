@@ -33,8 +33,10 @@ import { useChatTitles } from './chatTitles';
 const noControls: UseSubagentControls = () => ({});
 
 export function SubagentRunner({
-    manifest, params, extraDestinations, precedingActivity, taskId: taskIdProp, resumeSeed, model, openingMessage, attachments, onStepEnd,
+    manifest, params, extraDestinations, precedingActivity, taskId: taskIdProp, resumeSeed, model, openingMessage, attachments, onStepEnd, note,
 }: {
+    /** With `resumeSeed`: told to the model with the next message (what was said while another agent answered). */
+    note?: string;
     manifest: SubagentManifest<any, any, any>;
     params: Record<string, unknown>;
     /** Destinazioni scoped alla pagina che ha avviato questo run (es. "Applica a questo Site
@@ -123,7 +125,10 @@ export function SubagentRunner({
             // Reopened, not written to: the end of the resume is no turn, the chat is not saved again.
             resumingRef.current = true;
             // Its result comes back from its last reply: the report and the destinations under it, as when it ended.
-            void agent.resume(manifest.toParams(params), resumeSeed).then((r) => { if (r) setResult(r); });
+            void agent.resume(manifest.toParams(params), resumeSeed).then((r) => {
+                if (r) setResult(r);
+                if (note) agent.absorb([], note);
+            });
         } else {
             // Same reasoning as OrchestratorRunner.tsx: `model` overrides `selectedModel` for
             // this run() call only, so setSelectedModel() also needs calling here for every

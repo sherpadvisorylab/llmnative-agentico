@@ -6,10 +6,20 @@ import { getAgenticoPrompts } from '../domain/prompts';
 import { useAgentico, ORCHESTRATOR_TASK_ID, type PendingFollowUp } from './AgenticoContext';
 import { createLoadedToolsStore, createOrchestratorAgentDefinition, type OrchestratorAgentParams } from '../domain/orchestrator/agenticoOrchestratorAgent';
 import { findSubagentManifest } from '../domain/subagentRegistry';
-import { chosenSubagent, useSlashSubagents } from './slashSubagents';
+import { chosenSubagent, slashAvatar, useSlashSubagents } from './slashSubagents';
 import type { OrchestratorHandoff } from '../domain/orchestrator/prompt';
 import { SubagentRunner } from './SubagentRunner';
-import { ORCHESTRATOR_CHAT_ID, chatHasPersonMessage, newSessionId, saveEntityChat, type EntityChatSnapshot } from '../domain/entityChatStore';
+import { ORCHESTRATOR_CHAT_ID, chatHasPersonMessage, listEntityChats, newSessionId, saveEntityChat, type EntityChatSnapshot } from '../domain/entityChatStore';
+import { chatTranscript } from '../domain/chatTranscript';
+
+/** The chat of the agent a chat with the orchestrator was taken over from (its params `back`). */
+type BackTo = { subagentId: string; entityId: string; name: string; role?: string; group?: string };
+function backOf(value: unknown): BackTo | undefined {
+    const back = value as Partial<BackTo> | undefined;
+    return back && typeof back.subagentId === 'string' && typeof back.entityId === 'string' && typeof back.name === 'string'
+        ? { subagentId: back.subagentId, entityId: back.entityId, name: back.name, ...(typeof back.role === 'string' ? { role: back.role } : {}), ...(typeof back.group === 'string' ? { group: back.group } : {}) }
+        : undefined;
+}
 import { useChatTitles } from './chatTitles';
 
 /** Monta la conversazione dell'orchestratore Agentico — il "meta-agente" che legge il catalogo
@@ -20,10 +30,12 @@ import { useChatTitles } from './chatTitles';
  * (`precedingActivity`) e chiude subito il proprio task — l'utente vede UNA chat continua che
  * scivola dalla raccolta parametri all'esecuzione del subagent, mai due task da switchare a
  * mano (decisione esplicita, vedi piano). */
-export function OrchestratorRunner({ userGoal, resume }: {
+export function OrchestratorRunner({ userGoal, resume, note }: {
     userGoal: string;
     /** CR-033: a session saved in the history, reopened: its chat goes on, nothing is sent to the model. */
     resume?: EntityChatSnapshot;
+    /** With `resume`: told to the model with the next message (the chat of another agent the person left, taken over). */
+    note?: string;
 }) {
     const t = useAgenticoI18n();
     // Built once per mount with the labels of the current locale (useAgent keeps the first definition).
@@ -54,7 +66,7 @@ export function OrchestratorRunner({ userGoal, resume }: {
     ], [loaded]);
     const sidebar = useAgentico();
     // CR-060: "/" in the composer: the sub agents the person may call; the one chosen is loaded for the session.
-    const slashCommands = useSlashSubagents(choose);
+    const slashAgents = useSlashSubagents(choose);
     // The chat started with "/<id>" (from the composer that starts it): that sub agent is loaded before the first turn.
     const openingChoiceRef = useRef(false);
     if (!openingChoiceRef.current) {
@@ -74,6 +86,48 @@ export function OrchestratorRunner({ userGoal, resume }: {
     const stepModelRef = useRef<string | undefined>(undefined);
     // CR-033: the session in the history (D3: saved as the chats of an entity), the same id when reopened.
     const sessionIdRef = useRef(resume?.entityId ?? newSessionId());
+    // A chat taken over from an agent with a thread (the agent the person left): its events go on under its cards.
+    const threadRef = useRef(typeof resume?.params?.thread === 'string' ? resume.params.thread : undefined);
+    // Some of its replies are by another agent (named on them): the replies of this chat are named too.
+    const speakerRef = useRef(resume?.activity.some((entry) => entry.kind === 'thinking' && entry.author) ? { name: 'Agentico' } : undefined);
+    // The chat of the agent the person left here (the X of its band): "/" goes back to it, with what was said since.
+    const backRef = useRef(backOf(resume?.params?.back));
+    const resumedCountRef = useRef(resume?.activity.length ?? 0);
+    const goBack = () => {
+        const back = backRef.current;
+        const scope = sidebar.scope;
+        const saved = back && scope ? listEntityChats(scope.id).find((chat) => chat.subagentId === back.subagentId && chat.entityId === back.entityId) : undefined;
+        if (!back || !saved || agent.running) return;
+        const name = speakerRef.current?.name ?? 'Agentico';
+        const activity = agent.activity.map((entry) => (entry.kind === 'thinking' && !entry.author ? { ...entry, author: { name } } : entry));
+        const since = activity.slice(resumedCountRef.current);
+        const prompts = getAgenticoPrompts();
+        const note = since.some((entry) => entry.kind === 'user')
+            ? interpolate(prompts.agentBack ?? '[Meanwhile the person talked in this chat with {agent}. What was said:\n\n{transcript}]', { agent: name, transcript: chatTranscript(since, { person: t.transcriptPerson, agent: name }) })
+            : undefined;
+        sidebar.resumeEntityChat(back.subagentId, back.entityId, { ...saved, activity: activity as EntityChatSnapshot['activity'] }, note ? { note } : undefined);
+    };
+    // Read when chosen: the chat as it is then, not as it was when "/" was built.
+    const goBackRef = useRef(goBack);
+    goBackRef.current = goBack;
+    const slashCommands = useMemo(() => {
+        const back = backRef.current;
+        if (!back) return slashAgents;
+        const label = back.role ? `${back.name} (${back.role})` : back.name;
+        const command = {
+            name: back.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'agent',
+            label,
+            icon: 'undo-2',
+            // Its avatar, as in the chat above.
+            avatar: slashAvatar({ name: back.name }),
+            group: back.group ?? t.slashBack,
+            handler: () => { goBackRef.current(); return ''; },
+        };
+        // The first line of its group (e.g. the orchestrator over the agents of its workflow), else a group on top.
+        const at = back.group ? slashAgents.findIndex((item) => item.group === back.group) : -1;
+        return at >= 0 ? [...slashAgents.slice(0, at), command, ...slashAgents.slice(at)] : [command, ...slashAgents];
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [slashAgents, t]);
     const resumingRef = useRef(Boolean(resume));
     const titleChat = useChatTitles(sidebar.scope?.id);
     const readyToStart = !agent.hasProviders || agent.selectedModel !== '';
@@ -174,7 +228,9 @@ export function OrchestratorRunner({ userGoal, resume }: {
         if (modelRef.current) agent.setSelectedModel(modelRef.current);
         // CR-033: a session reopened from the history: its chat goes on from where it was, with where the person is now.
         if (resume) {
-            void agent.resume(paramsNow(), { history: resume.history, activity: resume.activity as never });
+            void agent.resume(paramsNow(), { history: resume.history, activity: resume.activity as never }).then(() => {
+                if (note) agent.absorb([], note);
+            });
             return;
         }
         // pageContext letto QUI, non prima — "dove si trova l'utente" al momento in cui la
@@ -201,6 +257,8 @@ export function OrchestratorRunner({ userGoal, resume }: {
             // CR-033: saved at every turn: "new chat" asks nothing, the history marks it.
             chat: { subagentId: ORCHESTRATOR_CHAT_ID, entityId: sessionIdRef.current }, savedToDisk: true, followsPage: true,
             loadedTools, onUnloadTool: loadedStore.remove,
+            ...(threadRef.current ? { thread: threadRef.current } : {}),
+            ...(speakerRef.current ? { speaker: speakerRef.current } : {}),
             composerCommands: slashCommands,
             scopedSubagentId: scopedSubagentIdRef.current,
             // Il carry-over (vedi PendingCarryOver in AgenticoContext.tsx) va prepeso GIÀ QUI,
@@ -265,7 +323,7 @@ export function OrchestratorRunner({ userGoal, resume }: {
         const activity = [...(carryOverRef.current?.activity ?? []), ...snap.activity];
         if (!chatHasPersonMessage({ activity })) return;
         saveEntityChat({
-            scopeId: sidebar.scope.id, subagentId: ORCHESTRATOR_CHAT_ID, entityId: sessionIdRef.current, params: {}, title: '',
+            scopeId: sidebar.scope.id, subagentId: ORCHESTRATOR_CHAT_ID, entityId: sessionIdRef.current, params: { ...(threadRef.current ? { thread: threadRef.current } : {}), ...(backRef.current ? { back: backRef.current } : {}) }, title: '',
             history: snap.history, activity,
         });
     };

@@ -242,7 +242,7 @@ function outcomeOf(run: AgentRun): AgentRunOutcome {
 }
 
 /** An agent of another app as a remote subagent: one run on the runner, its result a card (and what destinations take). */
-export function packageSubagent(pkg: PackageView, client: ChatPackagesClient, labels: ChatPackagesLabels): SubagentManifest<PackageParams, Record<string, never>, unknown> {
+export function packageSubagent(pkg: PackageView, client: ChatPackagesClient, labels: ChatPackagesLabels, slashGroup?: string): SubagentManifest<PackageParams, Record<string, never>, unknown> {
     const label = `${pkg.label} · ${pkg.owner}`;
     const definition: AgentDefinition<PackageParams, Record<string, never>, unknown> = {
         buildContext: () => ({}),
@@ -301,6 +301,9 @@ export function packageSubagent(pkg: PackageView, client: ChatPackagesClient, la
     return {
         id: chatPackageId(pkg.name),
         label,
+        // In "/": its name under the heading of its workflow, else of its app.
+        slashLabel: pkg.label,
+        slashGroup: slashGroup ?? pkg.owner,
         icon: 'bot',
         description: pkg.description,
         version: pkg.version,
@@ -382,13 +385,19 @@ let version = 0;
 let reload: (() => Promise<void>) | null = null;
 const listeners = new Set<() => void>();
 
+/** The heading of an agent in "/": the workflow it is an agent of, with its app (`Software delivery (playbook)`). */
+export function workflowGroupOf(state: PackagesState | null, agent: string): string | undefined {
+    const workflow = (state?.packages ?? []).find((pkg) => pkg.kind === 'workflow' && pkg.agents?.includes(agent));
+    return workflow ? `${workflow.label} (${workflow.owner})` : undefined;
+}
+
 /** Sets the packages the chat offers (an empty state: none). */
 export function setChatPackages(state: PackagesState | null, client: ChatPackagesClient | null, labels: ChatPackagesLabels): void {
     current = client;
     // CR-056: an agent "harness" needs runs that wait for a person, followed by their stream (runner 2.8).
     const offered = client ? chatPackagesOf(state).filter((pkg) => pkg.execution !== 'harness' || Boolean(client.launch)) : [];
     // CR-060: an agent of a workflow only (`chat: false`) is never a sub agent of the chat.
-    const agents = offered.filter((pkg) => pkg.kind === 'agent' && pkg.commands?.length && pkg.chat !== false).map((pkg) => packageSubagent(pkg, client!, labels));
+    const agents = offered.filter((pkg) => pkg.kind === 'agent' && pkg.commands?.length && pkg.chat !== false).map((pkg) => packageSubagent(pkg, client!, labels, workflowGroupOf(state, pkg.name)));
     const offeredAgents = offered.filter((pkg) => pkg.kind === 'agent' && pkg.chat !== false);
     setPackageSubagents(agents, Object.fromEntries(offeredAgents.map((pkg) => [chatPackageId(pkg.name), pkg.name])), offeredAgents.filter((pkg) => pkg.own).map((pkg) => chatPackageId(pkg.name)));
     tools = offered.filter((pkg) => pkg.kind === 'tool').map((pkg) => packageTool(pkg, client!, labels));

@@ -209,6 +209,18 @@ export interface SubagentManifest<TParams = any, TContext = any, TResult = any> 
      */
     slashName?: string;
     /**
+     * Its line in the menu "/", after the "/" (`Anna (analyst)`). Absent: its `label`. The name (`slashName`) still
+     * finds it when typed.
+     */
+    slashLabel?: string;
+    /**
+     * The heading it sits under in the menu "/" (e.g. its workflow, `Software delivery (playbook)`). Absent: the one of
+     * the agent of its package, else "Sub agents".
+     */
+    slashGroup?: string;
+    /** Who it is in the chat (its name, its picture): its line in "/" has the same avatar. Absent: its `icon`. */
+    author?: ChatAuthor;
+    /**
      * CR-060: a sub agent of the app that runs in line in the chat, as an agent on the runner: its executor gives one
      * answer, its card (`onCard`) shows in the chat while it works, and the model hears its outcome in the same turn.
      * Absent: a sub agent of the app is a step of the session (CR-033).

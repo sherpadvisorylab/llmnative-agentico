@@ -1,12 +1,17 @@
 // CR-060: "/" in the composers of the main chat (the one that starts it and the one of the session): the sub agents the
 // person may call, of the app and of the other apps switched on, grouped by app. Chosen, the message starts with its id;
 // the session loads it (OrchestratorRunner).
-import { useMemo, useSyncExternalStore } from 'react';
+import { createElement, useMemo, useSyncExternalStore } from 'react';
 import type { EditorCommand } from '@llmnative/react';
 import { chatPackagesVersion, subscribeChatPackages } from '../domain/chatPackages';
 import { findSubagentManifest, getChatSubagents, slashNameOf } from '../domain/subagentRegistry';
 import { useAgenticoI18n } from '../i18n';
 import { useAgentico } from './AgenticoContext';
+import { ChatAvatar } from './AgentActivityLog';
+import type { ChatAuthor } from '../domain/entityChatStore';
+
+/** In "/", the picture of an agent as the chat shows it (framework CR-168). */
+export const slashAvatar = (author: ChatAuthor) => createElement(ChatAvatar, { author, size: 16 });
 
 /** The id of the sub agent a message chose with "/" at its start (`/crm/classifier …`, or its id), when it is one. */
 export function chosenSubagent(text: string): string | undefined {
@@ -39,10 +44,11 @@ export function useSlashSubagents(onChoose?: (id: string) => void): EditorComman
         .map((manifest) => ({
             // The name with "/" between app and agent (and the levels after), never the id of the tools of the model.
             name: slashNameOf(manifest.id),
-            description: manifest.label,
+            // `/Anna (analyst)` under the heading of its workflow (framework CR-168); typing its name finds it too.
+            label: manifest.slashLabel ?? manifest.label,
             icon: manifest.icon ?? 'bot',
-            // One section of "/": other commands may come in their own.
-            group: t.slashSubagents,
+            ...(manifest.author ? { avatar: slashAvatar(manifest.author) } : {}),
+            group: manifest.slashGroup ?? t.slashSubagents,
             handler: () => {
                 setSlashChoice(manifest.id);
                 onChoose?.(manifest.id);
