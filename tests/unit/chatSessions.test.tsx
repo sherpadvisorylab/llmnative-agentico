@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { z } from 'zod';
 import { I18nProvider } from '@llmnative/react';
+import { moreToLoad, scrollToTop } from './scrollToTop';
 import {
     Agentico,
     AgenticoProvider,
@@ -105,21 +106,21 @@ describe('the sessions of one chat', () => {
         await screen.findByText('three');
         expect(screen.queryByText('two')).toBeNull();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Earlier session' }));
+        await scrollToTop();
         expect(await screen.findByText('two')).toBeInTheDocument();
         expect(screen.getByRole('separator', { name: 'This session' })).toBeInTheDocument();
         expect(screen.queryByText('one')).toBeNull();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Earlier session' }));
+        await scrollToTop();
         expect(await screen.findByText('one')).toBeInTheDocument();
-        // All loaded: no more button; the chat of another project never.
-        expect(screen.queryByRole('button', { name: 'Earlier session' })).toBeNull();
+        // All loaded: nothing more to load; the chat of another project never.
+        expect(moreToLoad()).toBe(false);
         expect(screen.queryByText('other')).toBeNull();
 
         // Taking up the first one: it is the open session now, with nothing before it.
         const first = screen.getByRole('region', { name: 'Chat s1' });
         fireEvent.click(within(first).getByRole('button', { name: 'Continue this session' }));
-        await waitFor(() => expect(screen.queryByRole('button', { name: 'Earlier session' })).toBeNull());
+        await waitFor(() => expect(moreToLoad()).toBe(false));
         await waitFor(() => expect(screen.queryByRole('separator', { name: 'This session' })).toBeNull());
         expect(screen.getByText('one')).toBeInTheDocument();
         expect(screen.queryByText('three')).toBeNull();
@@ -131,7 +132,7 @@ describe('the sessions of one chat', () => {
         keep([chat('s1', 'shop', 100, 'one'), chat('s2', 'shop', 200, 'two')]);
         renderPanel({ resume: chat('s2', 'shop', 200, 'two') });
         await screen.findByText('two');
-        expect(screen.queryByRole('button', { name: 'Earlier session' })).toBeNull();
+        expect(moreToLoad()).toBe(false);
     });
 });
 
@@ -175,7 +176,7 @@ describe('who speaks', () => {
         keep([saved, chat('s0', 'shop', 50, 'zero')]);
         renderPanel({ resume: saved });
         expect(await screen.findByRole('img', { name: 'Grace Hopper' })).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: 'Earlier session' }));
+        await scrollToTop();
         await screen.findByText('zero');
         expect(screen.getAllByRole('img', { name: /Grace Hopper/ })).toHaveLength(1);
     });

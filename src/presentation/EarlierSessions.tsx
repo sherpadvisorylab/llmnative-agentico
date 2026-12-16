@@ -1,12 +1,12 @@
 // CR-018: the sessions of one chat. Above the open session, the earlier ones of the same chat
-// (SubagentManifest.thread), read-only, one more each time the person scrolls to the top (or presses the
-// button there). Each session keeps its own context: the model reads only the open one.
+// (SubagentManifest.thread), read-only, one more each time the person scrolls to the top (CR-068: no button; the
+// history of the header lists the chats). Each session keeps its own context: the model reads only the open one.
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActionButton, interpolate, useI18n } from '@llmnative/react';
 import { AgentActivityLog } from './AgentActivityLog';
 import { useThreadEvents } from './ThreadEvents';
 import { useAgentico } from './AgenticoContext';
-import { ObjectEventsContext, useObjectEvents } from './ObjectTurns';
+import { ObjectEventsContext, useObjectEvents, useObjectRuns } from './ObjectTurns';
 import { followedObjects } from '../domain/workflowObjectRuns';
 import { earlierSessions } from '../domain/chatThread';
 import { chatStartedAt, chatTitle, onEntityChatsChange, type EntityChatSnapshot } from '../domain/entityChatStore';
@@ -33,11 +33,13 @@ function SessionLog({ chat, thread, from, to, showEvents }: { chat: EntityChatSn
     // CR-067: a card of the session that follows an object: its turns up to now, also after the session ended.
     const follows = followedObjects(chat.activity).size > 0;
     const read = useThreadEvents(thread, from, follows ? Infinity : to, showEvents || follows);
-    const { byObject, loose } = useObjectEvents(chat.activity, read, showEvents);
+    const { byObject, loose, objects } = useObjectEvents(chat.activity, read, showEvents);
     const { threadEvents } = useAgentico();
+    const runs = useObjectRuns(objects, thread);
+    const value = useMemo(() => (threadEvents ? { events: byObject, runs, thread } : null), [threadEvents, byObject, runs, thread]);
     const events = useMemo(() => loose.filter((event) => event.at < to), [loose, to]);
     return (
-        <ObjectEventsContext.Provider value={threadEvents ? byObject : null}>
+        <ObjectEventsContext.Provider value={value}>
             <AgentActivityLog
                 activity={chat.activity}
                 pinUserMessages={false}
@@ -130,11 +132,8 @@ export function EarlierSessions({ scopeId, thread, taskId, openFrom, scrollRef, 
     };
     return (
         <div>
-            {more && (
-                <div ref={sentinelRef} className="flex justify-center pb-1">
-                    <ActionButton icon="history" label={t.earlierSession} variant="link" className="text-xs" onClick={load} />
-                </div>
-            )}
+            {/* Scrolling up to the top loads the session before (no button: the history of the header lists the chats). */}
+            {more && <div ref={sentinelRef} className="h-px" aria-hidden="true" />}
             {visible.map((chat) => (
                 <section key={`${chat.subagentId}:${chat.entityId}`} aria-label={chatTitle(chat)}>
                     <SessionSeparator

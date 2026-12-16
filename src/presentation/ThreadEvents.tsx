@@ -6,6 +6,7 @@ import { useAgentico } from './AgenticoContext';
 import { ChatAvatar } from './AgentActivityLog';
 import type { ThreadEvent } from '../domain/threadEvents';
 import { useAgenticoI18n } from '../i18n';
+import { SheetName, type TurnSheetValue } from './TurnSheet';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 
 /** Where the person's choice to see the events or not is kept (this browser only). */
@@ -50,8 +51,11 @@ export function useThreadEvents(thread: string | undefined, from: number, to: nu
     return events;
 }
 
-/** One event: who did it in the column on the left, what happened next to their name, its time; opened, what it said. */
-export function ThreadEventCard({ event }: { event: ThreadEvent }) {
+/**
+ * One event: who did it in the column on the left, what happened next to their name, its time; opened, what it said.
+ * CR-068: `meta` beside the time (e.g. how long and how much), `children` under what it said (e.g. the live events of a run).
+ */
+export function ThreadEventCard({ event, meta, sheets, children }: { event: ThreadEvent; meta?: string; sheets?: readonly TurnSheetValue[]; children?: React.ReactNode }) {
     const t = useAgenticoI18n();
     const { locale } = useI18n();
     const [open, setOpen] = useState(Boolean(event.open));
@@ -80,13 +84,15 @@ export function ThreadEventCard({ event }: { event: ThreadEvent }) {
             <span className="flex w-6 shrink-0 justify-center pt-px"><ChatAvatar author={event.author} /></span>
             <div className={`min-w-0 flex-1 rounded-md border px-2 py-1 ${event.running ? 'border-primary/40 bg-primary/5' : 'border-border/60 bg-muted/30'}`}>
                 <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                    <span className="font-medium text-foreground">{event.author.name}</span>
+                    {/* CR-068: the name of the agent of a run opens its technical sheet. */}
+                    <SheetName name={event.author.name} sheets={sheets ?? []} className="font-medium text-foreground" />
                     {event.running
                         ? <Icon name="loader-circle" size={12} className="shrink-0 animate-spin text-primary" aria-label={t.eventRunning} />
                         : event.icon && <Icon name={event.icon} size={12} className="shrink-0 text-muted-foreground" />}
                     <span className="min-w-0 break-words text-muted-foreground">{event.title}</span>
                     {event.badge && <Badge variant={event.badge.variant ?? 'light'}>{event.badge.label}</Badge>}
                     <span className="ms-auto flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
+                        {meta && <span className="tabular-nums">{meta} ·</span>}
                         <time dateTime={new Date(event.at).toISOString()}>{time}</time>
                         {event.body && (
                             <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} title={open ? t.eventLess : t.eventMore} className="rounded hover:text-foreground">
@@ -101,6 +107,7 @@ export function ThreadEventCard({ event }: { event: ThreadEvent }) {
                     </span>
                 </div>
                 {open && event.body && <ChatMarkdown content={event.body} tone="muted" className="mt-1 break-words text-xs leading-relaxed" />}
+                {children}
                 {event.actions && event.actions.length > 0 && threadEvents?.onAction && (
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                         {event.actions.map((action) => (

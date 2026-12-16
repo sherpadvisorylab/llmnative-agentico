@@ -34,6 +34,11 @@ export interface ThreadEvent {
     completes?: string;
     /** CR-067: the work on its object is over (e.g. closed): no wait for a next agent after it. */
     final?: boolean;
+    /**
+     * CR-068: the agent of the workflow whose turn it is (e.g. `architect`, the role of its runs): its run on the object
+     * gives the turn its live events while it works, its time and cost once over.
+     */
+    role?: string;
 }
 
 /** CR-021: a button on the card of an event. */
@@ -60,6 +65,13 @@ export interface ThreadEventsSource {
     subscribe?(thread: string, onChange: () => void): () => void;
     /** CR-021: a button of the card of an event was clicked. */
     onAction?(event: ThreadEvent, actionId: string, chat: ThreadEventChat): void | Promise<void>;
+    /**
+     * CR-068: a run on an object of the chat started or ended: read the events of `thread` again now, from the source
+     * (not a cache), and call the listeners of `subscribe`.
+     */
+    refresh?(thread: string): void;
+    /** CR-068: who an agent of the workflow is (`role`), for its box while its turn is not told yet. */
+    authorOf?(thread: string, role: string): ChatAuthor | undefined;
 }
 
 /** Each of the events among the turns of a log, by time: before the turn it came before. Turns without a time

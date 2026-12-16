@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { z } from 'zod';
 import { I18nProvider } from '@llmnative/react';
+import { moreToLoad, scrollToTop } from './scrollToTop';
 import {
     Agentico,
     AgenticoProvider,
@@ -160,7 +161,7 @@ describe('the events of a chat', () => {
         await waitFor(() => expect(loads).toContainEqual(['project:shop', 3000, Infinity]));
         expect(screen.queryByRole('listitem', { name: /#291/ })).toBeNull();
         // The session before: from its start to the start of the open one, with the event between them at its end.
-        fireEvent.click(screen.getByRole('button', { name: 'Earlier session' }));
+        await scrollToTop();
         expect(await screen.findByRole('listitem', { name: 'Leo: #291 handed to developer' })).toBeInTheDocument();
         expect(loads).toContainEqual(['project:shop', 1000, 3000]);
     });

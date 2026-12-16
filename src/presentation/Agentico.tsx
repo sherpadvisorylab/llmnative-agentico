@@ -14,7 +14,7 @@ import { SubagentRunner } from './SubagentRunner';
 import { ManualEntryRunner } from './ManualEntryRunner';
 import { EarlierSessions } from './EarlierSessions';
 import { useShowThreadEvents, useThreadEvents } from './ThreadEvents';
-import { ObjectEventsContext, useObjectEvents } from './ObjectTurns';
+import { ObjectEventsContext, useObjectEvents, useObjectRuns } from './ObjectTurns';
 import { followedObjects } from '../domain/workflowObjectRuns';
 import { ORCHESTRATOR_TASK_ID } from './AgenticoContext';
 import type { AgenticoTask } from './AgenticoContext';
@@ -598,6 +598,9 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
     const allEvents = useThreadEvents(task?.thread, eventsFrom, Infinity, showEvents || follows);
     const objectEvents = useObjectEvents(displayedActivity, allEvents, showEvents);
     const { threadEvents: eventsSource } = useAgentico();
+    // CR-068: the runs on those objects, as they start and end.
+    const objectRuns = useObjectRuns(objectEvents.objects, task?.thread);
+    const objectValue = useMemo(() => (eventsSource ? { events: objectEvents.byObject, runs: objectRuns, ...(task?.thread ? { thread: task.thread } : {}) } : null), [eventsSource, objectEvents.byObject, objectRuns, task?.thread]);
     const events = objectEvents.loose;
     // With a part after `panelExtra`, the events after its first entry go with it.
     const splitAt = activityAfterPanelExtra.find((entry) => entry.at !== undefined)?.at;
@@ -899,7 +902,7 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
                             {task.manualEntry && displayedActivity.length === 0 && (
                                 <p className="text-xs text-muted-foreground">{task.manualEntry.prompt}</p>
                             )}
-                            <ObjectEventsContext.Provider value={eventsSource ? objectEvents.byObject : null}>
+                            <ObjectEventsContext.Provider value={objectValue}>
                             <AgentActivityLog activity={activityBeforePanelExtra} questions={questions} docked={docked} pinUserMessages={!docked} messageActions={messageActions} speaker={task.speaker} events={eventsBefore} />
                             {task.panelExtra && <div className="mt-3">{task.panelExtra}</div>}
                             {/* Conversazione successiva a `panelExtra` (retry, follow-up) — un

@@ -227,6 +227,8 @@ export interface AgenticoDict {
     /** CR-067: the turns of a workflow on the object of a card of the chat. */
     workflowRunsWaiting: string;
     workflowRunsNext: string;
+    /** CR-068: the box of a run whose turn the app did not tell yet (`{agent}`). */
+    workflowRunAtWork: string;
     activityTrial: string;
     activityFallback: string;
     /** `{agent}` = agent */
@@ -475,6 +477,23 @@ export interface AgenticoDict {
     /** CR-034: the tokens of a reply, `{input}` and `{output}`; turnCache: `{cache}` read from the cache. */
     turnTokens: string;
     turnCache: string;
+    /** CR-068: the technical sheet of a reply, opened from the name of the agent, and its rows. */
+    turnSheetTitle: string;
+    turnSheetModel: string;
+    turnSheetProvider: string;
+    turnSheetAccount: string;
+    turnSheetInput: string;
+    turnSheetOutput: string;
+    turnSheetCacheRead: string;
+    turnSheetCacheWrite: string;
+    turnSheetReasoning: string;
+    turnSheetCost: string;
+    /** CR-068: how the run was paid (a subscription: its cost is what it would have cost, not paid) and how long it took. */
+    turnSheetBilling: string;
+    turnSheetSubscription: string;
+    turnSheetPayPerUse: string;
+    turnSheetCostNotional: string;
+    turnSheetDuration: string;
     /** CR-033: the line in the chat when the person moves to another page; `{page}` = its name or path. */
     pageChanged: string;
     newChat: string;

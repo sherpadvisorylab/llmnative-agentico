@@ -22,6 +22,9 @@ export type RunnerHarnessTexts = {
 };
 
 const PROVIDER_NAMES: Record<string, string> = { 'claude-code': 'Claude Code', 'opencode-go': 'OpenCode Go', opencode: 'OpenCode Zen' };
+
+/** The name of a provider of the runner (`claude-code` → Claude Code). */
+export const providerName = (id: string) => PROVIDER_NAMES[id] ?? id;
 const PREFIX = 'runner:';
 
 /** `runner:claude-code/sonnet` ↔ the model of a chat on the runner. */
@@ -36,7 +39,7 @@ export function harnessModels(models: RunnerModels, texts: Pick<RunnerHarnessTex
     return models.providers
         .filter((provider) => provider.available > 0 && (provider.yours > 0 || provider.tenant > 0))
         .flatMap((provider) => provider.models.map((model) => ({
-            label: `${PROVIDER_NAMES[provider.id] ?? provider.id} · ${model}`,
+            label: model,
             value: `${PREFIX}${provider.id}/${model}`,
             group: texts.group(PROVIDER_NAMES[provider.id] ?? provider.id),
         })));

@@ -2,6 +2,7 @@ import { slashPrefixOf } from './slashSubagents';
 import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AgenticoNavigateContext } from './AgenticoContext';
 import { ActionButton, Badge, Card, ChatMarkdown, ChatQuestions, ChatReasoning, Code, Icon, Identicon, ImageAvatar, LoadingButton, Modal, Tree, interpolate } from '@llmnative/react';
+import { SheetName, sheetOfOutcome } from './TurnSheet';
 import type { ChatAuthor } from '../domain/entityChatStore';
 import { placeEvents, type ThreadEvent } from '../domain/threadEvents';
 import { ThreadEventCard } from './ThreadEvents';
@@ -308,7 +309,7 @@ function UserMessageBubble({ entry, pinned = true, actions, cut = false, showAut
             <div className={`${wide ? 'w-full' : 'max-w-[85%]'} rounded-lg bg-primary/10 text-xs text-foreground`}>
                 <div
                     ref={contentRef}
-                    className={`space-y-1 px-2.5 pt-1.5 ${collapsed ? 'overflow-hidden' : ''}`}
+                    className={`space-y-1 px-3 pt-2 ${overflowing ? 'pb-1' : 'pb-2'} ${collapsed ? 'overflow-hidden' : ''}`}
                     style={collapsed ? { maxHeight: USER_BUBBLE_COLLAPSED_MAX_HEIGHT } : undefined}
                 >
                     {/* CR-020: the images it carried, as they were pasted: a click shows them larger. */}
@@ -605,7 +606,14 @@ function MessageParts({ entry, questions, hiddenPartId, skip }: { entry: AgentAc
     );
 }
 
-function ActivityRow({ entry, questions, hiddenPartId, skip }: { entry: AgentActivityEntry; questions?: AgentActivityLogQuestions; hiddenPartId?: string; skip?: ReadonlySet<string> }) {
+function ActivityRow({ entry, questions, hiddenPartId, skip, outcomeLine = true }: {
+    entry: AgentActivityEntry;
+    questions?: AgentActivityLogQuestions;
+    hiddenPartId?: string;
+    skip?: ReadonlySet<string>;
+    /** CR-034: who paid and the tokens under the reply; off where the name of the agent opens its sheet (CR-068). */
+    outcomeLine?: boolean;
+}) {
     const t = useAgenticoI18n();
     const navigate = useContext(AgenticoNavigateContext);
 
@@ -643,7 +651,7 @@ function ActivityRow({ entry, questions, hiddenPartId, skip }: { entry: AgentAct
         return (
             <li className="text-xs text-muted-foreground">
                 {shown > 0 && <MessageParts entry={entry} questions={questions} hiddenPartId={hiddenPartId} skip={skip} />}
-                {entry.status === 'done' && entry.outcome && <TurnOutcome outcome={entry.outcome} />}
+                {outcomeLine && entry.status === 'done' && entry.outcome && <TurnOutcome outcome={entry.outcome} />}
                 {showStatus && (
                     <div className={`flex items-start gap-1.5 ${shown > 0 ? 'mt-1' : ''}`}>
                         <span className="pt-px"><ActivityStatusIcon status={entry.status} /></span>
@@ -737,12 +745,14 @@ function AgentTurn({ speaker, entries, questions, docked }: {
     const lead = leadingParts(entries[0]);
     const skip = lead.length ? new Set(lead.map((p) => p.id)) : undefined;
     const [open, setOpen] = useState(false);
+    const outcomes = entries.flatMap((entry) => (entry.status === 'done' && entry.outcome ? [entry.outcome] : []));
     return (
         <div className="flex items-start gap-2 pt-1.5">
             <span className={`flex shrink-0 justify-center pt-px ${GUTTER}`}><ChatAvatar author={speaker} /></span>
             <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 pb-0.5">
-                    <span className="truncate text-xs font-medium text-foreground">{speaker.name}</span>
+                    {/* CR-068: the name opens the technical sheet of the turn (model, who paid and how, tokens), not a line under each reply. */}
+                    <SheetName name={speaker.name} sheets={outcomes.map(sheetOfOutcome)} className="truncate text-xs font-medium text-foreground" />
                     {lead.length > 0 && <ProcessSummary parts={lead} open={open} onToggle={() => setOpen((value) => !value)} />}
                 </div>
                 {open && lead.length > 0 && <ProcessDetails parts={lead} />}
@@ -754,6 +764,7 @@ function AgentTurn({ speaker, entries, questions, docked }: {
                             questions={questions}
                             hiddenPartId={docked?.entry.id === entry.id ? docked.part.id : undefined}
                             {...(index === 0 && skip ? { skip } : {})}
+                            outcomeLine={false}
                         />
                     ))}
                 </ul>

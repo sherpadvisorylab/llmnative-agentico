@@ -19,6 +19,7 @@ import { AgentRegistryError, createAgentRegistry, type AgentCode, type AgentEntr
 import type { AgentRunRequest } from '../domain/agentRun';
 import type { AgentSpec } from '../domain/agentSpec';
 import { checkAgentSchema } from '../domain/agentSchema';
+import { liveResync, MAX_OBJECTS, objectRunsStream } from './objectRuns';
 import { AgentActivityError, createActivity, MODELS, REVIEWER_AGENT, type AgentActivityFilter, type AgentActivityOptions, type AgentActivityViewer } from './activity';
 import { createFleet, FleetError, NAMESPACES, type NamespaceRecord, type RunnerConnection, type RunnerDefault, type RunnerEntry, type RunnerViewer } from './runners';
 import { CLOUD_PLACE, cleanProjectSettings, type MemoryPlace, type ProjectSettings } from '../domain/projectSettings';
@@ -235,6 +236,11 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
     };
     /** The key of the records (and the tenant on the runner) of an organization of an app. */
     const organizationKey = (app: string, organization: string) => (naming === 'legacy' ? namespaceOf(app, organization) : organizationId(organization));
+    // CR-068: while a chat follows objects, the runs of its organization read again every few seconds.
+    const live = liveResync(async (held) => {
+        const [app, key] = held.split('\n');
+        await packagesOf(app).resync(key, true);
+    });
     const packagesOf = (app: string): AgenticoPackages => {
         let service = packageServices.get(app);
         if (!service) {
@@ -562,6 +568,14 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         const query = (name: string) => url.searchParams.get(name) ?? undefined;
 
         if (sub === 'activity') {
+            // CR-068: the runs on the objects a chat follows, as they start, change and end.
+            if (subId === 'stream' && !action && method === 'GET') {
+                const objects = [...new Set(url.searchParams.getAll('object').map((item) => item.trim()).filter(Boolean))].slice(0, MAX_OBJECTS);
+                if (!objects.length) return json(400, { error: 'no-object' });
+                const release = live.hold(`${scope.app}\n${scope.key}`);
+                void packagesOf(scope.app).resync(scope.key, true).catch(() => undefined);
+                return objectRunsStream(activity, viewer, objects, { signal: request.signal, onClose: release });
+            }
             if (!subId && method === 'GET') {
                 const kind = query('caller');
                 const status = query('status');

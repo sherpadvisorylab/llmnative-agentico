@@ -164,6 +164,14 @@ export function createActivity(options: AgentActivityOptions) {
     const choiceOf = options.choiceOf ?? ((_agent: string, result: unknown) => canonicalJson(result ?? null));
     const sameChoice = (agent: string, a: unknown, b: unknown) => canonicalJson(choiceOf(agent, a) ?? null) === canonicalJson(choiceOf(agent, b) ?? null);
 
+    // CR-068: who listens to the rows written (the streams of the chats that follow objects).
+    const listeners = new Set<(row: AgentActivity) => void>();
+    const changed = (row: AgentActivity) => {
+        for (const listener of [...listeners]) {
+            try { listener(row); } catch { /* a listener that fails does not stop the others */ }
+        }
+    };
+
     const visible = (row: { context?: AgentRunContext; organization?: string; caller?: AgentActivity['caller'] }, viewer: AgentActivityViewer) => {
         const organization = row.context ? row.context.organization : row.organization;
         if (!viewer.platform && organization !== viewer.organization) return false;
@@ -241,6 +249,7 @@ export function createActivity(options: AgentActivityOptions) {
                 row.reviewId = review.id;
             }
             await records.put(ACTIVITY, row);
+            changed(row);
             return row;
         } catch (failure) {
             log('agent activity not saved', { agent: run.agent, error: String(failure) });
@@ -271,6 +280,7 @@ export function createActivity(options: AgentActivityOptions) {
                 }
             }
             await records.put(ACTIVITY, next);
+            changed(next);
             return next;
         } catch (failure) {
             log('agent activity not updated', { agent: run.agent, error: String(failure) });
@@ -832,6 +842,13 @@ export function createActivity(options: AgentActivityOptions) {
     return {
         record,
         update,
+        /** CR-068: called with every row written (a run that starts, changes or ends); returns the unsubscribe. */
+        onChange(listener: (row: AgentActivity) => void): () => void {
+            listeners.add(listener);
+            return () => { listeners.delete(listener); };
+        },
+        /** CR-068: whether `viewer` sees `row` (as `list` would give it). */
+        sees: (row: AgentActivity, viewer: AgentActivityViewer) => !row.trial && visible(row, viewer),
         /** CR-056: who runs the decisions on the writes a runner holds. */
         setRunnerDecision: (decide: typeof runnerDecision) => { runnerDecision = decide; },
         list,

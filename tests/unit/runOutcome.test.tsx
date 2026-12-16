@@ -1,7 +1,7 @@
 // CR-034: the outcome of a turn — who paid and the tokens — read from the runner and shown under the reply.
 import React from 'react';
 import { describe, expect, it } from 'vitest';
-import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@llmnative/react';
 import { useAgent, type AgentDefinition, type AgenticoHarness } from '../../src';
 import { AgentActivityLog } from '../../src/presentation/AgentActivityLog';
@@ -192,5 +192,19 @@ describe('the model of an agent of a project of the app on the runner (CR-061)',
         await harness.refresh();
         expect(before?.model).toBe('runner:claude-code/opus');
         expect(asked).toEqual([['shop', 'project-chat']]);
+    });
+});
+
+describe('the technical sheet of a turn (CR-068)', () => {
+    it('in a chat that shows who speaks, the name of the agent opens it, no line under the reply', () => {
+        const entry = { id: 't', kind: 'thinking' as const, label: '', status: 'done' as const, parts: [{ type: 'text' as const, id: 'text', text: 'ok' }], outcome: { status: 'ok' as const, model: 'sonnet', usage: { inputTokens: 12000, outputTokens: 310, cacheReadTokens: 11000 }, paidBy: { provider: 'claude-code', account: 'a', kind: 'subscription' as const, providerLabel: 'Claude Code', accountLabel: 'Max' } } };
+        render(<I18nProvider><AgentActivityLog activity={[entry]} speaker={{ name: 'Jonny' }} /></I18nProvider>);
+        expect(document.querySelector('[data-turn-outcome]')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Jonny' }));
+        const sheet = document.querySelector('[data-turn-sheet]') as HTMLElement;
+        expect(sheet).not.toBeNull();
+        expect(sheet.textContent).toContain('sonnet');
+        expect(sheet.textContent).toContain('Claude Code');
+        expect(sheet.textContent).toContain('Max');
     });
 });

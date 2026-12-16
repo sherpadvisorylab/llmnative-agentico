@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.82.0] - 2026-12-16
+
+### Added
+
+- CR-068: the runs on the objects a chat follows reach it as they start, change and end: `GET agents/-/activity/stream?object=…` (server-sent events, at most 20 objects, what the person sees in Activity), `AgenticoActivityClient.stream(objects, signal)`. While a chat listens the runs of its organization are read again from the runner every 3 s (once for all the chats), so a studio the runner cannot reach sees them too; with a public address the notifications of the runner come at once.
+- CR-068: under the card, a run that starts has its box at once (`ThreadEventsSource.authorOf(thread, role)` for who it is, else the role) until the app tells its turn; the app is asked to read its events again when a run starts or ends (`ThreadEventsSource.refresh(thread)`). The box of the agent at work shows live what it writes and the steps and tools it runs (the events of its run); once over, its time and cost beside the time. `ThreadEvent.role` ties a turn to its run (the role of the run, e.g. `architect`).
+
+### Changed
+
+- CR-068: a run on an object keeps the short role (`architect`, not `playbook__software-delivery__architect`), so its live box is the box of the turn the app told, not a second one with the qualified name.
+- CR-068: in a chat that shows who speaks, the name of the agent opens the technical sheet of its turn (model, provider, account, tokens in and out, cache read and written, reasoning, cost) instead of the line under each reply; without a name the line stays.
+- CR-068: the models of the runner in the composer are named by the model alone (`sonnet`); the provider is the header of their group.
+- CR-068: the message of the person has the same room above and below its text.
+- CR-068: no "Earlier session" button: the earlier sessions of a chat load when the person scrolls up to the top.
+
 ## [0.81.0] - 2026-12-16
 
 ### Changed

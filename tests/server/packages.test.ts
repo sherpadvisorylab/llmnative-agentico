@@ -4,13 +4,14 @@
 // fake that keeps packages by owner, what each tenant switched on, the configuration of its tools, and answers runs.
 import { createHash, createHmac } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RunnerError, type RunnerPackage, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord, type RunnerRunRequest } from '@llmnative/runner/client';
 import {
     agentPackageOf, checkPackage, createAgenticoServer, isActive, defineToolPackage, defineWorkflowPackage, memoryStores, packPackage, packageFiles, packageVersion,
     type AgentPackage, type AgentSpec, type AgenticoIdentity, type AppPackage, type RunnerConnection,
 } from '../../src/server';
 import { choiceContext } from '../../src/server/packages';
+import { liveResync } from '../../src/server/objectRuns';
 import { projectBudgetKey } from '../../src/domain/agentActivity';
 
 const classifier: AgentSpec = {
@@ -763,6 +764,62 @@ describe('CR-057: the workflows on the runner', () => {
         expect(await ids(`?object=${encodeURIComponent('acme/site#8')}`)).toEqual([]);
         // The project counts in its budget, by the key of the organization.
         expect(projectBudgetKey(row.context)).toBe('acme/site');
+    });
+
+    it('CR-068: the runs on an object go to the chat as they are written: those of the log first, then each new one', async () => {
+        const { runner, cms, tell } = await ready();
+        const first = runner.drive.workflow('acme', 'cms/triage', 'acme/site#7', 'github', { project: 'acme/site', agent: 'architect' });
+        runner.drive.finish(first);
+        expect(await tell({ event: 'finished', runId: first })).toBe(204);
+        await cms.call(cms.member, 'GET', '/packages'); // who reads the stream is the member
+        const abort = new AbortController();
+        const response = await cms.server.handle(new Request(`https://cms.example/api/agents/-/activity/stream?object=${encodeURIComponent('acme/site#7')}`, { signal: abort.signal }));
+        expect(response.headers.get('content-type')).toBe('text/event-stream');
+        const reader = response.body!.getReader();
+        const decoder = new TextDecoder();
+        let text = '';
+        const runs = async (count: number) => {
+            while ((text.match(/event: run/g) ?? []).length < count) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                text += decoder.decode(value);
+            }
+            return text.split('\n\n').filter((block) => block.includes('event: run')).map((block) => JSON.parse(block.slice(block.indexOf('data: ') + 6)));
+        };
+        expect((await runs(1))[0]).toMatchObject({ object: 'acme/site#7', role: 'architect', status: 'ok', runId: first });
+        // A run on another object: not for this chat; the next on the object: at once.
+        const other = runner.drive.workflow('acme', 'cms/triage', 'acme/site#8', 'github', { project: 'acme/site', agent: 'architect' });
+        expect(await tell({ event: 'started', runId: other })).toBe(204);
+        const second = runner.drive.workflow('acme', 'cms/triage', 'acme/site#7', 'github', { project: 'acme/site', agent: 'developer' });
+        expect(await tell({ event: 'started', runId: second })).toBe(204);
+        const listed = await runs(2);
+        expect(listed[1]).toMatchObject({ object: 'acme/site#7', role: 'developer', runId: second });
+        expect(listed.some((run: { runId?: string }) => run.runId === other)).toBe(false);
+        abort.abort();
+        // Without an object: refused.
+        expect((await cms.call(cms.member, 'GET', '/agents/-/activity/stream')).status).toBe(400);
+    });
+
+    it('CR-068: the runner read again every few seconds while a chat of the organization listens, once for all', async () => {
+        vi.useFakeTimers();
+        try {
+            const read: string[] = [];
+            const live = liveResync(async (namespace) => { read.push(namespace); }, 3_000);
+            const one = live.hold('acme');
+            const two = live.hold('acme');
+            await vi.advanceTimersByTimeAsync(6_000);
+            expect(read).toEqual(['acme', 'acme']);
+            one();
+            one();
+            await vi.advanceTimersByTimeAsync(3_000);
+            expect(read).toHaveLength(3);
+            two();
+            await vi.advanceTimersByTimeAsync(9_000);
+            expect(read).toHaveLength(3);
+            expect(live.held()).toEqual([]);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('CR-064: choiceContext: the id of the project of the organization, a key of another kept as it is, nothing without', () => {

@@ -51,8 +51,8 @@ describe('the harness of the backend', () => {
 
 describe('the defaults of the subscriptions (CR-030)', () => {
     const models = [
-        { label: 'Claude Code · sonnet', value: 'runner:claude-code/sonnet' },
-        { label: 'Claude Code · opus', value: 'runner:claude-code/opus' },
+        { label: 'sonnet', value: 'runner:claude-code/sonnet' },
+        { label: 'opus', value: 'runner:claude-code/opus' },
         { label: 'OpenCode Go · kimi-k3', value: 'runner:opencode-go/kimi-k3' },
     ];
 

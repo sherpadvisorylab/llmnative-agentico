@@ -2,6 +2,7 @@
 // `AIConnectionStore` of the framework (Cloud), the `RunnerFleet` of @llmnative/runner/ui (the runners of the project),
 // a client of the runner of the namespace (the person's chats and subscriptions), the memories and the projects.
 // No key ever comes here: the server keeps them.
+import type { ObjectRun } from '../domain/objectRuns';
 import type { AIConnectionResult, AIConnectionsSnapshot, AIConnectionStore, AIModelDescriptor } from '@llmnative/react';
 import { RunnerClient, type RunnerModels, type RunnerStatus } from '@llmnative/runner/client';
 import type { RunnerEntry, RunnerFleet, RunnerPairingStart, RunnerPairingState, RunnerSshAccess } from '@llmnative/runner/ui';
@@ -315,6 +316,11 @@ export type AgenticoBudgetsView = {
 /** CR-036: what Agentico keeps of the runs of the agents on the server (`agents/-/…`). */
 export interface AgenticoActivityClient {
     list(filter?: AgenticoActivityFilter): Promise<{ activity: AgentActivity[] }>;
+    /**
+     * CR-068: the runs on `objects` (at most 20) as they start, change and end: those of the log first, then each one
+     * written. Ends when `signal` aborts or the connection drops (ask again).
+     */
+    stream?(objects: readonly string[], signal?: AbortSignal): AsyncIterable<ObjectRun>;
     get(id: string): Promise<AgentActivity>;
     rerun(id: string, options?: { model?: string; confirmOverBudget?: boolean }): Promise<AgentRun>;
     correct(id: string, corrected: unknown): Promise<AgentCorrection>;
@@ -374,7 +380,23 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
     /** CR-056: the server-sent events of a run, read as they come; nothing kept but the line being read. */
     async function* runEvents(runId: string, after?: number, signal?: AbortSignal): AsyncGenerator<AgenticoRunStreamItem> {
         const query = after !== undefined ? `?after=${after}` : '';
-        const response = await fetchImpl(`${base}/packages/runs/${encodeURIComponent(runId)}/events${query}`, { headers: { ...(await options.headers?.()) }, ...(signal ? { signal } : {}) });
+        for await (const { name, data } of serverEvents(`/packages/runs/${encodeURIComponent(runId)}/events${query}`, signal)) {
+            yield name === 'run' ? { type: 'run', run: data as AgentRun } : { type: 'event', event: data as AgenticoRunEvent };
+        }
+    }
+
+    /** CR-068: the runs on objects, from `GET agents/-/activity/stream`. */
+    async function* objectRunsOf(objects: readonly string[], signal?: AbortSignal): AsyncGenerator<ObjectRun> {
+        const query = new URLSearchParams();
+        for (const object of objects.slice(0, 20)) query.append('object', object);
+        for await (const { name, data } of serverEvents(`/agents/-/activity/stream?${query.toString()}`, signal)) {
+            if (name === 'run' && data && typeof data === 'object') yield data as ObjectRun;
+        }
+    }
+
+    /** The server-sent events of `path`, parsed: each its name and its JSON data. */
+    async function* serverEvents(path: string, signal?: AbortSignal): AsyncGenerator<{ name?: string; data: unknown }> {
+        const response = await fetchImpl(`${base}${path}`, { headers: { ...(await options.headers?.()) }, ...(signal ? { signal } : {}) });
         if (!response.ok || !response.body) {
             let code = `http-${response.status}`;
             try {
@@ -398,12 +420,13 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
                 const name = lines.find((line) => line.startsWith('event:'))?.slice(6).trim();
                 const data = lines.filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n');
                 if (!data) continue;
+                let parsed: unknown;
                 try {
-                    const parsed = JSON.parse(data) as unknown;
-                    yield name === 'run' ? { type: 'run', run: parsed as AgentRun } : { type: 'event', event: parsed as AgenticoRunEvent };
+                    parsed = JSON.parse(data) as unknown;
                 } catch {
-                    // Not an event.
+                    continue;
                 }
+                yield { ...(name ? { name } : {}), data: parsed };
             }
             if (done) return;
         }
@@ -572,7 +595,7 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
             resolve: (project, agents) => call('POST', '/projects/resolve', { project, agents }),
             syncChoices: async () => (await call<{ projects: Record<string, 'ok' | 'unsupported' | 'failed' | 'cloud'> }>('POST', '/projects/choices/sync')).projects,
         },
-        activity: activityClient(call),
+        activity: { ...activityClient(call), stream: objectRunsOf },
     };
 }
 

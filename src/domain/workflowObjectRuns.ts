@@ -4,6 +4,7 @@
 // Nothing is stored in the card but the object.
 import type { AgentCardPart } from './messageParts';
 import type { ThreadEvent } from './threadEvents';
+import { isObjectRunLive, type ObjectRun } from './objectRuns';
 
 /** The key of the card data naming the object a workflow works on (e.g. `owner/repo#9`). */
 export const WORKFLOW_OBJECT_KEY = 'agenticoWorkflowObject';
@@ -51,23 +52,53 @@ export function splitObjectEvents(events: readonly ThreadEvent[], followed: Read
     return { byObject, loose };
 }
 
+/** A box under the card: a turn the host told (`event`), or a run the host did not tell yet; with its run, when known. */
+export interface ObjectTurn {
+    event?: ThreadEvent;
+    run?: ObjectRun;
+    /** The agent is at work: a loader, and the live events of its run. */
+    live: boolean;
+}
+
 /** What a card shows of the turns on its object. */
 export interface ObjectTurns {
     /** The turns in order of time; a turn that ended stands in place of its start (`completes`). */
-    turns: ThreadEvent[];
+    turns: ObjectTurn[];
     /** Nothing happened yet: the workflow is about to take the object. */
     waitingFirst: boolean;
     /** The last turn is over, the work is not and nobody waits on the person: the next agent is about to take it. */
     waitingNext: boolean;
 }
 
-export function objectTurns(events: readonly ThreadEvent[]): ObjectTurns {
+/**
+ * The boxes of an object: the turns the host told, each with its run (CR-068: the same role; at work, the run at work;
+ * over, the last run that ended before it), then the runs at work whose turn is not told yet.
+ */
+export function objectTurns(events: readonly ThreadEvent[], runs: readonly ObjectRun[] = []): ObjectTurns {
     const ended = new Set(events.map((event) => event.completes).filter((id): id is string => Boolean(id)));
-    const turns = events.filter((event) => !ended.has(event.id)).sort((a, b) => a.at - b.at);
+    const told = events.filter((event) => !ended.has(event.id)).sort((a, b) => a.at - b.at);
+    const working = runs.filter(isObjectRunLive);
+    const used = new Set<string>();
+    const turns: ObjectTurn[] = told.map((event) => {
+        const over = Boolean(event.completes);
+        if (!event.role) return { event, live: Boolean(event.running) };
+        if (!over) {
+            const run = working.find((item) => roleLabel(item.role) === roleLabel(event.role) && !used.has(item.id));
+            if (run) {
+                used.add(run.id);
+                return { event, run, live: true };
+            }
+            return { event, live: Boolean(event.running) };
+        }
+        const run = [...runs].reverse().find((item) => roleLabel(item.role) === roleLabel(event.role) && !isObjectRunLive(item) && !used.has(item.id) && Date.parse(item.at) <= event.at);
+        if (run) used.add(run.id);
+        return { event, ...(run ? { run } : {}), live: false };
+    });
+    for (const run of working) if (!used.has(run.id)) turns.push({ run, live: true });
     const last = turns[turns.length - 1];
     return {
         turns,
         waitingFirst: turns.length === 0,
-        waitingNext: Boolean(last && !last.running && !last.final && !last.actions?.length),
+        waitingNext: Boolean(last && !last.live && !last.event?.final && !last.event?.actions?.length),
     };
 }
