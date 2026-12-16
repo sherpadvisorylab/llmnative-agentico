@@ -70,7 +70,7 @@
 | [CR-062](#cr-062--copia-la-chiave-di-una-memoria) | "Copia la chiave" di una memoria | Media | CR-027 | ✅ rilasciata (0.76.0) |
 | [CR-063](#cr-063--linee-guida-e-proposte-nel-pannello) | Linee guida e proposte nel pannello | Media | CR-036, CR-037 | ✅ rilasciata (0.77.0) |
 | [CR-064](#cr-064--il-progetto-e-il-ruolo-delle-run-di-workflow-nellattività) | Il progetto e il ruolo delle run di workflow nell'Attività | Alta | CR-057, runner 2.17.0 | ✅ |
-| [CR-067](#cr-067--gli-agenti-di-un-workflow-nella-chat-mentre-lavorano) | Gli agenti di un workflow nella chat, mentre lavorano | Media | CR-057, CR-064 | 🔄 |
+| [CR-067](#cr-067--gli-agenti-di-un-workflow-nella-chat-mentre-lavorano) | Gli agenti di un workflow nella chat, mentre lavorano | Media | CR-057, CR-064 | ✅ rilasciata (0.81.0) |
 | [CR-068](#cr-068--gli-agenti-di-un-workflow-nella-chat-in-tempo-reale-e-in-diretta) | Gli agenti di un workflow nella chat, in tempo reale e in diretta | Media | CR-067, CR-056, CR-057 | ⬜ |
 | [CR-066](#cr-066--gli-aggiornamenti-disponibili-nellintestazione-delle-impostazioni) | Gli aggiornamenti disponibili nell'intestazione delle impostazioni | Media | runner 2.5 (aggiornamento da sé) | ⬜ |
 | [CR-065](#cr-065--la-select-dei-modelli-raggruppata-esportata-per-le-app) | La select dei modelli raggruppata, esportata per le app | Media | CR-042 | ⬜ |
@@ -104,7 +104,7 @@ trasmette in diretta cosa scrive. Visto il 16/12/2026 nella prova della CR-067 (
 
 ## CR-067 — Gli agenti di un workflow nella chat, mentre lavorano
 
-**Stato:** 🔄 in corso · Issue #51
+**Stato:** ✅ completata · Issue #51 (chiusa)
 **Priorità:** Media
 **Dipende da:** CR-057 (run dei workflow nell'Attività), CR-064 (progetto e ruolo)
 
@@ -133,7 +133,7 @@ developer e reviewer la lavorano. Sembra che il pulsante non abbia fatto nulla. 
   (`ThreadEvent.object`, `completes`, `final`) con icona, nome e skill, attese tra un agente e l'altro; il titolo
   della card apre la CR, niente occhio, i bottoni spariscono dopo l'azione. Il tempo reale e la diretta: CR-068
 - [x] Rilascio 0.81.0 (verificata in Playbook su sherpalab/testt #18: attesa, Leo, Fra, Alex col loader e il riassunto, chiusura)
-- [ ] Verifica in Playbook: una CR aperta dalla chat
+- [x] Verifica in Playbook: una CR aperta dalla chat (sherpalab/testt #18, studio aggiornato con llmnative-playbook#21)
 
 ## CR-066 — Gli aggiornamenti disponibili nell'intestazione delle impostazioni
 
