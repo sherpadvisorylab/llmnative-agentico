@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.86.0] - 2026-12-16
+
+### Added
+
+- CR-066 (#49): the updates available in the header of the settings. **Update all** with the number of the updates,
+  only when there is one; its menu has a row per runner the person administers that updates by itself (from → to,
+  *Update*, the name opens its sheet). *Update all* runs them one at a time; a done one goes away, a failed one stays
+  with its reason. `useAgenticoUpdates`, `AgenticoUpdatesMenu`, `runnerUpdateOf` and the type `AgenticoUpdate` for
+  other sources.
+
 ## [0.85.0] - 2026-12-16
 
 ### Added

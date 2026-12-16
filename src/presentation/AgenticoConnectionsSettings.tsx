@@ -36,7 +36,7 @@ import { useAgenticoI18n } from '../i18n';
 import { nameOfHost } from './hostName';
 import { ModelEffortPicker, ModelEffortPill, type AgenticoEffort, type ModelEffortGroup, type ModelEffortValue } from './ModelEffortPicker';
 import { SaveFooter, useDirty } from './saveState';
-import { failedUpdateStillHolds } from './runnerUpdateOutcome';
+import { failedUpdateMessage, failedUpdateStillHolds, newerVersion } from './runnerUpdateOutcome';
 
 const reason = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure));
 
@@ -161,7 +161,7 @@ function DefaultFooter({ value, label, required }: { value: ModelEffortValue | n
  * connections of the host when it keeps its AI keys itself (its own store, the providers it allows); without it, those
  * of the server of Agentico.
  */
-export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChats }: {
+export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChats, openRunner, onRunnerOpened }: {
     backend: AgenticoBackend;
     me: AgenticoMe;
     cloud?: Omit<AIConnectionsProps, 'className'>;
@@ -169,6 +169,9 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChat
     onStack?: (open: boolean) => void;
     /** CR-039: the tab of the chats, where the person picks the default model of their chats (the footer of my subscriptions). */
     onOpenChats?: () => void;
+    /** CR-066: the runner whose sheet opens once the runners are read (from the updates of the header). */
+    openRunner?: string;
+    onRunnerOpened?: () => void;
 }) {
     const t = useAgenticoI18n();
     const { locale } = useI18n();
@@ -233,6 +236,13 @@ export function AgenticoConnectionsTab({ backend, me, cloud, onStack, onOpenChat
         }
     }, [backend, store, administers, me.hasRunner, me.namespace]);
     useEffect(() => { void load(); }, [load]);
+    useEffect(() => {
+        const runner = openRunner ? runners?.find((candidate) => candidate.id === openRunner) : undefined;
+        if (!runner) return;
+        setOpen({ edit: runner });
+        onRunnerOpened?.();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [openRunner, runners]);
     const close = () => {
         setOpen(null);
         void load();
@@ -422,14 +432,6 @@ function RunnerProvidersModal({ backend, runner, onClose }: { backend: AgenticoB
             <RunnerAccounts client={runnerClient} scope="tenant" locale={locale} framed={false} providers={RUNNER_OFFERED} onStack={setStacked} />
         </Modal>
     );
-}
-
-/** CR-034: whether `a` is a release after `b` (x.y.z). */
-function newerVersion(a: string, b: string): boolean {
-    const parts = (value: string) => value.split('-')[0].split('.').map((part) => Number(part) || 0);
-    const [x, y] = [parts(a), parts(b)];
-    for (let index = 0; index < 3; index += 1) if ((x[index] ?? 0) !== (y[index] ?? 0)) return (x[index] ?? 0) > (y[index] ?? 0);
-    return false;
 }
 
 /**
@@ -629,12 +631,7 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
                 {(running || asking) && update && <Alert variant="info">{interpolate(t.runnerUpdating, { from: update.from, to: update.to })}</Alert>}
                 {/* 0.79.1: not once the runner is at another release than the one the failed update went back to. */}
                 {failedUpdateStillHolds(update, release) && !running && (
-                    <Alert variant="danger">
-                        {update.error === 'timeout'
-                            // Coolify puts nothing back by itself: what is there is to be seen in its panel.
-                            ? interpolate(t.runnerUpdateTimeout, { to: update.to })
-                            : interpolate(t.runnerUpdateFailed, { to: update.to, from: update.from, why: update.error === 'pull' ? t.runnerUpdateError_pull : update.error === 'unhealthy' ? t.runnerUpdateError_unhealthy : t.runnerUpdateError_start })}
-                    </Alert>
+                    <Alert variant="danger">{failedUpdateMessage(t, update)}</Alert>
                 )}
                 {newer && !running && !asking && (
                     // CR-042: the update only when there is one; how it went shows only while it goes on (or if it failed).

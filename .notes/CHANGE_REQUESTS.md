@@ -73,7 +73,7 @@
 | [CR-067](#cr-067--gli-agenti-di-un-workflow-nella-chat-mentre-lavorano) | Gli agenti di un workflow nella chat, mentre lavorano | Media | CR-057, CR-064 | ✅ rilasciata (0.81.0) |
 | [CR-068](#cr-068--gli-agenti-di-un-workflow-nella-chat-in-tempo-reale-e-in-diretta) | Gli agenti di un workflow nella chat, in tempo reale e in diretta | Media | CR-067, CR-056, CR-057 | ✅ rilasciata (0.82.0) |
 | [CR-069](https://github.com/sherpadvisorylab/llmnative-agentico/issues/53) | Costi reali e costi non reali (abbonamenti) separati | Media | CR-036, CR-068 | ✅ |
-| [CR-066](#cr-066--gli-aggiornamenti-disponibili-nellintestazione-delle-impostazioni) | Gli aggiornamenti disponibili nell'intestazione delle impostazioni | Media | runner 2.5 (aggiornamento da sé) | ⬜ |
+| [CR-066](#cr-066--gli-aggiornamenti-disponibili-nellintestazione-delle-impostazioni) | Gli aggiornamenti disponibili nell'intestazione delle impostazioni | Media | runner 2.5 (aggiornamento da sé) | ✅ |
 | [CR-065](#cr-065--la-select-dei-modelli-raggruppata-esportata-per-le-app) | La select dei modelli raggruppata, esportata per le app | Media | CR-042 | ✅ |
 
 ---
@@ -170,7 +170,7 @@ developer e reviewer la lavorano. Sembra che il pulsante non abbia fatto nulla. 
 
 ## CR-066 — Gli aggiornamenti disponibili nell'intestazione delle impostazioni
 
-**Stato:** ⬜ todo · Issue #49
+**Stato:** ✅ rilasciata il 16/12/2026 (0.86.0) · Issue #49
 **Priorità:** Media
 **Dipende da:** l'aggiornamento da sé del runner (runner 2.5), `runnerUpdates`
 
@@ -185,13 +185,16 @@ aggiornare, passa inosservato. Visto nella prova di Playbook #4, aggiornando il 
 - "Aggiorna tutto" uno alla volta, con lo stato di ognuno; un fallito resta in lista con il motivo.
 - Fonti: i runner che l'utente può aggiornare; lista estendibile (es. pacchetti).
 - Solo ciò che l'utente può aggiornare; i18n; documentazione; test.
+- Il pulsante sta nella riga sotto il titolo (`header` del `Modal`), accanto a organizzazione e progetto: il `Modal`
+  del framework non ha uno spazio per azioni nella riga del titolo.
 
 ### Checklist
-- [ ] Fonte degli aggiornamenti (runner) e permessi
-- [ ] Pulsante e menu nell'intestazione
-- [ ] Aggiorna tutto in sequenza, con gli esiti
-- [ ] i18n, documentazione, test
-- [ ] Rilascio
+- [x] Fonte degli aggiornamenti (runner) e permessi
+- [x] Pulsante e menu nell'intestazione
+- [x] Aggiorna tutto in sequenza, con gli esiti
+- [x] i18n, documentazione, test
+- [x] Rilascio 0.86.0
+- [ ] Verifica a schermo con un aggiornamento disponibile (alla prossima immagine di playbook-runner)
 
 ## CR-065 — La select dei modelli raggruppata, esportata per le app
 

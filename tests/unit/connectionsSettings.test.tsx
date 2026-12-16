@@ -293,17 +293,19 @@ describe('the settings on the server of Agentico', () => {
 
     it('while a runner updates, its restart (the proxy answers 502) is not shown as an error; once done, nothing is left (CR-042)', async () => {
         const base = { agentImage: 'x', updatable: true, load: { chats: 0, answering: 0, completions: 0, maxChats: 4 }, machine: { totalBytes: 1, availableBytes: 1, cpus: 2 }, tenants: [] };
-        const answers: Array<() => unknown> = [
-            // CR-039: the section of the runner reads its state first (online, version).
-            () => ({ ...base, version: '2.5.0', update: { status: 'running', from: '2.5.0', to: '2.6.0', at: '2026-12-03T18:10:00Z' } }),
-            () => ({ ...base, version: '2.5.0', update: { status: 'running', from: '2.5.0', to: '2.6.0', at: '2026-12-03T18:10:00Z' } }),
-            () => { throw new Error('http-502'); },
-            () => ({ ...base, version: '2.6.0', update: { status: 'done', from: '2.5.0', to: '2.6.0', at: '2026-12-03T18:11:00Z' } }),
-        ];
+        const running = () => ({ ...base, version: '2.5.0', update: { status: 'running', from: '2.5.0', to: '2.6.0', at: '2026-12-03T18:10:00Z' } });
+        // CR-039/CR-066: the section, the sheet and the updates of the header read it while it updates; once the sheet
+        // shows it, the runner restarts (502) and then answers on the new release.
+        let after: Array<() => unknown> | null = null;
         let read = 0;
+        const answer = () => {
+            read += 1;
+            if (!after) return running();
+            return (after.length > 1 ? after.shift()! : after[0])();
+        };
         const backend = backendFor({ user: { id: 'bea' }, role: 'platform', project: 'cms' }, {
             runner: true,
-            server: { connectRunner: () => ({ platform: { status: async () => answers[Math.min(read++, answers.length - 1)]() } }) as never },
+            server: { connectRunner: () => ({ platform: { status: async () => answer() } }) as never },
         });
         render(<Open />, { wrapper: wrap({ backend, hidden: ['defaultModel', 'reasoning', 'providers', 'chatTitles', 'threadEvents'] }) });
         fireEvent.click(screen.getByText('open'));
@@ -312,6 +314,8 @@ describe('the settings on the server of Agentico', () => {
         fireEvent.click(within(dialog).getByText('Connections'));
         fireEvent.click(await within(dialog).findByRole('button', { name: /Runner · Runner/ }));
         expect(await screen.findByText(/Updating from 2.5.0 to 2.6.0/)).toBeInTheDocument();
+        const before = read;
+        after = [() => { throw new Error('http-502'); }, () => ({ ...base, version: '2.6.0', update: { status: 'done', from: '2.5.0', to: '2.6.0', at: '2026-12-03T18:11:00Z' } })];
         // Watched all along: the error would show between the 502 and the next read, then go.
         let shown = false;
         const watch = new MutationObserver(() => { if (/does not answer/.test(document.body.textContent ?? '')) shown = true; });
@@ -319,7 +323,7 @@ describe('the settings on the server of Agentico', () => {
         await waitFor(() => expect(screen.queryByText(/Updating from 2.5.0 to 2.6.0/)).toBeNull(), { timeout: 12_000 });
         watch.disconnect();
         expect(screen.queryByText('Updated from 2.5.0 to 2.6.0.')).toBeNull();
-        expect(read).toBeGreaterThanOrEqual(4);
+        expect(read - before).toBeGreaterThanOrEqual(2);
         expect(shown).toBe(false);
     }, 20_000);
 });

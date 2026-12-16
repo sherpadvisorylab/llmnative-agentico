@@ -18,6 +18,7 @@ import { AgenticoActivityView, AgenticoOverview, AgenticoReviewQueue } from './A
 import { AgenticoGuidelinesTab } from './AgenticoGuidelines';
 import { AgenticoProjects } from './AgenticoProjects';
 import { AgenticoChatsTab, type AgenticoChatsState } from './AgenticoChats';
+import { AgenticoUpdatesMenu, useAgenticoUpdates } from './AgenticoUpdates';
 import type { AgenticoCurrency } from './activityFormat';
 
 /** Whether the modal has anything to show: a setting the person changes, the subagents, tools and pages (CR-023), or the connectors. */
@@ -66,6 +67,9 @@ export function AgenticoSettingsModal() {
     // The Chat tab says whether something changed and how to save it (the Save of the foot).
     const [chatsState, setChatsState] = useState<AgenticoChatsState | null>(null);
     const client = backend?.activity;
+    // CR-066: the updates available (the runners the person administers), in the header; the runner a row opens.
+    const { updates, reload: reloadUpdates } = useAgenticoUpdates(isOpen ? backend : undefined, me);
+    const [runnerToOpen, setRunnerToOpen] = useState<string | undefined>(undefined);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -113,7 +117,7 @@ export function AgenticoSettingsModal() {
         }]),
     ] : [];
     const workspace: Entry[] = [
-        ...(backend && me ? [{ id: 'connections' as const, label: t.connectionsTab, node: <AgenticoConnectionsTab backend={backend} me={me} onStack={setStacked} {...(connections ? { cloud: connections } : {})} {...(shown.length > 0 ? { onOpenChats: () => goTo('chats') } : {})} /> }] : []),
+        ...(backend && me ? [{ id: 'connections' as const, label: t.connectionsTab, node: <AgenticoConnectionsTab backend={backend} me={me} onStack={setStacked} {...(connections ? { cloud: connections } : {})} {...(shown.length > 0 ? { onOpenChats: () => goTo('chats') } : {})} {...(runnerToOpen ? { openRunner: runnerToOpen } : {})} onRunnerOpened={() => setRunnerToOpen(undefined)} /> }] : []),
         ...(backend && me && (me.administers?.memories ?? me.role === 'platform') ? [{ id: 'memory' as const, label: t.memoryTab, node: <AgenticoMemoryTab backend={backend} onStack={setStacked} keyCopy={!!me.memoryKeyCopy} /> }] : []),
         ...(backend && me && !member ? [{
             id: 'projects' as const,
@@ -159,11 +163,26 @@ export function AgenticoSettingsModal() {
     const context = me?.organization && projectName
         ? interpolate(t.panelContext, { organization: me.organization, project: projectName })
         : me?.organization ?? projectName;
+    // CR-066: under the title, next to where the person works; nothing when there is no update.
+    const updatesMenu = updates.length > 0 ? (
+        <AgenticoUpdatesMenu
+            updates={updates}
+            onChanged={reloadUpdates}
+            onOpen={(update) => {
+                if (update.target.kind !== 'runner') return;
+                setRunnerToOpen(update.target.id);
+                goTo('connections');
+            }}
+        />
+    ) : null;
+    const header = updatesMenu
+        ? <span className="flex flex-wrap items-center gap-x-3 gap-y-1">{context && <span>{context}</span>}{updatesMenu}</span>
+        : context;
 
     return (
         <Modal
             title={t.panelTitle}
-            {...(context ? { header: context } : {})}
+            {...(header ? { header } : {})}
             position="right"
             size="2xl"
             stackedBehind={stacked}

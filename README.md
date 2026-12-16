@@ -134,6 +134,11 @@ const backend = useMemo(() => createAgenticoBackend({ baseUrl: '/api/agentico', 
   API keys run on the runner), *Add a runner* (installed over SSH or by hand, or connected by approving the request on
   the runner: the platform key sees only the organizations it made or was granted, runner 2.0; before CR-031 the
   namespaces of the project, runner 1.2).
+- **Updates** (CR-066): under the title of the settings, **Update all** with the number of the updates available, only
+  when there is one: a row per runner the person administers that updates by itself (from → to, *Update*, its name opens
+  its sheet); *Update all* runs them one at a time, a failed one stays with its reason. `useAgenticoUpdates(backend, me)`
+  and `AgenticoUpdatesMenu` for a page of the app; an `AgenticoUpdate` (`run()` resolving with the outcome) adds rows
+  of another source.
 - **Memory**: supermemory (API address, MCP server, key) of the organization; each person reads and writes the memory
   of their project (`/ns/<organization>:<project>`; before CR-031 `/ns/<namespace>`).
 - **Projects**: each organization of the app, its runner and its memory, and the projects the app gives (`projects`);

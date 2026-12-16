@@ -386,6 +386,13 @@ export interface AgenticoDict {
     runnerImageOf: string;
     runnerUpdateBox: string;
     runnerUpdateButton: string;
+    /** CR-066: the updates available in the header of the settings. */
+    updatesAll: string;
+    updatesAllCount: string;
+    updatesTitle: string;
+    updatesRunner: string;
+    updatesOpen: string;
+    updatesRunning: string;
     runnerWorkersTitle: string;
     runnerWorkersHelp: string;
     runnerWorkersMachine: string;
