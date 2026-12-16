@@ -368,6 +368,10 @@ export interface AgenticoDict {
     modelEffortOfModel: string;
     modelEffortSaved: string;
     modelEffortNone: string;
+    modelEffortSearch: string;
+    modelEffortNoMatch: string;
+    modelEffortAdd: string;
+    modelEffortRemove: string;
     connDefaultTitle: string;
     connDefaultHelp: string;
     connDefaultNone: string;

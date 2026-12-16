@@ -272,7 +272,7 @@ interface AgenticoContextValue {
      * startManualEntry/ManualEntryRunner) quando l'orchestratore stesso non riesce a partire:
      * senza sapere il target, quel bottone non potrebbe offrire altro che il messaggio generico
      * di fallback dell'orchestratore (non un vero handoff, non può indovinare l'intento). */
-    startOrchestrator: (goal: string, options?: { extraDestinations?: ResultDestination[]; attachments?: File[]; model?: string; scopedSubagentId?: string }) => void;
+    startOrchestrator: (goal: string, options?: { extraDestinations?: ResultDestination[]; attachments?: File[]; model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max'; scopedSubagentId?: string }) => void;
     /** Destinazioni scoped alla pagina che ha avviato l'ultimo startOrchestrator() con
      * `options.extraDestinations` — catturate da OrchestratorRunner al momento dell'handoff e
      * inoltrate al SubagentRunner che monta, insieme a `pendingGoal`. `undefined` per i
@@ -284,6 +284,8 @@ interface AgenticoContextValue {
     /** Modello scelto dall'utente nel composer "starter", prima ancora che esista una sessione
      * useAgent — catturato da OrchestratorRunner al mount, insieme a `pendingGoal`. */
     pendingModel: string | undefined;
+    /** CR-065: the effort chosen in the composer of a new chat, for the chat it starts. */
+    pendingReasoning: 'low' | 'medium' | 'high' | 'max' | undefined;
     /** Vedi PendingCarryOver — catturato da OrchestratorRunner al mount insieme a pendingGoal,
      * `null` quando startOrchestrator() non ha trovato nessun task da continuare. */
     pendingCarryOver: PendingCarryOver | null;
@@ -399,9 +401,9 @@ interface AgenticoContextValue {
      * task. `taskId` keeps one task per entity (start it again = the same task); `openingMessage`
      * is shown as the first message of the person and given to the first turn, with its `attachments` and the `model`
      * the person chose (CR-061). */
-    startSubagent: (subagentId: string, params: Record<string, unknown>, options?: { taskId?: string; openingMessage?: string; attachments?: File[]; model?: string }) => void;
+    startSubagent: (subagentId: string, params: Record<string, unknown>, options?: { taskId?: string; openingMessage?: string; attachments?: File[]; model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max' }) => void;
     /** Present = a startSubagent() is pending, read by Agentico.tsx to mount its SubagentRunner. */
-    pendingStart: { subagentId: string; params: Record<string, unknown>; taskId?: string; openingMessage?: string; attachments?: File[]; model?: string } | null;
+    pendingStart: { subagentId: string; params: Record<string, unknown>; taskId?: string; openingMessage?: string; attachments?: File[]; model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max' } | null;
     /** Changes at every startSubagent() — React `key` of that SubagentRunner. */
     startRunId: string | null;
 }
@@ -486,6 +488,7 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
     const [pendingExtraDestinations, setPendingExtraDestinations] = useState<ResultDestination[] | undefined>(undefined);
     const [pendingAttachments, setPendingAttachments] = useState<File[] | undefined>(undefined);
     const [pendingModel, setPendingModel] = useState<string | undefined>(undefined);
+    const [pendingReasoning, setPendingReasoning] = useState<'low' | 'medium' | 'high' | 'max' | undefined>(undefined);
     // Cambia a ogni conversazione orchestratore avviata per davvero (ramo "else" sotto) — usato
     // come React `key` sull'elemento <OrchestratorRunner> (vedi Agentico.tsx), cosi un nuovo
     // startOrchestrator() smonta e rimonta un'istanza FRESCA invece di riusare quella precedente.
@@ -640,7 +643,7 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
         ? uniqueAnchoredSubagentIds[0]
         : (uniqueAnchoredSubagentIds.length === 0 ? (lastPageContextEntry?.card?.subagentId ?? null) : null);
 
-    const startOrchestrator = useCallback((goal: string, options?: { extraDestinations?: ResultDestination[]; attachments?: File[]; model?: string; scopedSubagentId?: string }) => {
+    const startOrchestrator = useCallback((goal: string, options?: { extraDestinations?: ResultDestination[]; attachments?: File[]; model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max'; scopedSubagentId?: string }) => {
         openPanel();
         const current = taskRef.current;
         // The main chat is open: the request goes on there (OrchestratorRunner sends it).
@@ -665,6 +668,7 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
         setPendingExtraDestinations(options?.extraDestinations);
         setPendingAttachments(options?.attachments);
         setPendingModel(options?.model);
+        setPendingReasoning(options?.reasoning);
         setPendingScopedSubagentId(options?.scopedSubagentId);
         setOrchestratorRunId(crypto.randomUUID());
     }, [openPanel, scopedSubagentId]);
@@ -683,6 +687,8 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
             scopeId, subagentId, entityId, params, title,
             history: snap.history,
             activity: [...(current.precedingActivity ?? []), ...snap.activity],
+            // CR-065: the effort chosen for the chat.
+            ...(snap.reasoning ? { reasoning: snap.reasoning } : {}),
             // The destination that wrote the entity: done when the chat is reopened.
             ...(destinationId ? { applied: [destinationId] } : {}),
         });
@@ -733,10 +739,10 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
         setResumeWithAIRunId(crypto.randomUUID());
     }, []);
 
-    const [pendingStart, setPendingStart] = useState<{ subagentId: string; params: Record<string, unknown>; taskId?: string; openingMessage?: string; attachments?: File[]; model?: string } | null>(null);
+    const [pendingStart, setPendingStart] = useState<{ subagentId: string; params: Record<string, unknown>; taskId?: string; openingMessage?: string; attachments?: File[]; model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max' } | null>(null);
     const [startRunId, setStartRunId] = useState<string | null>(null);
 
-    const startSubagent = useCallback((subagentId: string, params: Record<string, unknown>, options?: { taskId?: string; openingMessage?: string; attachments?: File[]; model?: string }) => {
+    const startSubagent = useCallback((subagentId: string, params: Record<string, unknown>, options?: { taskId?: string; openingMessage?: string; attachments?: File[]; model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max' }) => {
         openPanel();
         setPendingStart({ subagentId, params, ...options });
         setStartRunId(crypto.randomUUID());
@@ -758,13 +764,13 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
             pageContext, pageContextCard, setPageContext, scopedSubagentId, pendingScopedSubagentId,
             componentAnchors, anchoredUserMessages, registerComponentAnchor,
             openPanel, pendingExtraDestinations, pendingFollowUp,
-            pendingAttachments, pendingModel, orchestratorRunId, pendingCarryOver, commitEntityChat,
+            pendingAttachments, pendingModel, pendingReasoning, orchestratorRunId, pendingCarryOver, commitEntityChat,
             resumeEntityChat, pendingResume, resumeRunId, dismissForeignTask, closeCurrentTask, inSession,
             pendingManualEntry, manualEntryRunId, startManualEntry,
             pendingResumeWithAI, resumeWithAIRunId, resumeWithAI,
             startSubagent, pendingStart, startRunId,
         }),
-        [scope, route, routing, chatAgentsOff, slashChoice, person, threadEvents, compose, draft, task, isOpen, openTask, closeTask, toggleOpen, pendingGoal, startOrchestrator, pageContext, pageContextCard, setPageContext, scopedSubagentId, pendingScopedSubagentId, componentAnchors, anchoredUserMessages, registerComponentAnchor, openPanel, pendingExtraDestinations, pendingFollowUp, pendingAttachments, pendingModel, orchestratorRunId, pendingCarryOver, commitEntityChat, resumeEntityChat, pendingResume, resumeRunId, dismissForeignTask, closeCurrentTask, inSession, pendingManualEntry, manualEntryRunId, startManualEntry, pendingResumeWithAI, resumeWithAIRunId, resumeWithAI, startSubagent, pendingStart, startRunId],
+        [scope, route, routing, chatAgentsOff, slashChoice, person, threadEvents, compose, draft, task, isOpen, openTask, closeTask, toggleOpen, pendingGoal, startOrchestrator, pageContext, pageContextCard, setPageContext, scopedSubagentId, pendingScopedSubagentId, componentAnchors, anchoredUserMessages, registerComponentAnchor, openPanel, pendingExtraDestinations, pendingFollowUp, pendingAttachments, pendingModel, pendingReasoning, orchestratorRunId, pendingCarryOver, commitEntityChat, resumeEntityChat, pendingResume, resumeRunId, dismissForeignTask, closeCurrentTask, inSession, pendingManualEntry, manualEntryRunId, startManualEntry, pendingResumeWithAI, resumeWithAIRunId, resumeWithAI, startSubagent, pendingStart, startRunId],
     );
 
     return (

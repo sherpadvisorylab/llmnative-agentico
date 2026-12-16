@@ -207,6 +207,63 @@ inserts `/name ` and the message reaches the executor's turn as plain `text` (`"
 Agentico gives it no meaning. The commands live in the composer, so none are offered while docked
 questions take its place.
 
+### Model picker (CR-065)
+
+The menu of the panel that picks a model (and its effort), for the pages of the app: the models grouped by where they
+run (a runner, the Cloud) and by provider, under two fixed headers.
+
+```tsx
+import { ModelEffortField, ModelEffortPicker, createAgenticoBackend, useCloudModelGroups } from '@llmnative/agentico';
+
+const backend = createAgenticoBackend({ baseUrl: '/api/agentico/acme' });
+const store = useMemo(() => backend.connections(), [backend]);
+// The Cloud connections of the organization, a group per provider (`null` while read). The value of a model is
+// `provider/model`; `modelValue` maps it to the app's own reference.
+const groups = useCloudModelGroups(store, { modelValue: (provider, model) => `${modelsDevKey(provider)}/${model}` });
+
+// A pill (a card, a toolbar): model and effort.
+<ModelEffortPicker groups={groups ?? []} value={value} onChange={setValue} placeholder="Default" />
+```
+
+`effort={false}` picks the model alone: no effort at the foot of the menu, none in the pill nor in the value.
+`cloudModelGroups(store, { where, modelValue?, providerLabel? })` is the same without React.
+
+With more than `SEARCH_FROM` (8) models the menu has a search on top (by model or provider; Enter picks the first;
+`searchable` forces it on or off). `multiple` chooses more models in order (`value.models`, the first that runs wins):
+a click adds one at the end or takes it away, a field shows them as numbered chips (`max` caps them). `effortDefault`
+names no effort ("As its skill"), `noneLabel` adds a first item that chooses no model.
+
+**In a form.** `ModelEffortFormField` is a field of the framework's `Form`: the model (or the array of the models) in
+the record at `name`, the effort at `effortName`; the form saves and sends it as its other fields.
+
+```tsx
+<Form path="agents/a1">
+    <ModelEffortFormField name="models" effortName="reasoning" multiple label="Models" groups={groups} placeholder="As its skill" effortDefault="As its skill" />
+</Form>
+```
+
+`required` takes part in the validation of the form: left empty, the form is not saved and the field shows the error.
+`ModelEffortField` is the same field controlled by the app, outside the record (label, a trigger as wide as the other fields, the error in place of the feedback), controlled by the app, which
+gives its value to the record it sends and says the error of a required field left empty:
+
+```tsx
+const [model, setModel] = useState<string>();
+const [error, setError] = useState<string>();
+
+<Form controller={form} appearance="empty" onSubmit={({ record }) => {
+    if (!model) { setError('Choose a model'); return false; }
+    return start({ ...record, model });
+}}>
+    <ModelEffortField label="Model" required effort={false} groups={groups ?? []} value={model ? { model } : {}}
+        onChange={(next) => { setModel(next.model); setError(undefined); }} placeholder="Choose a model" error={error} />
+</Form>
+```
+
+**In the chat.** The composer of the chat uses the same picker (`ChatModelPicker`, through the framework's
+`Chatbot.modelPicker`): the models of the chat with their groups, badges and prices, and the effort of that chat at
+the foot of the menu. The effort chosen there is the chat's: it comes before the project's and the settings', and is
+saved and resumed with the chat. "Default" goes back to the project's.
+
 ## Development
 
 ```bash

@@ -5,7 +5,6 @@
 // above the table (the Budgets page is gone: the budgets are of the projects, the key limits in Connections).
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-    AI_PROVIDER_DESCRIPTORS,
     ActionButton,
     Alert,
     Autocomplete,
@@ -42,7 +41,7 @@ import { useAgenticoI18n } from '../i18n';
 import { currencyCode, fromUsd, money, reasonOf, toUsd } from './activityFormat';
 import { nameOfHost } from './hostName';
 import { SaveFooter, useDirty } from './saveState';
-import { ModelEffortPicker, useEffortLabel, type ModelEffortGroup, type ModelEffortValue } from './ModelEffortPicker';
+import { ModelEffortPicker, cloudModelName, cloudProviderLabel, useEffortLabel, type ModelEffortGroup, type ModelEffortValue } from './ModelEffortPicker';
 import { runnerProvider } from './AgenticoConnectionsSettings';
 import { getSubagentRegistry } from '../domain/subagentRegistry';
 
@@ -68,9 +67,7 @@ const placeOfKey = (key: string): MemoryPlace => {
     const at = key.indexOf(READS_SPLIT);
     return { memoryId: key.slice(0, at), namespace: key.slice(at + 1) };
 };
-const cloudLabel = (id: string) => AI_PROVIDER_DESCRIPTORS.find((descriptor) => descriptor.id === id)?.label ?? id;
-/** A model of the Cloud is `provider:model` (or the model alone); its name is what follows. */
-const cloudModelName = (id: string) => (id.includes(':') ? id.slice(id.indexOf(':') + 1) : id);
+const cloudLabel = cloudProviderLabel;
 const pctOf = (spent: number, limit?: number) => (limit === undefined ? undefined : limit > 0 ? Math.round((spent / limit) * 100) : spent > 0 ? 100 : 0);
 const barVariant = (pct: number) => (pct >= 100 ? 'danger' : pct >= 80 ? 'warning' : 'success');
 

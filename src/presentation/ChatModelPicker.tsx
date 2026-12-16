@@ -1,0 +1,60 @@
+// CR-065: the menu of the models in the composer of the chat is the picker of Agentico (framework CR-169,
+// `Chatbot.modelPicker`): the models of the chat as before (their groups, badges and prices), the effort of the chat
+// at its foot. The effort chosen here is the chat's: before the project's and the settings'.
+import React, { useMemo } from 'react';
+import { formatModelPrice, isFreeModelOption, useI18n, type ChatbotModelOption } from '@llmnative/react';
+import { ModelEffortPicker, type AgenticoEffort, type ModelEffortGroup } from './ModelEffortPicker';
+
+/** The class of the trigger of the models in the composer (as the menu of `Chatbot`). */
+const COMPOSER_TRIGGER = 'inline-flex h-7 max-w-[180px] items-center gap-1 truncate rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground';
+
+/** The options of the models of a chat as groups of the picker: in the order each group first appears, the ungrouped first. */
+export function chatModelGroups(options: readonly ChatbotModelOption[], priceMissing: string): ModelEffortGroup[] {
+    const groups: ModelEffortGroup[] = [];
+    for (const option of options) {
+        const id = option.group ?? '';
+        let group = groups.find((candidate) => candidate.id === id);
+        if (!group) {
+            group = { id, label: option.group ?? '', models: [], ...(option.groupBadge ? { badge: { label: option.groupBadge.label, ...(option.groupBadge.variant ? { variant: option.groupBadge.variant } : {}) } } : {}) };
+            if (id) groups.push(group); else groups.unshift(group);
+        }
+        if (!group.badge && option.groupBadge) group.badge = { label: option.groupBadge.label, ...(option.groupBadge.variant ? { variant: option.groupBadge.variant } : {}) };
+        group.models.push({
+            value: option.value,
+            label: option.label,
+            ...(option.pricing ? { hint: `$${formatModelPrice(option.pricing.input)} / $${formatModelPrice(option.pricing.output)}` } : option.pricing === null ? { hint: priceMissing } : {}),
+            ...(isFreeModelOption(option) ? { highlight: true } : {}),
+        });
+    }
+    return groups;
+}
+
+export function ChatModelPicker({ models, model, onModelChange, reasoning, onReasoningChange, placeholder }: {
+    models: readonly ChatbotModelOption[];
+    model: string;
+    onModelChange: (model: string) => void;
+    reasoning: AgenticoEffort | undefined;
+    onReasoningChange: (reasoning: AgenticoEffort | undefined) => void;
+    placeholder: string;
+}) {
+    const prompt = useI18n('prompt');
+    const groups = useMemo(() => chatModelGroups(models, prompt.modelPriceNotFound), [models, prompt.modelPriceNotFound]);
+    if (models.length === 0) return null;
+    return (
+        <ModelEffortPicker
+            groups={groups}
+            value={{ ...(model ? { model } : {}), ...(reasoning ? { reasoning } : {}) }}
+            onChange={(next) => {
+                if ((next.model ?? '') !== model && next.model) onModelChange(next.model);
+                if (next.reasoning !== reasoning) onReasoningChange(next.reasoning);
+            }}
+            placeholder={placeholder}
+            labelOf={(value) => models.find((option) => option.value === value)?.label}
+            icon="cpu"
+            triggerClassName={COMPOSER_TRIGGER}
+            placement="top"
+            position="start"
+            searchable
+        />
+    );
+}

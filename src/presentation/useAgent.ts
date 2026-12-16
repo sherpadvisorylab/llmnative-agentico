@@ -14,7 +14,7 @@
 // "riprova con questo markup") e il modello può invocare i tool dell'agente (getTools) con i
 // parametri che l'utente ha suggerito, invece di dover essere ririchiamato da zero dal
 // chiamante. Il loop tool_use → execute → continua è interamente interno a questo hook.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { parseAIModelRef, PromptUtils, useAIProviderRegistry } from '@llmnative/react';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import { useAgenticoHarness } from './harnessContext';
@@ -130,6 +130,9 @@ export interface AgentControlState {
     modelsLoading:    boolean;
 }
 
+/** CR-065: the effort of a chat. */
+export type ChatEffort = 'low' | 'medium' | 'high' | 'max';
+
 export interface UseAgentResult<TParams, TResult> extends AgentControlState {
     running: boolean;
     error:   string | null;
@@ -196,7 +199,7 @@ export interface UseAgentResult<TParams, TResult> extends AgentControlState {
      * `seed.activity` cosi un sendMessage() successivo continui esattamente come se la
      * conversazione non fosse mai stata interrotta. `params` deve avere la stessa forma con cui
      * la sessione originale era stata avviata (lo stesso TParams grezzo salvato nello snapshot). */
-    resume: (params: TParams, seed: { history: AIConversationTurn[]; activity: AgentActivityEntry[] }) => Promise<TResult | null>;
+    resume: (params: TParams, seed: { history: AIConversationTurn[]; activity: AgentActivityEntry[]; reasoning?: ChatEffort }) => Promise<TResult | null>;
     /** Esegue direttamente il fallback deterministico dell'agente, bypassando l'AI — per il
      * bottone "Continua senza AI" mostrato accanto a "Riprova" quando la chiamata al modello
      * fallisce (rete/provider giù, non una risposta non valida: quel caso ricade già da solo
@@ -215,7 +218,10 @@ export interface UseAgentResult<TParams, TResult> extends AgentControlState {
      * un valore memoizzato: deve leggere `sessionRef`/`activity` correnti al momento della
      * chiamata (tipicamente un click su Salva, molto dopo l'ultimo turno), mai una chiusura
      * stantia catturata al mount. */
-    snapshot: () => { history: AIConversationTurn[]; activity: AgentActivityEntry[] } | null;
+    snapshot: () => { history: AIConversationTurn[]; activity: AgentActivityEntry[]; reasoning?: ChatEffort } | null;
+    /** CR-065: the effort chosen for this chat (its composer); none: the project's, else the settings'. */
+    reasoning: ChatEffort | undefined;
+    setReasoning: (reasoning: ChatEffort | undefined) => void;
     /** CR-016: back to a message of the person (by its entry id) and sent again, as it was or edited
      * (`text`). Everything after it goes, from the chat and from the history of the model. */
     rewind: (entryId: string, text?: string) => Promise<TResult | null>;
@@ -245,7 +251,7 @@ export interface UseAgentResult<TParams, TResult> extends AgentControlState {
 /** Solo la fetta di UseAgentResult che serve a un consumer del pannello globale (Agentico.tsx)
  * per continuare una conversazione già avviata da run() — TParams non compare in nessuno dei
  * membri qui sotto, quindi `never` è innocuo. */
-export type AgentConversation<TResult> = Pick<UseAgentResult<never, TResult>, 'canContinue' | 'remote' | 'remoteModels' | 'alongside' | 'catalogGroup' | 'running' | 'error' | 'activity' | 'sendMessage' | 'stop' | 'runFallback' | 'snapshot' | 'answerQuestions' | 'cardAction' | 'updateCard' | 'offersFallback' | 'rewind' | 'canRewind' | 'rewindable' | 'executorAttachments'>;
+export type AgentConversation<TResult> = Pick<UseAgentResult<never, TResult>, 'canContinue' | 'remote' | 'remoteModels' | 'alongside' | 'catalogGroup' | 'running' | 'error' | 'activity' | 'sendMessage' | 'stop' | 'runFallback' | 'snapshot' | 'answerQuestions' | 'cardAction' | 'updateCard' | 'offersFallback' | 'rewind' | 'canRewind' | 'rewindable' | 'executorAttachments' | 'reasoning' | 'setReasoning'>;
 
 /** The entries of a reopened chat: what was still running stopped, what was streaming done. */
 export function settleActivity(activity: AgentActivityEntry[]): AgentActivityEntry[] {
@@ -383,8 +389,9 @@ export function useAgent<TParams, TContext, TResult>(
             return (at >= 0 ? log.slice(0, at) : log).filter((entry) => entry.status !== 'running');
         },
         ...(options.agent ? { agent: options.agent } : {}),
-        // The effort the person chose for their chats comes before the project's (the chat only).
-        ...(options.agent === 'chat' ? { reasoning: () => settingsRef.current.reasoning } : {}),
+        // CR-065: the effort chosen for this chat first; then the one the person chose for their chats, before the
+        // project's (the chat only).
+        reasoning: () => chatReasoningRef.current ?? (options.agent === 'chat' ? settingsRef.current.reasoning : undefined),
     }) : undefined), [definition, harness, options.agent]); // eslint-disable-line react-hooks/exhaustive-deps
     // An agent with an executor of its own alongside the AI catalog offers the models of the harness too (the
     // subscriptions on the runner): a turn on one of them goes to the harness, with the brief, tools and parsing of
@@ -426,6 +433,13 @@ export function useAgent<TParams, TContext, TResult>(
     // last pick even within the same render.
     const [remoteModels, setRemoteModels] = useState<UseAgentResult<TParams, TResult>['remoteModels']>([]);
     const [remoteModel, setRemoteModelState] = useState('');
+    // CR-065: the effort the person chose for this chat, read in the turn (a ref: the turn may start before a render).
+    const [chatReasoning, setChatReasoningState] = useState<ChatEffort | undefined>(undefined);
+    const chatReasoningRef = useRef<ChatEffort | undefined>(undefined);
+    const setReasoning = useCallback((next: ChatEffort | undefined) => {
+        chatReasoningRef.current = next;
+        setChatReasoningState(next);
+    }, []);
     const remoteModelRef = useRef('');
     const setRemoteModel = (model: string) => {
         remoteModelRef.current = model;
@@ -692,7 +706,8 @@ export function useAgent<TParams, TContext, TResult>(
         // CR-012: how much the model reasons on this provider, on every request of the turn.
         const turnRef = overrideModel ? parseAIModelRef(overrideModel) : ref;
         // CR-022: else how much the settings of Agentico say.
-        const level = (turnRef && sessionRef.current ? executor?.catalogReasoning?.(sessionRef.current.params, turnRef.provider) : undefined) ?? settingsRef.current.reasoning;
+        // CR-065: the effort chosen for this chat comes first.
+        const level = chatReasoningRef.current ?? (turnRef && sessionRef.current ? executor?.catalogReasoning?.(sessionRef.current.params, turnRef.provider) : undefined) ?? settingsRef.current.reasoning;
         const reasoning = level ? { reasoning: level } : {};
         const session = sessionRef.current;
         if (!session) { setError(labelsRef.current.noActiveSession); return null; }
@@ -1109,8 +1124,10 @@ export function useAgent<TParams, TContext, TResult>(
         }
     };
 
-    const resume = async (params: TParams, seed: { history: AIConversationTurn[]; activity: AgentActivityEntry[] }): Promise<TResult | null> => {
+    const resume = async (params: TParams, seed: { history: AIConversationTurn[]; activity: AgentActivityEntry[]; reasoning?: ChatEffort }): Promise<TResult | null> => {
         if (runningRef.current) { setError(labelsRef.current.requestInProgress); return null; }
+        // CR-065: the effort of the chat, as it was saved.
+        setReasoning(seed.reasoning);
         runningRef.current = true;
         setError(null);
         // A chat saved while a turn ran (and left: the page reloaded, the server went away) shows that turn as
@@ -1298,8 +1315,8 @@ export function useAgent<TParams, TContext, TResult>(
     // letta però solo quando qualcuno la invoca davvero (un salvataggio, evento raro innescato
     // dall'utente, non un percorso caldo): niente da memoizzare, il costo di ricrearla ad ogni
     // render è trascurabile.
-    const snapshot = (): { history: AIConversationTurn[]; activity: AgentActivityEntry[] } | null => (
-        sessionRef.current ? { history: sessionRef.current.history, activity } : null
+    const snapshot = (): { history: AIConversationTurn[]; activity: AgentActivityEntry[]; reasoning?: ChatEffort } | null => (
+        sessionRef.current ? { history: sessionRef.current.history, activity, ...(chatReasoningRef.current ? { reasoning: chatReasoningRef.current } : {}) } : null
     );
 
     return {
@@ -1321,6 +1338,7 @@ export function useAgent<TParams, TContext, TResult>(
             : setSelectedModel,
         modelsByProvider: offeredCatalog, modelsLoading, running, error, canContinue, remote, remoteModels, alongside,
         ...(executor?.catalogGroup ? { catalogGroup: executor.catalogGroup } : {}),
+        reasoning: chatReasoning, setReasoning,
         activity, run, resume, sendMessage, note, absorb, stop, runFallback, snapshot, answerQuestions, cardAction, updateCard, rewind, canRewind, rewindable, executorAttachments,
         // CR-015: whether "Continue without AI" is offered when the model fails.
         offersFallback: definition.offersFallback !== false,

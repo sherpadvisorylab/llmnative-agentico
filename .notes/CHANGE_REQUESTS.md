@@ -74,7 +74,7 @@
 | [CR-068](#cr-068--gli-agenti-di-un-workflow-nella-chat-in-tempo-reale-e-in-diretta) | Gli agenti di un workflow nella chat, in tempo reale e in diretta | Media | CR-067, CR-056, CR-057 | ✅ rilasciata (0.82.0) |
 | [CR-069](https://github.com/sherpadvisorylab/llmnative-agentico/issues/53) | Costi reali e costi non reali (abbonamenti) separati | Media | CR-036, CR-068 | ✅ |
 | [CR-066](#cr-066--gli-aggiornamenti-disponibili-nellintestazione-delle-impostazioni) | Gli aggiornamenti disponibili nell'intestazione delle impostazioni | Media | runner 2.5 (aggiornamento da sé) | ⬜ |
-| [CR-065](#cr-065--la-select-dei-modelli-raggruppata-esportata-per-le-app) | La select dei modelli raggruppata, esportata per le app | Media | CR-042 | ⬜ |
+| [CR-065](#cr-065--la-select-dei-modelli-raggruppata-esportata-per-le-app) | La select dei modelli raggruppata, esportata per le app | Media | CR-042 | ✅ |
 
 ---
 
@@ -195,7 +195,7 @@ aggiornare, passa inosservato. Visto nella prova di Playbook #4, aggiornando il 
 
 ## CR-065 — La select dei modelli raggruppata, esportata per le app
 
-**Stato:** ⬜ todo · Issue #48
+**Stato:** ✅ rilasciata il 16/12/2026 (0.85.0), verificata in Playbook il 16/12/2026 · Issue #48
 **Priorità:** Media
 **Dipende da:** CR-042 (`ModelEffortPicker` nel pannello)
 
@@ -210,14 +210,18 @@ dal pannello usano la `Select` del framework con una lista unica "modello · pro
 - Opzione senza sforzo (`effort={false}`): solo il modello, nel menu e nella pillola.
 - Uso come campo di un form del framework (larghezza, errore, etichetta accessibile) o un adattatore documentato.
 - I gruppi costruiti dalle connessioni Cloud dell'organizzazione, con i valori `modelsDevKey(provider)/id`.
+- Su `AsyncDropdown` del framework (CR-169, #150): ricerca, più modelli in ordine, `required` validato dal `Form`.
+- Il menu dei modelli del compositore della chat (`ChatModelPicker`, `Chatbot.modelPicker`) con lo sforzo della chat:
+  prima di progetto e impostazioni, salvato e ripreso con la chat.
 - README, `llms.txt`, test.
 
 ### Checklist
-- [ ] Export e opzione senza sforzo
-- [ ] Campo di form (o adattatore) e gruppi del Cloud
-- [ ] Test e documentazione
-- [ ] Rilascio
-- [ ] Playbook lo usa nella finestra di design
+- [x] Export e opzione senza sforzo
+- [x] Campo di form (o adattatore) e gruppi del Cloud
+- [x] Test e documentazione
+- [x] Menu del compositore della chat e sforzo per chat
+- [x] Rilascio 0.85.0 (con @llmnative/react 3.30.0, CR-169)
+- [x] Playbook lo usa nella finestra di design (e in tutte le scelte dei modelli)
 
 ## CR-064 — Il progetto e il ruolo delle run di workflow nell'Attività
 

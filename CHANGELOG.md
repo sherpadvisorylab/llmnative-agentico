@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.85.0] - 2026-12-16
+
+### Added
+
+- CR-065 (#48): the model picker of the panel is exported for the apps: `ModelEffortPicker`, `ModelEffortPill`, the
+  types `ModelEffortGroup`, `ModelEffortWhere`, `ModelEffortValue`, `AgenticoEffort`. `effort={false}` picks the model
+  alone. `ModelEffortField` is the picker as a form field (label, full-width trigger, error), controlled by the app.
+  `cloudModelGroups` and `useCloudModelGroups` build the groups of the Cloud from the connections of the organization.
+- CR-065: `ModelEffortFormField`, the picker as a field of the framework's `Form` (`name`, `effortName`). The picker has
+  a search on top with more than 8 models (`searchable`), `multiple` models in order as numbered chips (`max`),
+  `effortDefault` and `noneLabel`.
+- CR-065: the picker is built on the framework's `AsyncDropdown` (CR-169): sticky headers, a field trigger, `required`
+  of `ModelEffortFormField` validated by the `Form`, `max` blocks the other models, a group `badge` and a model `hint`
+  / `highlight`. `ChatModelPicker` and `chatModelGroups`: the menu of the models in the composer of the chat, with the
+  effort of that chat at its foot. The effort chosen there comes before the project's and the settings', and is saved
+  and resumed with the chat (`EntityChatSnapshot.reasoning`).
+
 ## [0.84.0] - 2026-12-16
 
 ### Added

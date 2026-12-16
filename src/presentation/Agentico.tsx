@@ -33,6 +33,8 @@ import { useAgenticoSettings } from './AgenticoSettingsContext';
 import { useAgenticoHarness } from './harnessContext';
 import { SaveFooter } from './saveState';
 import { AgenticoSettingsModal, useHasAgenticoSettings } from './AgenticoSettingsModal';
+import { ChatModelPicker } from './ChatModelPicker';
+import type { AgenticoEffort } from './ModelEffortPicker';
 
 export { AGENTICO_WIDTH };
 
@@ -210,6 +212,8 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
             commandsSearchable
             onModelChange={agent.setSelectedModel}
             modelPlaceholder={t.selectModelPlaceholder}
+            // CR-065: the picker of Agentico, the effort of this chat at its foot (framework CR-169).
+            modelPicker={<ChatModelPicker models={models} model={noModel ? '' : agent.selectedModel} onModelChange={agent.setSelectedModel} reasoning={agent.reasoning} onReasoningChange={agent.setReasoning} placeholder={t.selectModelPlaceholder} />}
             {...(header ? { header } : {})}
             minHeight={44}
             maxHeight={220}
@@ -271,6 +275,8 @@ function AgenticoStarterComposer() {
     }), []);
     const startsWith = !slashChoice && !primaryOff ? primary : null;
 
+    // CR-065: the effort chosen for the chat this composer starts.
+    const [startReasoning, setStartReasoning] = useState<AgenticoEffort | undefined>(undefined);
     const handleSubmit = (payload: { text: string; files: File[]; model: string }) => {
         if (startsWith) {
             const goal = payload.text.trim();
@@ -281,6 +287,7 @@ function AgenticoStarterComposer() {
                 ...(taskId ? { taskId } : {}),
                 ...(payload.files.length > 0 ? { attachments: payload.files } : {}),
                 ...(payload.model ? { model: payload.model } : {}),
+                ...(startReasoning ? { reasoning: startReasoning } : {}),
             });
             setText('');
             return;
@@ -291,6 +298,7 @@ function AgenticoStarterComposer() {
         startOrchestrator(goal, {
             attachments: payload.files.length > 0 ? payload.files : undefined,
             model: payload.model || undefined,
+            ...(startReasoning ? { reasoning: startReasoning } : {}),
         });
         setText('');
     };
@@ -299,6 +307,7 @@ function AgenticoStarterComposer() {
     // `model: undefined` e farebbe scattare comunque il default hardcoded del provider dentro
     // AIProvider.complete().
     const modelRequired = hasProviders && !selectedModel;
+    const startModels = [...(harness?.models() ?? []), ...flattenModelOptions(modelsByProvider)];
 
     return (
         <>
@@ -312,10 +321,11 @@ function AgenticoStarterComposer() {
             commands={commands}
             commandsButton={{ label: t.slashSubagents }}
             commandsSearchable
-            models={[...(harness?.models() ?? []), ...flattenModelOptions(modelsByProvider)]}
+            models={startModels}
             selectedModel={selectedModel}
             onModelChange={setSelectedModel}
             modelPlaceholder={t.selectModelPlaceholder}
+            modelPicker={<ChatModelPicker models={startModels} model={selectedModel} onModelChange={setSelectedModel} reasoning={startReasoning} onReasoningChange={setStartReasoning} placeholder={t.selectModelPlaceholder} />}
             {...(slashChoice ? { header: slashBand(slashChoice, () => setSlashChoice(null)) }
                 : startsWith ? { header: <AgentBand author={{ name: startsWith.label, ...(startsWith.role ? { role: startsWith.role } : {}) }} onLeave={() => leaveNewChatSubagent(startsWith.subagentId, startsWith.label)} /> }
                 : {})}
@@ -790,7 +800,7 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
             manifest={resumeManifest}
             params={pendingResume.snapshot.params}
             taskId={entityChatTaskId(pendingResume.subagentId, pendingResume.entityId)}
-            resumeSeed={{ history: pendingResume.snapshot.history, activity: pendingResume.snapshot.activity, ...(pendingResume.snapshot.applied ? { applied: pendingResume.snapshot.applied } : {}) }}
+            resumeSeed={{ history: pendingResume.snapshot.history, activity: pendingResume.snapshot.activity, ...(pendingResume.snapshot.applied ? { applied: pendingResume.snapshot.applied } : {}), ...(pendingResume.snapshot.reasoning ? { reasoning: pendingResume.snapshot.reasoning } : {}) }}
             {...(pendingResume.note ? { note: pendingResume.note } : {})}
         />
     ) : null;
@@ -833,6 +843,7 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
             openingMessage={pendingStart.openingMessage}
             attachments={pendingStart.attachments}
             model={pendingStart.model}
+            {...(pendingStart.reasoning ? { reasoning: pendingStart.reasoning } : {})}
         />
     ) : null;
 

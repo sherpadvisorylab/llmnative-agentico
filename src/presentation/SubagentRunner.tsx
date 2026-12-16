@@ -33,7 +33,7 @@ import { useChatTitles } from './chatTitles';
 const noControls: UseSubagentControls = () => ({});
 
 export function SubagentRunner({
-    manifest, params, extraDestinations, precedingActivity, taskId: taskIdProp, resumeSeed, model, openingMessage, attachments, onStepEnd, note,
+    manifest, params, extraDestinations, precedingActivity, taskId: taskIdProp, resumeSeed, model, reasoning, openingMessage, attachments, onStepEnd, note,
 }: {
     /** With `resumeSeed`: told to the model with the next message (what was said while another agent answered). */
     note?: string;
@@ -54,7 +54,7 @@ export function SubagentRunner({
     /** Presente = riprendi una chat già salvata invece di avviarne una nuova (vedi
      * AgenticoContext.resumeEntityChat) — `params` deve comunque essere la stessa forma raccolta
      * originariamente (manifest.toParams(params) viene chiamato in entrambi i casi). */
-    resumeSeed?: { history: AIConversationTurn[]; activity: AgentActivityEntry[]; applied?: string[] };
+    resumeSeed?: { history: AIConversationTurn[]; activity: AgentActivityEntry[]; applied?: string[]; reasoning?: 'low' | 'medium' | 'high' | 'max' };
     /** Modello scelto nel composer "starter" a monte (OrchestratorRunner.tsx's modelRef) — questo
      * componente monta la sua PROPRIA istanza di useAgent/useAIModelCatalog, indipendente da
      * quella dell'orchestratore che ha appena fatto l'handoff, quindi senza propagarlo qui
@@ -63,6 +63,8 @@ export function SubagentRunner({
      * OrchestratorRunner — vedi il commento lì). Non passato per un `resumeSeed` — lì non c'è una
      * scelta "di questo giro" da propagare, si continua semplicemente la chat salvata così com'era. */
     model?: string;
+    /** CR-065: the effort chosen in the composer of the new chat. */
+    reasoning?: 'low' | 'medium' | 'high' | 'max';
     /** The first message of the person, when a page starts the subagent directly
      * (AgenticoContext.startSubagent, CR-003): shown in the log and given to the first turn. */
     openingMessage?: string;
@@ -135,6 +137,7 @@ export function SubagentRunner({
             // later interaction (a follow-up message, a retry) to keep reading the user's actual
             // choice instead of this instance's own just-resolved default.
             if (model) agent.setSelectedModel(model);
+            if (reasoning) agent.setReasoning(reasoning);
             void agent.run(manifest.toParams(params), { model, openingMessage, ...(attachments?.length ? { attachments } : {}) }).then((r) => { if (r) setResult(r); });
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -274,6 +277,8 @@ export function SubagentRunner({
             scopeId: scope.id, subagentId: manifest.id, entityId: chatEntityId, params, title: deriveHistoryTitle(manifest, params),
             history: snap.history,
             activity,
+            // CR-065: the effort chosen for the chat.
+            ...(snap.reasoning ? { reasoning: snap.reasoning } : {}),
         });
         // Saved as the person writes too (the start of a turn): the chat is in the history (and in the lists of
         // the host) while its reply is being written, however long. Its title, once the reply is there.
@@ -298,6 +303,8 @@ export function SubagentRunner({
             scopeId: scope.id, subagentId: manifest.id, entityId: chatEntityId, params, title: deriveHistoryTitle(manifest, params),
             history: snap.history,
             activity,
+            // CR-065: the effort chosen for the chat.
+            ...(snap.reasoning ? { reasoning: snap.reasoning } : {}),
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [outcomes]);

@@ -177,6 +177,9 @@ export { useAgenticoHarness } from './presentation/harnessContext';
 // CR-036: the views of the activity log, the review queue and the overview
 export { AgenticoActivityView, AgenticoReviewQueue, AgenticoOverview } from './presentation/AgenticoActivity';
 export { AgenticoProjects, type AgenticoPlace } from './presentation/AgenticoProjects';
+// CR-065: the grouped model picker, for the apps (a pill, a form field, the groups of the Cloud).
+export { ModelEffortPicker, ModelEffortPill, ModelEffortField, ModelEffortFormField, SEARCH_FROM, useEffortLabel, cloudModelGroups, useCloudModelGroups, cloudProviderLabel, cloudModelName, type ModelEffortPickerProps, type ModelEffortGroup, type ModelEffortModel, type ModelEffortWhere, type ModelEffortValue, type AgenticoEffort, type CloudModelGroupsOptions } from './presentation/ModelEffortPicker';
+export { ChatModelPicker, chatModelGroups } from './presentation/ChatModelPicker';
 export type { AgenticoCurrency } from './presentation/activityFormat';
 export { AgenticoGuidelines, AgenticoGuidelinesTab } from './presentation/AgenticoGuidelines';
 

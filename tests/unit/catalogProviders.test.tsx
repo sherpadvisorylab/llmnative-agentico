@@ -73,6 +73,20 @@ describe('the AI catalog of a chat (CR-010)', () => {
         expect(calls.map((call) => (call.request as { reasoning?: string }).reasoning)).toEqual(['high', 'high']);
     });
 
+    it('reasons as much as the chat asks, before the project, and keeps it with the chat (CR-065)', async () => {
+        calls.length = 0;
+        const { result } = renderHook(() => useAgent(definition(), { defaultEnabled: true }), { wrapper });
+        act(() => { result.current.setReasoning('low'); });
+        await act(async () => { await result.current.run({ project: 'crm' }); });
+        expect((calls[0].request as { reasoning?: string }).reasoning).toBe('low');
+        expect(result.current.snapshot()?.reasoning).toBe('low');
+        // Back to the default: the project's again, and nothing saved with the chat.
+        act(() => { result.current.setReasoning(undefined); });
+        await act(async () => { await result.current.sendMessage('And now?'); });
+        expect((calls[1].request as { reasoning?: string }).reasoning).toBe('high');
+        expect(result.current.snapshot()?.reasoning).toBeUndefined();
+    });
+
     it('starts on the first model of the executor when the model picked is not allowed', async () => {
         const { result } = renderHook(() => useAgent(definition([{ label: 'Claude Opus', value: 'h:opus' }]), { defaultEnabled: true }), { wrapper });
         await act(async () => { await result.current.resume({ project: 'crm' }, { history: [], activity: [] }); });

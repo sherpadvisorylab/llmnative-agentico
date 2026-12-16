@@ -144,6 +144,8 @@ export function OrchestratorRunner({ userGoal, resume, note }: {
     // run() (vedi useAgent.ts) invece di un setSelectedModel() che non farebbe in tempo a
     // committare prima della chiamata nello stesso effect.
     const modelRef = useRef(sidebar.pendingModel);
+    // CR-065: the effort chosen in the composer of the new chat.
+    const reasoningRef = useRef(sidebar.pendingReasoning);
     // Id del subagent verso cui la pagina/componente che ha avviato questa conversazione era
     // scoped (es. ThemeIndexList ancorato a 'theme', o /tools/redirects col vecchio meccanismo a
     // pageContextCard) — catturato UNA VOLTA al mount, come gli altri ref sopra. Permette a
@@ -226,9 +228,10 @@ export function OrchestratorRunner({ userGoal, resume, note }: {
         // conversation needed a second API call (a retry, a tool round-trip, anything past the
         // opening message).
         if (modelRef.current) agent.setSelectedModel(modelRef.current);
+        if (reasoningRef.current && !resume) agent.setReasoning(reasoningRef.current);
         // CR-033: a session reopened from the history: its chat goes on from where it was, with where the person is now.
         if (resume) {
-            void agent.resume(paramsNow(), { history: resume.history, activity: resume.activity as never }).then(() => {
+            void agent.resume(paramsNow(), { history: resume.history, activity: resume.activity as never, ...(resume.reasoning ? { reasoning: resume.reasoning } : {}) }).then(() => {
                 if (note) agent.absorb([], note);
             });
             return;
@@ -325,6 +328,8 @@ export function OrchestratorRunner({ userGoal, resume, note }: {
         saveEntityChat({
             scopeId: sidebar.scope.id, subagentId: ORCHESTRATOR_CHAT_ID, entityId: sessionIdRef.current, params: { ...(threadRef.current ? { thread: threadRef.current } : {}), ...(backRef.current ? { back: backRef.current } : {}) }, title: '',
             history: snap.history, activity,
+            // CR-065: the effort chosen for the chat.
+            ...(snap.reasoning ? { reasoning: snap.reasoning } : {}),
         });
     };
 
