@@ -71,7 +71,7 @@
 | [CR-063](#cr-063--linee-guida-e-proposte-nel-pannello) | Linee guida e proposte nel pannello | Media | CR-036, CR-037 | ✅ rilasciata (0.77.0) |
 | [CR-064](#cr-064--il-progetto-e-il-ruolo-delle-run-di-workflow-nellattività) | Il progetto e il ruolo delle run di workflow nell'Attività | Alta | CR-057, runner 2.17.0 | ✅ |
 | [CR-067](#cr-067--gli-agenti-di-un-workflow-nella-chat-mentre-lavorano) | Gli agenti di un workflow nella chat, mentre lavorano | Media | CR-057, CR-064 | ✅ rilasciata (0.81.0) |
-| [CR-068](#cr-068--gli-agenti-di-un-workflow-nella-chat-in-tempo-reale-e-in-diretta) | Gli agenti di un workflow nella chat, in tempo reale e in diretta | Media | CR-067, CR-056, CR-057 | 🔄 rilasciata (0.82.0) |
+| [CR-068](#cr-068--gli-agenti-di-un-workflow-nella-chat-in-tempo-reale-e-in-diretta) | Gli agenti di un workflow nella chat, in tempo reale e in diretta | Media | CR-067, CR-056, CR-057 | ✅ rilasciata (0.82.0) |
 | [CR-069](https://github.com/sherpadvisorylab/llmnative-agentico/issues/53) | Costi reali e costi non reali (abbonamenti) separati | Media | CR-036, CR-068 | ⬜ |
 | [CR-066](#cr-066--gli-aggiornamenti-disponibili-nellintestazione-delle-impostazioni) | Gli aggiornamenti disponibili nell'intestazione delle impostazioni | Media | runner 2.5 (aggiornamento da sé) | ⬜ |
 | [CR-065](#cr-065--la-select-dei-modelli-raggruppata-esportata-per-le-app) | La select dei modelli raggruppata, esportata per le app | Media | CR-042 | ⬜ |
@@ -80,7 +80,7 @@
 
 ## CR-068 — Gli agenti di un workflow nella chat, in tempo reale e in diretta
 
-**Stato:** 🔄 in corso · Issue #52
+**Stato:** ✅ completata · Issue #52
 **Priorità:** Media
 **Dipende da:** CR-067, CR-056 (le run del runner nella chat), CR-057
 
@@ -105,7 +105,7 @@ trasmette in diretta cosa scrive. Visto il 16/12/2026 nella prova della CR-067 (
   nome dell'agente (modello, pagamento abbonamento/consumo, token, durata, costo non reale per l'abbonamento),
   modelli del runner per nome, fumetto della persona con più respiro, niente pulsante "Earlier session"
 - [x] Rilascio 0.82.0
-- [ ] Verifica in Playbook
+- [x] Verifica in Playbook (sherpalab/testt #22, Playbook PR #22)
 
 ## CR-067 — Gli agenti di un workflow nella chat, mentre lavorano
 
