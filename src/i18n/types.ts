@@ -259,6 +259,8 @@ export interface AgenticoDict {
     activityNotReal: string;
     overviewSubscriptionLine: string;
     reviewsTitle: string;
+    /** CR-072: the button of the guidelines in To review, with the proposals to decide. */
+    reviewsGuidelinesCount: string;
     reviewsEmpty: string;
     reviewsBelow: string;
     reviewsApproval: string;

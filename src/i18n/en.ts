@@ -309,6 +309,7 @@ export const agenticoEn: AgenticoDict = {
     activityNotReal: '{amount} not real',
     overviewSubscriptionLine: 'Subscriptions: {amount} at their cost of use (not real)',
     reviewsTitle: 'To review',
+    reviewsGuidelinesCount: 'Guidelines ({count} to decide)',
     reviewsEmpty: 'Nothing to review.',
     reviewsBelow: 'Below the threshold',
     reviewsApproval: 'Writes waiting for approval',

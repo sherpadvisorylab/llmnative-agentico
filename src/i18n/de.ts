@@ -309,6 +309,7 @@ export const agenticoDe: AgenticoDict = {
     activityNotReal: '{amount} nicht real',
     overviewSubscriptionLine: 'Abonnements: {amount} nach Verbrauch (nicht real)',
     reviewsTitle: 'Zu prüfen',
+    reviewsGuidelinesCount: 'Richtlinien ({count} zu entscheiden)',
     reviewsEmpty: 'Nichts zu prüfen.',
     reviewsBelow: 'Unter der Schwelle',
     reviewsApproval: 'Schreibvorgänge warten auf Genehmigung',

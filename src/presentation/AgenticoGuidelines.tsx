@@ -10,7 +10,7 @@ import { reasonOf } from './activityFormat';
 import { SaveFooter } from './saveState';
 
 /** The id the Reviewer writes its proposals with (`REVIEWER_AGENT` of the server). */
-const REVIEWER = 'agenticoReviewer';
+export const REVIEWER = 'agenticoReviewer';
 
 /**
  * CR-063: the tab Guidelines of the panel: the agents of the server (their cards, the Reviewer aside) and, for the one

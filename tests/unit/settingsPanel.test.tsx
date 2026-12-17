@@ -104,18 +104,23 @@ describe('the panel in groups (CR-037)', () => {
         expect(within(row).getByText('here')).toBeInTheDocument();
     });
 
-    it('Guidelines (CR-063): an admin sees the guidelines of each agent and the proposals to decide, a member does not', async () => {
+    it('Guidelines (CR-063, CR-072): an admin sees them from To review, with the proposals to decide; a member does not', async () => {
         const { backend, as } = await setup(ADMIN);
         await backend.activity!.propose('leadClassifier', ['Quotes are leads.'], 'Many quotes were missed.');
+        // A link to the guidelines: To review, on them.
         const view = renderPanel(backend, 'guidelines');
         fireEvent.click(screen.getByText('open'));
         const dialog = await screen.findByRole('dialog');
-        await waitFor(() => expect(tabNamed(dialog, 'Guidelines')).toHaveAttribute('aria-selected', 'true'));
-        expect(tabNames(dialog).indexOf('Guidelines')).toBe(tabNames(dialog).indexOf('To review') + 1);
+        await waitFor(() => expect(tabNamed(dialog, 'To review')).toHaveAttribute('aria-selected', 'true'));
+        expect(tabNames(dialog)).not.toContain('Guidelines');
         expect(await within(dialog).findByText('Many quotes were missed.')).toBeInTheDocument();
         expect(within(dialog).getByText('Quotes are leads.')).toBeInTheDocument();
         fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
         await waitFor(async () => expect((await backend.activity!.guidelines('leadClassifier')).guidelines?.lines).toEqual(['Quotes are leads.']));
+        // Back to the queue, where a button opens them again.
+        fireEvent.click(within(dialog).getByRole('button', { name: 'To review' }));
+        fireEvent.click(await within(dialog).findByRole('button', { name: /^Guidelines/ }));
+        expect(await within(dialog).findByText('Quotes are leads.')).toBeInTheDocument();
         view.unmount();
 
         as(MEMBER);
