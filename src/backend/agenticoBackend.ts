@@ -15,7 +15,7 @@ import type { EntityChatBackend, EntityChatSnapshot } from '../domain/entityChat
 import type { AgenticoRoutingChanges, AgenticoRoutingStore } from '../domain/routing';
 import type { McpAccessView, McpKeyInput, McpKeyView, McpPublicAccess } from '../domain/mcpAccess';
 import type { AgentDefaults } from '../domain/agentSpec';
-import type { PackageKind, PackagesState, PackageSyncReport, WorkflowRulesPatch, WorkflowState } from '../domain/runnerPackages';
+import type { PackageKind, PackagesState, PackageSyncReport, WorkflowRulesPatch, WebhookFollowed, WorkflowState } from '../domain/runnerPackages';
 
 export type AgenticoRole = 'platform' | 'admin' | 'member';
 /**
@@ -149,7 +149,8 @@ export interface AgenticoPackagesClient {
     /** #44 (runner 2.15): the rules of the workflow for the organization; null puts the manifest's back. */
     setWorkflowRules?(name: string, patch: WorkflowRulesPatch): Promise<WorkflowState>;
     /** CR-057: a new address for a webhook (the old one no longer answers). */
-    rotateWebhook?(name: string, trigger: string): Promise<WorkflowState>;
+    /** CR-073: `followed`, whether the source of its events follows the new address (when the app moves it). */
+    rotateWebhook?(name: string, trigger: string): Promise<WorkflowState & { followed?: WebhookFollowed }>;
     /** CR-057: starts it by hand with an event (its trigger `run`). */
     launchWorkflow?(name: string, event: Record<string, unknown>, trigger?: string): Promise<{ launched: Array<{ key: string; runId: string; agent: string }>; skipped: Array<{ key: string; reason: string }> }>;
     run(kind: PackageKind, name: string, input: Record<string, unknown>, command?: string): Promise<AgentRun>;
@@ -525,7 +526,10 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
             workflow: async (name) => (await call<{ workflow: WorkflowState }>('GET', `/packages/workflows/${packagePath(name)}`)).workflow,
             setWorkflowSchedules: async (name, set) => (await call<{ workflow: WorkflowState }>('PUT', `/packages/workflows/${packagePath(name)}/schedules`, set)).workflow,
             setWorkflowRules: async (name, patch) => (await call<{ workflow: WorkflowState }>('PUT', `/packages/workflows/${packagePath(name)}/rules`, patch)).workflow,
-            rotateWebhook: async (name, trigger) => (await call<{ workflow: WorkflowState }>('POST', `/packages/workflows/${packagePath(name)}/webhooks/${encodeURIComponent(trigger)}/rotate`, {})).workflow,
+            rotateWebhook: async (name, trigger) => {
+                const answer = await call<{ workflow: WorkflowState; followed?: WebhookFollowed }>('POST', `/packages/workflows/${packagePath(name)}/webhooks/${encodeURIComponent(trigger)}/rotate`, {});
+                return { ...answer.workflow, ...(answer.followed ? { followed: answer.followed } : {}) };
+            },
             launchWorkflow: (name, event, trigger) => call('POST', `/packages/workflows/${packagePath(name)}/launch`, { event, ...(trigger ? { trigger } : {}) }),
             run: async (kind, name, input, command) => (await call<{ run: AgentRun }>('POST', '/packages/run', { kind, name, input, ...(command ? { command } : {}) })).run,
             sync: async () => (await call<{ reports: PackageSyncReport[] }>('POST', '/packages/sync')).reports,

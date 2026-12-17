@@ -1,9 +1,9 @@
 // CR-057: a workflow on the runner of the organization, inside its package card: the agents it launches, its triggers
-// (the address of a webhook to copy or make again, the times of a schedule and their zone), "Launch now" with an
-// event, and its last runs. Every member sees it; only its admin changes it. The runs themselves are on the activity
+// (the address of a webhook to copy or make again, the times of a schedule and their zone), "Check now" (CR-073: the
+// round of a trigger `run` at once, no event to write), and its last runs. Every member sees it; only its admin changes it. The runs themselves are on the activity
 // log, where every member of the organization sees them.
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Badge, Form, Input, LoadingButton, String as TextInput, Switch, Table, TextArea, interpolate } from '@llmnative/react';
+import { Alert, Badge, Form, Input, LoadingButton, String as TextInput, Switch, Table, interpolate } from '@llmnative/react';
 import type { PackageView, WorkflowRuleName, WorkflowRulesPatch, WorkflowRulesState, WorkflowState } from '../domain/runnerPackages';
 import type { AgenticoDict } from '../i18n';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
@@ -44,10 +44,11 @@ export function AgenticoWorkflowDetails({ t, pkg, editable }: { t: AgenticoDict;
     const [state, setState] = useState<WorkflowState | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
+    // CR-073: the new address of a webhook its source does not follow (the app could not move it).
+    const [warning, setWarning] = useState<string | null>(null);
     const [crons, setCrons] = useState<Record<string, string>>({});
     const [enabled, setEnabled] = useState<Record<string, boolean>>({});
     const [timezone, setTimezone] = useState<string | null>(null);
-    const [event, setEvent] = useState('{}');
     // #44: the rules changed in their fields (by rule, as typed), and the key that rebuilds them once saved.
     const [ruleDrafts, setRuleDrafts] = useState<Partial<Record<WorkflowRuleName, string>>>({});
     const [rulesKey, setRulesKey] = useState(0);
@@ -116,32 +117,33 @@ export function AgenticoWorkflowDetails({ t, pkg, editable }: { t: AgenticoDict;
     const rotate = async (trigger: string) => {
         if (!client?.rotateWebhook) return;
         setError(null);
+        setWarning(null);
         try {
-            setState(await client.rotateWebhook(pkg.name, trigger));
-            setNotice(t.workflowRotated);
+            const { followed, ...next } = await client.rotateWebhook(pkg.name, trigger);
+            setState(next);
+            // CR-073: whether the source of the events (e.g. the GitHub App) follows it, when the app moves it.
+            if (followed && !followed.ok) {
+                setNotice(null);
+                setWarning(interpolate(t.workflowRotatedNotFollowed, { detail: followed.detail ?? '' }));
+            } else {
+                setNotice(followed?.ok ? t.workflowRotatedFollowed : t.workflowRotated);
+            }
         } catch (failure) {
             setError(errorOf(failure));
         }
     };
 
-    const launch = async () => {
-        if (!client?.launchWorkflow) return;
+    // CR-073: "Check now" — the round of its trigger `run` at once, on every object (as its periodic round).
+    const runTrigger = shown.find((trigger) => trigger.type === 'run');
+    const checkNow = async () => {
+        if (!client?.launchWorkflow || !runTrigger) return;
         setError(null);
-        let given: unknown;
         try {
-            given = JSON.parse(event || '{}');
-        } catch {
-            setError(t.workflowEventInvalid);
-            return;
-        }
-        if (!given || typeof given !== 'object' || Array.isArray(given)) {
-            setError(t.workflowEventInvalid);
-            return;
-        }
-        try {
-            const done = await client.launchWorkflow(pkg.name, given as Record<string, unknown>);
-            setNotice(interpolate(t.workflowLaunched, { launched: String(done.launched.length), skipped: String(done.skipped.length) })
-                + (done.skipped.length ? ` (${done.skipped.map((item) => `${item.key}: ${item.reason}`).join(', ')})` : ''));
+            const done = await client.launchWorkflow(pkg.name, {}, runTrigger.id);
+            setNotice(done.launched.length || done.skipped.length
+                ? interpolate(t.workflowChecked, { launched: String(done.launched.length), skipped: String(done.skipped.length) })
+                    + (done.skipped.length ? ` (${done.skipped.map((item) => `${item.key}: ${item.reason}`).join(', ')})` : '')
+                : t.workflowCheckedNothing);
             await reload();
         } catch (failure) {
             setError(errorOf(failure));
@@ -159,7 +161,8 @@ export function AgenticoWorkflowDetails({ t, pkg, editable }: { t: AgenticoDict;
             )}
             {pkg.prepares && (
                 <section className="flex flex-col gap-1" data-section="prepare">
-                    <Alert variant="warning">{t.workflowPrepares}</Alert>
+                    {/* CR-073: a declared exception, said so; not a warning. */}
+                    <Alert variant="info">{t.workflowPrepares}</Alert>
                     <p className="text-xs text-muted-foreground">{t.workflowPreparesHelp}</p>
                 </section>
             )}
@@ -256,14 +259,11 @@ export function AgenticoWorkflowDetails({ t, pkg, editable }: { t: AgenticoDict;
                 )}
             </section>
 
-            {canEdit && pkg.active && (
-                <section className="flex flex-col gap-2" data-section="launch">
-                    {section(t.workflowLaunch)}
-                    <p className="text-xs text-muted-foreground">{t.workflowLaunchHelp}</p>
-                    <Form appearance="empty" showNotice={false} defaultValues={{ event: '{}' }} onSubmit={() => false}>
-                        <TextArea name="event" label={t.workflowEvent} minHeight={72} onChange={({ value }) => setEvent(String(value ?? ''))} />
-                    </Form>
-                    <span><LoadingButton variant="primary" label={t.workflowLaunch} onClick={launch} /></span>
+            {canEdit && pkg.active && runTrigger && (
+                <section className="flex flex-col gap-2" data-section="check">
+                    {section(t.workflowCheckNow)}
+                    <p className="text-xs text-muted-foreground">{t.workflowCheckNowHelp}</p>
+                    <span><LoadingButton variant="primary" icon="refresh-cw" label={t.workflowCheckNow} onClick={checkNow} /></span>
                 </section>
             )}
 
@@ -298,6 +298,7 @@ export function AgenticoWorkflowDetails({ t, pkg, editable }: { t: AgenticoDict;
                 </section>
             )}
             {notice && <Alert variant="success">{notice}</Alert>}
+            {warning && <Alert variant="warning">{warning}</Alert>}
             {error && <p className="text-sm text-destructive">{error}</p>}
         </div>
     );

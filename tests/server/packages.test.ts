@@ -304,7 +304,7 @@ function filesOf(archive: Uint8Array): Record<string, string> {
     return out;
 }
 
-function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { code?: AgentSpec[]; packages?: AppPackage[] }, stores = memoryStores(), extra: { publicUrl?: string } = {}) {
+function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { code?: AgentSpec[]; packages?: AppPackage[] }, stores = memoryStores(), extra: { publicUrl?: string; onWebhookRotated?: NonNullable<Parameters<typeof createAgenticoServer>[0]['agents']>['onWebhookRotated'] } = {}) {
     let who: AgenticoIdentity = { user: { id: 'ops' }, role: 'platform', app };
     const lines: string[] = [];
     const server = createAgenticoServer({
@@ -317,8 +317,9 @@ function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { 
         mcpApp: app,
         connectRunner: runner.connection,
         tenants: async () => [{ id: 'acme', name: 'Acme' }],
-        ...extra,
+        ...(extra.publicUrl ? { publicUrl: extra.publicUrl } : {}),
         agents: {
+            ...(extra.onWebhookRotated ? { onWebhookRotated: extra.onWebhookRotated } : {}),
             code: (agents.code ?? []).map((spec) => ({ spec })),
             ...(agents.packages ? { packages: agents.packages } : {}),
             model: async () => ({ output: { confidence: 1, reason: 'here', result: { kind: 'local' } } }),
@@ -862,6 +863,29 @@ describe('CR-057: the workflows on the runner', () => {
         expect(await rowOfRun(runId)).toMatchObject({ status: 'ok' });
     });
 
+    it('CR-073: the new address goes to the app, which follows it where the events come from; a failure there does not undo it', async () => {
+        const runner = fakeRunner();
+        const told: unknown[] = [];
+        let answer: () => Promise<{ ok: true } | { ok: false; detail?: string } | undefined> = async () => ({ ok: true });
+        const cms = serverOf('cms', runner, { code: [classifier], packages: [sitemap(), triage()] }, memoryStores(), {
+            publicUrl: 'https://cms.example/api/',
+            onWebhookRotated: async (input) => { told.push(input); return answer(); },
+        });
+        const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+        await cms.server.fleet('cms').assign('acme', entry.id);
+        await cms.call(cms.admin, 'PUT', '/packages/config/cms/read_sitemap', { values: { token: 't' } });
+        await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: true, confirm: true });
+        const rotate = () => cms.call(cms.admin, 'POST', '/packages/workflows/cms/triage/webhooks/github/rotate', {});
+        const first = await rotate();
+        expect(first.json.followed).toEqual({ ok: true });
+        expect(told).toEqual([{ namespace: 'acme', workflow: 'cms/triage', trigger: 'github', url: first.json.workflow.triggers[0].url, by: 'boss' }]);
+        answer = async () => { throw new Error('GitHub said no'); };
+        const second = await rotate();
+        expect(second.status).toBe(200);
+        expect(second.json.followed).toEqual({ ok: false, detail: 'GitHub said no' });
+        expect(second.json.workflow.triggers[0].url).not.toBe(first.json.workflow.triggers[0].url);
+    });
+
     it('its card: every member sees it, its admin sees the addresses, changes the times, makes a new address, launches it', async () => {
         const { runner, cms, rowOfRun } = await ready();
         const done = runner.drive.workflow('acme', 'cms/triage', 'issue-1');
@@ -891,6 +915,7 @@ describe('CR-057: the workflows on the runner', () => {
         expect((await cms.call(cms.member, 'POST', '/packages/workflows/cms/triage/webhooks/github/rotate', {})).status).toBe(403);
         const rotated = (await cms.call(cms.admin, 'POST', '/packages/workflows/cms/triage/webhooks/github/rotate', {})).json.workflow;
         expect(rotated.triggers[0].url).toBe('https://runner.test/hooks/wh_2');
+        expect(rotated.followed).toBeUndefined();
 
         expect((await cms.call(cms.member, 'POST', '/packages/workflows/cms/triage/launch', { event: { issue: 'issue-2' } })).status).toBe(403);
         const launched = await cms.call(cms.admin, 'POST', '/packages/workflows/cms/triage/launch', { event: { issue: 'issue-2' } });

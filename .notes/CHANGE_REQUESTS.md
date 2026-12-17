@@ -78,8 +78,38 @@
 | [CR-070](https://github.com/sherpadvisorylab/llmnative-agentico/issues/54) | Lo sforzo risolto al posto di "Default" nel selettore modello e sforzo | Media | CR-042, CR-047, CR-065 | ✅ rilasciata (0.87.0) |
 | [CR-071](https://github.com/sherpadvisorylab/llmnative-agentico/issues/56) | Il modello consigliato di un sotto agente dell'app | Media | CR-047, CR-060, CR-070 | ✅ rilasciata (0.88.0) |
 | [CR-072](https://github.com/sherpadvisorylab/llmnative-agentico/issues/58) | Le linee guida come pulsante di Da rivedere | Media | CR-036, CR-037, CR-063 | ✅ rilasciata (0.89.0) |
+| [CR-073](https://github.com/sherpadvisorylab/llmnative-agentico/issues/60) | La scheda del workflow: Controlla ora, eccezione come informazione, nuovo indirizzo seguito dall'app | Media | CR-057, CR-059 | 🚧 in corso |
 
 ---
+
+## CR-073 — La scheda del workflow: Controlla ora, eccezione come informazione, nuovo indirizzo seguito dall'app
+
+**Stato:** 🚧 in corso · Issue #60
+**Priorità:** Media
+**Dipende da:** CR-057, CR-059
+**Piano:** Playbook #33, step 5
+
+### Motivazione
+Nella scheda del workflow l'eccezione dichiarata (prepara il contenitore) era un avviso giallo; "Avvia ora" chiedeva
+un evento in JSON che nessuno sa scrivere; "Nuovo indirizzo" cambiava l'indirizzo sul runner ma la sorgente degli
+eventi (la GitHub App di Playbook) restava su quello vecchio, e gli eventi si perdevano.
+
+### Scope
+- L'eccezione è un'informazione (`Alert` info).
+- "Controlla ora" al posto di "Avvia ora": il giro del trigger `run` su ogni oggetto (`{}`), con l'esito o "niente da avviare".
+- `agents.onWebhookRotated` del server: dopo "Nuovo indirizzo" l'app sposta la sorgente; la risposta (`followed`) dice
+  se l'ha seguita, la scheda lo mostra (avviso se no). Un errore lì non annulla il nuovo indirizzo.
+
+### Criteri di accettazione
+- La scheda non ha più campi JSON; "Controlla ora" lancia il trigger `run` e dice cosa è partito.
+- Con `onWebhookRotated` la rotazione risponde `followed`; un'eccezione diventa `{ ok: false, detail }`.
+- Senza il gancio tutto come prima.
+
+### Checklist
+- [x] Server, client, scheda, i18n (en, it, de), `llms.txt`, CHANGELOG
+- [x] Test (460 verdi in Agentico; in Playbook il gancio sulla GitHub App, 789 verdi)
+- [ ] Prova nello studio (Playbook, build locale)
+- [ ] Rilascio
 
 ## CR-072 — Le linee guida come pulsante di Da rivedere
 

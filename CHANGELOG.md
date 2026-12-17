@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- CR-073 (#60): the card of a workflow. That it prepares the container of the agent is an information, not a warning.
+  "Launch now" with an event to write becomes "Check now": the round of its trigger `run` at once on every object
+  (`launchWorkflow(name, {}, trigger)`), with what started or that nothing waits. "New address" of a webhook also
+  moves its source when the app can: `createAgenticoServer({ agents: { onWebhookRotated?({ namespace, workflow,
+  trigger, url, by }) } })` answers `WebhookFollowed` (`{ ok: true }` or `{ ok: false, detail? }`, a failure there
+  does not undo the new address), returned as `followed` by the rotate route and `rotateWebhook`; the card says
+  whether the source follows it. The keys `workflowLaunch*`/`workflowEvent*` stay in the dictionary, unused.
+
 ## [0.89.0] - 2026-12-17
 
 ### Changed

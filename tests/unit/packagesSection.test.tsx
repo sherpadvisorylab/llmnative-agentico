@@ -179,6 +179,11 @@ describe('the workflows (CR-057)', () => {
         expect(dialog.querySelector('[data-section="runs"]')!.textContent).toContain('issue-7');
         fireEvent.click(within(dialog).getByRole('button', { name: 'New address' }));
         await waitFor(() => expect(client.rotateWebhook).toHaveBeenCalledWith('cms/triage', 'github'));
+        expect(await within(dialog).findByText('New address: the old one no longer answers.')).toBeTruthy();
+        // CR-073: the app could not move the source of the events there: said as a warning.
+        client.rotateWebhook.mockResolvedValueOnce({ ...(await client.workflow()), followed: { ok: false, detail: 'no rights' } } as never);
+        fireEvent.click(within(dialog).getByRole('button', { name: 'New address' }));
+        expect(await within(dialog).findByText(/could not be moved there \(no rights\)/)).toBeTruthy();
 
         fireEvent.click(within(dialog).getByLabelText('Active'));
         fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
@@ -189,10 +194,15 @@ describe('the workflows (CR-057)', () => {
 
         fireEvent.click(screen.getByText('Triage'));
         const again = await screen.findByRole('dialog', { name: 'Triage' });
-        const launch = await waitFor(() => again.querySelector('[data-section="launch"]')!);
-        fireEvent.click(within(launch as HTMLElement).getByRole('button', { name: 'Launch now' }));
-        await waitFor(() => expect(client.launchWorkflow).toHaveBeenCalledWith('cms/triage', {}));
-        expect(await within(again).findByText(/1 launched, 0 skipped/)).toBeTruthy();
+        // CR-073: "Check now" is the round of its trigger `run` on every object, no event to write.
+        const check = await waitFor(() => again.querySelector('[data-section="check"]')!);
+        expect(again.querySelector('textarea')).toBeNull();
+        fireEvent.click(within(check as HTMLElement).getByRole('button', { name: 'Check now' }));
+        await waitFor(() => expect(client.launchWorkflow).toHaveBeenCalledWith('cms/triage', {}, 'manual'));
+        expect(await within(again).findByText(/1 started, 0 skipped/)).toBeTruthy();
+        client.launchWorkflow.mockResolvedValueOnce({ launched: [], skipped: [] });
+        fireEvent.click(within(check as HTMLElement).getByRole('button', { name: 'Check now' }));
+        expect(await within(again).findByText(/Nothing to start now/)).toBeTruthy();
     });
 
     it('a member sees it and its runs, without addresses or changes', async () => {
@@ -203,7 +213,7 @@ describe('the workflows (CR-057)', () => {
         expect(await within(dialog).findByText('issue-7')).toBeTruthy();
         expect(dialog.textContent).toContain('Only an admin of the organization');
         expect(within(dialog).queryByRole('button', { name: 'New address' })).toBeNull();
-        expect(dialog.querySelector('[data-section="launch"]')).toBeNull();
+        expect(dialog.querySelector('[data-section="check"]')).toBeNull();
         expect(dialog.textContent).not.toContain('/hooks/');
     });
 
@@ -223,6 +233,7 @@ describe('the workflows (CR-057)', () => {
         fireEvent.click(await screen.findByText('Triage'));
         const dialog = await screen.findByRole('dialog', { name: 'Triage' });
         expect(dialog.querySelector('[data-section="prepare"]')!.textContent).toContain('It prepares the container of the agent');
+        expect(dialog.querySelector('[data-section="prepare"] [role="alert"], [data-section="prepare"] .alert-info, [data-section="prepare"] [data-variant]')).toBeTruthy();
         const rules = dialog.querySelector('[data-section="rules"]')!.textContent;
         expect(rules).toContain('At most 1 at once per group');
         expect(rules).toContain('Tried again up to 3 times before the error');
