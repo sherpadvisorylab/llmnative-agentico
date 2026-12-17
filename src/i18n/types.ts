@@ -366,6 +366,8 @@ export interface AgenticoDict {
     connDefault: string;
     modelEffortTitle: string;
     modelEffortOfModel: string;
+    /** CR-070: the choice of no effort in the menu, with the effort it means. */
+    modelEffortDefaultIs: string;
     modelEffortSaved: string;
     modelEffortNone: string;
     modelEffortSearch: string;
@@ -566,6 +568,10 @@ export interface AgenticoDict {
     projectsOriginAgent: string;
     projectsOriginProject: string;
     projectsEffortProject: string;
+    /** CR-070: where the effort of a row comes from, when not from the source of its model. */
+    projectsEffortFrom: string;
+    /** CR-070: the effort at the end of the chain (no level says one). */
+    projectsEffortEnd: string;
     projectsCurrent: string;
     projectsNoProviders: string;
     projectsCloudHelp: string;

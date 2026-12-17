@@ -28,13 +28,16 @@ export function useEffortLabel(none?: string) {
     return (effort?: string) => ({ low: t.settingsReasoningLow, medium: t.settingsReasoningMedium, high: t.settingsReasoningHigh, max: t.settingsReasoningMax } as Record<string, string>)[effort ?? ''] ?? none ?? t.modelEffortOfModel;
 }
 
-/** A model and its effort, as a pill (the footer of a card, the trigger of the menu). */
-export function ModelEffortPill({ model, reasoning, label, placeholder, effort = true, effortDefault }: ModelEffortValue & { label?: string; placeholder?: string; effort?: boolean; effortDefault?: string }) {
+/**
+ * A model and its effort, as a pill (the footer of a card, the trigger of the menu). CR-070: `effortResolved`, the
+ * effort used when none is chosen, shown in its place.
+ */
+export function ModelEffortPill({ model, reasoning, label, placeholder, effort = true, effortDefault, effortResolved }: ModelEffortValue & { label?: string; placeholder?: string; effort?: boolean; effortDefault?: string; effortResolved?: AgenticoEffort }) {
     const effortLabel = useEffortLabel(effortDefault);
     return (
         <span className="inline-flex min-w-0 items-center gap-1.5">
             <span className={`truncate ${model ? 'font-medium text-foreground' : 'text-muted-foreground'}`}>{model ? label ?? model : placeholder}</span>
-            {model && effort && <span className="shrink-0 text-muted-foreground">{effortLabel(reasoning)}</span>}
+            {model && effort && <span className="shrink-0 text-muted-foreground">{effortLabel(reasoning ?? effortResolved)}</span>}
         </span>
     );
 }
@@ -69,6 +72,11 @@ export type ModelEffortPickerProps = {
     max?: number;
     /** The name of no effort (the model's own by default; e.g. "As its skill"). */
     effortDefault?: string;
+    /**
+     * CR-070: the effort used when none is chosen (the next level of the chain, at its end `DEFAULT_EFFORT`): the pill
+     * shows it instead of "Default", and the choice of none in the menu says it ("Default (Medium)").
+     */
+    effortResolved?: AgenticoEffort;
     /** One model: a first item that chooses none (e.g. "As its skill"), when none is a choice. */
     noneLabel?: string;
     /** CR-065: the class of the trigger (e.g. the one of the composer of the chat) and its icon. */
@@ -86,7 +94,7 @@ export const SEARCH_FROM = 8;
 /** A model of the menu, with its group and where it runs. */
 type Row = ModelEffortModel & { group: ModelEffortGroup };
 
-export function ModelEffortPicker({ groups, value, onChange, placeholder, ariaLabel, labelOf, position, effort = true, block = false, invalid = false, id, disabled = false, searchable, multiple = false, max, effortDefault, noneLabel, triggerClassName, icon, placement = 'auto' }: ModelEffortPickerProps) {
+export function ModelEffortPicker({ groups, value, onChange, placeholder, ariaLabel, labelOf, position, effort = true, block = false, invalid = false, id, disabled = false, searchable, multiple = false, max, effortDefault, effortResolved, noneLabel, triggerClassName, icon, placement = 'auto' }: ModelEffortPickerProps) {
     const t = useAgenticoI18n();
     const [open, setOpen] = useState(false);
     const effortLabel = useEffortLabel(effortDefault);
@@ -132,12 +140,12 @@ export function ModelEffortPicker({ groups, value, onChange, placeholder, ariaLa
             <>
                 <span className="inline-flex min-w-0 items-center gap-1.5">
                     <span className="truncate text-muted-foreground">{chosen.length ? t.modelEffortAdd : placeholder}</span>
-                    {effort && chosen.length > 0 && <span className="shrink-0 rounded bg-muted px-1.5 text-xs text-muted-foreground">{effortLabel(value.reasoning)}</span>}
+                    {effort && chosen.length > 0 && <span className="shrink-0 rounded bg-muted px-1.5 text-xs text-muted-foreground">{effortLabel(value.reasoning ?? effortResolved)}</span>}
                 </span>
                 {chevron}
             </>
         )
-        : <>{icon && <Icon name={icon} size={14} className="shrink-0" />}<ModelEffortPill {...value} {...(multiple ? (chosen.length ? { model: chosen[0], label: names.join(', ') } : {}) : label ? { label } : {})} placeholder={placeholder} effort={effort} {...(effortDefault ? { effortDefault } : {})} />{chevron}</>;
+        : <>{icon && <Icon name={icon} size={14} className="shrink-0" />}<ModelEffortPill {...value} {...(multiple ? (chosen.length ? { model: chosen[0], label: names.join(', ') } : {}) : label ? { label } : {})} placeholder={placeholder} effort={effort} {...(effortDefault ? { effortDefault } : {})} {...(effortResolved ? { effortResolved } : {})} />{chevron}</>;
     const total = rows.length;
 
     return (
@@ -210,7 +218,7 @@ export function ModelEffortPicker({ groups, value, onChange, placeholder, ariaLa
                                             onClick={() => onChange({ ...(multiple ? { models: chosen } : value.model ? { model: value.model } : {}), ...(level ? { reasoning: level } : {}) })}
                                             className={`whitespace-nowrap rounded-md border px-2 py-0.5 text-xs ${active ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background text-foreground hover:bg-muted'}`}
                                         >
-                                            {effortLabel(level)}
+                                            {!level && effortResolved && !effortDefault ? interpolate(t.modelEffortDefaultIs, { effort: effortLabel(effortResolved) }) : effortLabel(level)}
                                         </button>
                                     );
                                 })}

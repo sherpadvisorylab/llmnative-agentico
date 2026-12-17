@@ -67,6 +67,8 @@ export interface AgenticoHarness {
      * (one of `models()`) and how much it reasons. The model wins over the one a chat starts with.
      */
     choiceFor?(agent: string): { model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max' } | undefined;
+    /** CR-070: how much a model of `models()` reasons when the chat and the project say nothing (its subscription's default). */
+    effortOf?(model: string): 'low' | 'medium' | 'high' | 'max' | undefined;
     /**
      * CR-061: the model (one of `models()`) and effort Agentico resolves for an agent of a project of the app (its id in
      * the organization): the project's choice, else the default of where it runs. Undefined: nothing resolved.

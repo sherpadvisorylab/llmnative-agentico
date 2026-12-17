@@ -4,6 +4,9 @@
 import React, { useMemo } from 'react';
 import { formatModelPrice, isFreeModelOption, useI18n, type ChatbotModelOption } from '@llmnative/react';
 import { ModelEffortPicker, type AgenticoEffort, type ModelEffortGroup } from './ModelEffortPicker';
+import { DEFAULT_EFFORT } from '../domain/projectModels';
+import { useAgenticoHarness } from './harnessContext';
+import { useAgenticoSettings } from './AgenticoSettingsContext';
 
 /** The class of the trigger of the models in the composer (as the menu of `Chatbot`). */
 const COMPOSER_TRIGGER = 'inline-flex h-7 max-w-[180px] items-center gap-1 truncate rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground';
@@ -39,7 +42,13 @@ export function ChatModelPicker({ models, model, onModelChange, reasoning, onRea
 }) {
     const prompt = useI18n('prompt');
     const groups = useMemo(() => chatModelGroups(models, prompt.modelPriceNotFound), [models, prompt.modelPriceNotFound]);
+    const harness = useAgenticoHarness();
+    const { settings } = useAgenticoSettings();
     if (models.length === 0) return null;
+    // CR-070: the effort the chat uses when it chose none: the person's for their chats, the project's, the subscription
+    // of the model, else medium.
+    const fromSettings = settings.reasoning as AgenticoEffort | undefined;
+    const effortResolved = fromSettings ?? harness?.choiceFor?.('chat')?.reasoning ?? (model ? harness?.effortOf?.(model) : undefined) ?? DEFAULT_EFFORT;
     return (
         <ModelEffortPicker
             groups={groups}
@@ -49,6 +58,7 @@ export function ChatModelPicker({ models, model, onModelChange, reasoning, onRea
                 if (next.reasoning !== reasoning) onReasoningChange(next.reasoning);
             }}
             placeholder={placeholder}
+            effortResolved={effortResolved}
             labelOf={(value) => models.find((option) => option.value === value)?.label}
             icon="cpu"
             triggerClassName={COMPOSER_TRIGGER}

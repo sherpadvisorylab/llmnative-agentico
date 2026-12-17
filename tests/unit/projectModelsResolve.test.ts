@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveAgentModel, runnerDefaultModel } from '../../src/domain/projectModels';
+import { DEFAULT_EFFORT, resolveAgentModel, runnerDefaultModel } from '../../src/domain/projectModels';
 
 describe('#45: the model an agent will use', () => {
     it('takes the model of the project, else of the agent, else of where it runs', () => {
@@ -8,6 +8,14 @@ describe('#45: the model an agent will use', () => {
         expect(resolveAgentModel({ agent: { model: 'a' }, place })).toEqual({ model: 'a', effort: 'high', from: { model: 'agent', effort: 'place' } });
         expect(resolveAgentModel({ project: { effort: 'max' }, place })).toEqual({ model: 'claude-code::opus', effort: 'max', from: { model: 'place', effort: 'project' } });
         expect(resolveAgentModel({ place })).toEqual({ ...place, from: { model: 'place', effort: 'place' } });
+    });
+
+    it('CR-070: a model runs with an effort — medium when no level says one', () => {
+        expect(DEFAULT_EFFORT).toBe('medium');
+        expect(resolveAgentModel({ project: { model: 'p' }, place: { model: 'claude-code::opus' } })).toEqual({ model: 'p', effort: 'medium', from: { model: 'project', effort: 'default' } });
+        expect(resolveAgentModel({ agent: { model: 'a' }, place: { model: 'claude-code::opus', effort: 'high' } })).toEqual({ model: 'a', effort: 'high', from: { model: 'agent', effort: 'place' } });
+        // No model: no effort either (nothing runs).
+        expect(resolveAgentModel({ project: { effort: 'low' } })).toEqual({ effort: 'low', from: { effort: 'project' } });
     });
 
     it('says nothing when no one has a model', () => {

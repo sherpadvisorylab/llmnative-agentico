@@ -198,11 +198,11 @@ describe('the tools of a message on the runner', () => {
     it('the first message starts the chat with its tools, the next ones send the tools of the page now (runner 2.1)', async () => {
         const { createRunnerHarness } = await import('../../src/backend/runnerHarness');
         const started: unknown[] = [];
-        const sent: Array<{ text: string; tools?: Array<{ name: string }> }> = [];
+        const sent: Array<{ text: string; tools?: Array<{ name: string }>; model?: { effort?: string } }> = [];
         const client = {
             chats: {
                 start: async (_id: string, tools?: unknown) => { started.push(tools); return { id: _id }; },
-                send: (_id: string, message: { text: string; tools?: Array<{ name: string }> }) => {
+                send: (_id: string, message: { text: string; tools?: Array<{ name: string }>; model?: { effort?: string } }) => {
                     sent.push(message);
                     return (async function* () { yield { type: 'text', text: 'ok' }; yield { type: 'done' }; })();
                 },
@@ -223,5 +223,29 @@ describe('the tools of a message on the runner', () => {
         expect(started).toEqual([[{ name: 'read_theme', description: '', inputSchema: {} }]]);
         expect(sent[0].tools).toBeUndefined();
         expect(sent[1].tools?.map((tool) => tool.name)).toEqual(['html-to-liquid_import']);
+    });
+
+    it('CR-070: a turn that no level gives an effort runs with medium, as the settings show it', async () => {
+        const { createRunnerHarness } = await import('../../src/backend/runnerHarness');
+        const sent: Array<{ model?: { effort?: string } }> = [];
+        const client = {
+            chats: {
+                start: async (id: string) => ({ id }),
+                send: (_id: string, message: { model?: { effort?: string } }) => {
+                    sent.push(message);
+                    return (async function* () { yield { type: 'text', text: 'ok' }; yield { type: 'done' }; })();
+                },
+                answerCall: async () => true, stop: async () => true, close: async () => true,
+            },
+            models: async () => ({ providers: [] }),
+        };
+        const harness = createRunnerHarness(client as never, { group: () => '', noCredit: () => '', noProvider: '', noRunner: '', failed: () => '' });
+        await harness.turn({
+            chatId: 'abcdef02', first: true, prompt: 'hi', model: 'runner:claude-code/sonnet', tools: [], callTool: async () => ({ result: null }),
+            signal: new AbortController().signal, onText: () => {}, onReasoning: () => {}, onStep: () => {},
+        } as never);
+        expect(sent[0]?.model?.effort).toBe('medium');
+        // No subscription default read: the harness says none of its own.
+        expect(harness.effortOf?.('runner:claude-code/sonnet')).toBeUndefined();
     });
 });

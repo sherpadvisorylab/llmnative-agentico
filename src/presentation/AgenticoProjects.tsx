@@ -21,7 +21,7 @@ import {
     interpolate,
 } from '@llmnative/react';
 import type { AgentBudgets } from '../domain/agentActivity';
-import { runnerDefaultModel, type AgentModelChoice, type AgentProjectModels } from '../domain/projectModels';
+import { DEFAULT_EFFORT, resolveAgentModel, runnerDefaultModel, type AgentEffort, type AgentModelChoice, type AgentModelSource, type AgentProjectModels } from '../domain/projectModels';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import { CLOUD_PLACE, type MemoryPlace, type ProjectSettings } from '../domain/projectSettings';
 import type {
@@ -208,7 +208,7 @@ export function AgenticoProjects({ backend, me, locale, onStack }: { backend: Ag
                                     {!runsAt && !whereOf(place) ? <div className="flex items-center gap-1.5 text-warning"><Icon name="circle-alert" size={14} />{t.projectsWhereNone}</div> : (
                                         <div className="flex items-center gap-1.5"><Icon name={runsAt?.icon ?? 'server'} size={14} className="text-primary" />{runsAt?.label ?? '…'}</div>
                                     )}
-                                    {runsAt?.default && <div className="text-xs text-muted-foreground">{interpolate(t.projectsDefaultLine, { model: runsAt.default.label ?? runsAt.default.model ?? '', effort: effortLabel(runsAt.default.reasoning) })}</div>}
+                                    {runsAt?.default && <div className="text-xs text-muted-foreground">{interpolate(t.projectsDefaultLine, { model: runsAt.default.label ?? runsAt.default.model ?? '', effort: effortLabel(runsAt.default.reasoning ?? DEFAULT_EFFORT) })}</div>}
                                 </div>
                             );
                             case 'memory': return (
@@ -275,7 +275,9 @@ export function AgenticoProjects({ backend, me, locale, onStack }: { backend: Ag
 }
 
 /** One row of the models: the chat, or an agent. */
-type ModelRow = { id: string; label: string; icon: string; groups: ModelEffortGroup[]; fallback: { value: ModelEffortValue & { label?: string }; origin: string } | null };
+/** CR-070: the levels under the project that give a row its model and effort (the agent's default, where it runs). */
+type RowSources = { agent?: { model?: string; effort?: AgentEffort }; place?: { model?: string; effort?: AgentEffort }; where: string };
+type ModelRow = { id: string; label: string; icon: string; groups: ModelEffortGroup[]; fallback: { value: ModelEffortValue & { label?: string }; origin: string } | null; sources: RowSources };
 
 /** The window of a project (prototype `projectModal`). Save writes what changed; Reset goes back to the defaults. */
 function AgenticoProjectModal({ backend, client, place, name, places, current, defaultWhere, memories, view, runs, locale, onCloudModels, onClose }: {
@@ -347,12 +349,14 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
     // The agents run with the keys of the Cloud: their models are `provider/model`.
     const agentGroups: ModelEffortGroup[] = (cloud?.groups ?? []).map((group) => ({ ...group, models: group.models.map((model) => ({ value: `${group.id}/${cloudModelName(model.value)}`, label: model.label ?? cloudModelName(model.value) })) }));
     const placeFallback = at?.default ? { value: at.default, origin: interpolate(t.projectsOriginPlace, { where: whereLabel }) } : null;
+    const levelOf = (value: ModelEffortValue | undefined) => (value ? { ...(value.model ? { model: value.model } : {}), ...(value.reasoning ? { effort: value.reasoning } : {}) } : undefined);
+    const placeSources: RowSources = { ...(at?.default ? { place: levelOf(at.default)! } : {}), where: whereLabel };
     // The subagents of the app run where the chat runs (the harness of the runner); the agents on the server of
     // Agentico run with the keys of the Cloud.
     const subagents = getSubagentRegistry().filter((manifest) => !cards.some((card) => card.id === manifest.id));
     const rows: ModelRow[] = [
-        { id: CHAT, label: t.projectsChatRow, icon: 'message-square', groups: at?.groups ?? [], fallback: placeFallback },
-        ...subagents.map((manifest): ModelRow => ({ id: manifest.id, label: manifest.label, icon: manifest.icon || 'bot', groups: at?.groups ?? [], fallback: placeFallback })),
+        { id: CHAT, label: t.projectsChatRow, icon: 'message-square', groups: at?.groups ?? [], fallback: placeFallback, sources: placeSources },
+        ...subagents.map((manifest): ModelRow => ({ id: manifest.id, label: manifest.label, icon: manifest.icon || 'bot', groups: at?.groups ?? [], fallback: placeFallback, sources: placeSources })),
         ...cards.map((card): ModelRow => ({
             id: card.id,
             label: card.label,
@@ -361,6 +365,7 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
             fallback: card.defaults?.model
                 ? { value: { model: card.defaults.model, label: card.defaults.model.split('/').slice(1).join('/') || card.defaults.model, ...(card.defaults.effort ? { reasoning: card.defaults.effort } : {}) }, origin: t.projectsOriginAgent }
                 : cloud?.default ? { value: cloud.default, origin: interpolate(t.projectsOriginPlace, { where: cloud.label }) } : null,
+            sources: { ...(card.defaults ? { agent: { ...(card.defaults.model ? { model: card.defaults.model } : {}), ...(card.defaults.effort ? { effort: card.defaults.effort } : {}) } } : {}), ...(cloud?.default ? { place: levelOf(cloud.default)! } : {}), where: cloud?.label ?? t.cloudTitle },
         })),
     ];
     const rowOf = (id: string): AgentModelChoice => (id === CHAT ? models?.chat : models?.agents?.[id]) ?? {};
@@ -497,7 +502,7 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
                                         {item.id === current && <span className="ml-auto text-xs font-normal text-muted-foreground">{t.projectsCurrent}</span>}
                                     </span>
                                     <span className="text-xs text-muted-foreground">{item.providers.join(' · ') || t.projectsNoProviders}</span>
-                                    {item.default && <span className="text-xs">{interpolate(t.projectsDefaultLine, { model: item.default.label ?? item.default.model ?? '', effort: effortLabel(item.default.reasoning) })}</span>}
+                                    {item.default && <span className="text-xs">{interpolate(t.projectsDefaultLine, { model: item.default.label ?? item.default.model ?? '', effort: effortLabel(item.default.reasoning ?? DEFAULT_EFFORT) })}</span>}
                                 </button>
                             );
                         })}
@@ -522,15 +527,19 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
                                 const own = rowOf(row.id);
                                 const value: ModelEffortValue = { ...(own.model ? { model: own.model } : {}), ...(own.effort ? { reasoning: own.effort } : {}) };
                                 const picked = Boolean(own.model || own.effort);
-                                // #45: what the agent will use when the project chose no model — the model of the default, with the
-                                // effort the project chose (else the default's); nothing at all is said as such.
-                                const fallbackLabel = row.fallback ? `${row.fallback.value.label ?? row.fallback.value.model} · ${effortLabel(own.effort ?? row.fallback.value.reasoning)}` : t.projectsNoModel;
+                                // #45: what the agent will use when the project chose no model — the model of the default; CR-070:
+                                // with the effort resolved along the chain (the project, the agent, where it runs, else medium).
+                                const resolved = resolveAgentModel({ project: { ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}) }, ...(row.sources.agent ? { agent: row.sources.agent } : {}), ...(row.sources.place ? { place: row.sources.place } : {}) });
+                                const fallbackLabel = row.fallback ? `${row.fallback.value.label ?? row.fallback.value.model} · ${effortLabel(resolved.effort ?? DEFAULT_EFFORT)}` : t.projectsNoModel;
                                 const noModel = !own.model && !row.fallback;
+                                const sourceLabel = (source: AgentModelSource | undefined) => (source === 'project' ? t.projectsOriginProject : source === 'agent' ? t.projectsOriginAgent : source === 'place' ? interpolate(t.projectsOriginPlace, { where: row.sources.where }) : t.projectsEffortEnd);
+                                // CR-070: where the effort comes from, when not from where the model does.
+                                const effortFrom = resolved.from.effort && resolved.from.effort !== resolved.from.model ? ` · ${interpolate(t.projectsEffortFrom, { source: sourceLabel(resolved.from.effort) })}` : '';
                                 return (
                                     <div key={row.id} className="flex items-center gap-3 border-t border-border px-3 py-2 first:border-t-0" data-model-row={row.id}>
                                         <div className="min-w-0 flex-1">
                                             <div className="flex items-center gap-1.5 text-sm font-medium"><Icon name={row.icon} size={14} className="text-primary" />{row.label}</div>
-                                            <div className="mt-0.5 text-xs text-muted-foreground">{own.model ? t.projectsOriginProject : row.fallback?.origin ?? t.connDefaultNone}{!own.model && own.effort ? ` · ${t.projectsEffortProject}` : ''}</div>
+                                            <div className="mt-0.5 text-xs text-muted-foreground">{own.model ? t.projectsOriginProject : row.fallback?.origin ?? t.connDefaultNone}{noModel ? '' : effortFrom}</div>
                                         </div>
                                         <div className="flex shrink-0 items-center gap-1.5">
                                             {noModel && <Badge variant="warning">{t.projectsNoModel}</Badge>}
@@ -539,6 +548,7 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
                                                 value={value}
                                                 onChange={(next) => setRow(row.id, next)}
                                                 placeholder={fallbackLabel}
+                                                {...(resolved.effort ? { effortResolved: resolved.effort } : {})}
                                                 ariaLabel={row.label}
                                                 position="end"
                                                 labelOf={(model) => model.split('::')[1] ?? (model.includes('/') ? model.slice(model.indexOf('/') + 1) : undefined)}

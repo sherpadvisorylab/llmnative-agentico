@@ -75,8 +75,39 @@
 | [CR-069](https://github.com/sherpadvisorylab/llmnative-agentico/issues/53) | Costi reali e costi non reali (abbonamenti) separati | Media | CR-036, CR-068 | ✅ |
 | [CR-066](#cr-066--gli-aggiornamenti-disponibili-nellintestazione-delle-impostazioni) | Gli aggiornamenti disponibili nell'intestazione delle impostazioni | Media | runner 2.5 (aggiornamento da sé) | ✅ |
 | [CR-065](#cr-065--la-select-dei-modelli-raggruppata-esportata-per-le-app) | La select dei modelli raggruppata, esportata per le app | Media | CR-042 | ✅ |
+| [CR-070](https://github.com/sherpadvisorylab/llmnative-agentico/issues/54) | Lo sforzo risolto al posto di "Default" nel selettore modello e sforzo | Media | CR-042, CR-047, CR-065 | 🔄 |
 
 ---
+
+## CR-070 — Lo sforzo risolto al posto di "Default" nel selettore modello e sforzo
+
+**Stato:** 🔄 in corso · Issue #54
+**Priorità:** Media
+**Dipende da:** CR-042, CR-047, CR-065
+**Piano:** Playbook #33, step 2
+
+### Motivazione
+Il selettore mostrava il modello risolto ma, senza uno sforzo scelto, "Default" ("sonnet · Default") nei Progetti e
+nelle Chat: non si sapeva con quanto sforzo lavora l'agente. A runtime, senza sforzo, decideva il modello (diverso per
+provider).
+
+### Scope
+- `DEFAULT_EFFORT = 'medium'` chiude la catena: `resolveAgentModel` dà sempre uno sforzo a un modello (fonte `default`);
+  il harness del runner e i turni del Cloud lo usano quando nessun livello lo dice.
+- `ModelEffortPicker` / `ModelEffortPill`: `effortResolved`; nel menu "Default (Medio)".
+- Progetti → modelli: sforzo risolto per riga e, sotto, la fonte dello sforzo quando non è quella del modello; i default
+  di runner e agenti; Chat (impostazioni e composer) con `AgenticoHarness.effortOf`.
+
+### Criteri di accettazione
+- Con un modello, nessuna riga di Progetti → modelli e nessuna pillola delle Chat dice "Default" come sforzo.
+- Modello dal progetto e sforzo dal runner: sotto la riga "scelto dal progetto · sforzo: default di <runner>".
+- Senza sforzo nella catena una run parte con sforzo medio.
+
+### Checklist
+- [x] Dominio, harness, picker, Progetti, Chat
+- [x] i18n (en, it, de), `llms.txt`, CHANGELOG
+- [x] Test (458 verdi)
+- [ ] Prova nello studio (Playbook), rilascio
 
 ## CR-069 — Costi reali e costi non reali (abbonamenti) separati
 

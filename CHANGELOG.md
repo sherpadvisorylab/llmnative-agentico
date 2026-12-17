@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- CR-070 (#54): the effort is always shown resolved, never "Default". `DEFAULT_EFFORT` (`medium`) ends the chain:
+  `resolveAgentModel` gives an effort to every model (source `default` when no level says one), and a turn on the runner
+  or on the Cloud with no effort runs with it (before, the model's own). `ModelEffortPicker` and `ModelEffortPill` take
+  `effortResolved` (the effort used when none is chosen: shown in the pill, and in the menu as "Default (Medium)").
+  Projects → models shows the resolved effort of every row and, under it, where the effort comes from when not from the
+  source of the model; the defaults of runners and agents, the chats settings and the composer of the chat as well.
+  `AgenticoHarness.effortOf(model)`: the effort of the subscription of a model of the runner.
+
 ## [0.86.0] - 2026-12-16
 
 ### Added
