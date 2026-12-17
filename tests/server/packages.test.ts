@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { RunnerError, type RunnerPackage, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord, type RunnerRunRequest } from '@llmnative/runner/client';
 import {
     agentPackageOf, checkPackage, createAgenticoServer, isActive, defineToolPackage, defineWorkflowPackage, memoryStores, packPackage, packageFiles, packageVersion,
-    type AgentPackage, type AgentSpec, type AgenticoIdentity, type AppPackage, type RunnerConnection,
+    type AgentPackage, type AgentSpec, type AgenticoIdentity, type AppPackage, type RunnerConnection, type AppWorkflow, type AppWorkflows,
 } from '../../src/server';
 import { choiceContext } from '../../src/server/packages';
 import { liveResync } from '../../src/server/objectRuns';
@@ -60,6 +60,8 @@ function fakeRunner() {
     const pendingApplies = new Set<string>();
     let incomplete = false;
     const configs = new Map<string, Record<string, string>>();
+    const engineConfig = new Map<string, Record<string, string | null>>();
+    let refusedConfig = false;
     const runs: Array<{ tenant: string; request: RunnerRunRequest }> = [];
     // CR-056 (runner 2.8): the runs in the background, their events, the decisions, the work areas taken away.
     const background = new Map<string, { record: RunnerRunRecord; events: RunnerRunEvent[] }>();
@@ -211,6 +213,13 @@ function fakeRunner() {
                 return this.tenantWorkflow!(name);
             },
             async workflowConfig() { tenantCall(key); return { fields: [], missing: [] }; },
+            // CR-076: what an app told an engine, by tenant.
+            async setWorkflowConfig(name, values) {
+                const id = `${tenantCall(key)}:${name}`;
+                if (refusedConfig) throw new Error('fetch failed');
+                engineConfig.set(id, { ...engineConfig.get(id), ...values });
+                return { fields: [], missing: [] };
+            },
             async toolConfig(name) {
                 const tenant = tenantCall(key);
                 const fields = (packages.get(`tool:${name}`)?.manifest as { config: Array<{ name: string; secret: boolean; required: boolean }> }).config;
@@ -284,7 +293,7 @@ function fakeRunner() {
             async deleteSession(session) { tenantCall(key); sessionsDeleted.push(session); return true; },
         };
     };
-    return { connection, packages, active, configs, runs, old, background, drive, decisions, sessionsDeleted, notify, schedules, applies, before2_8: () => { since2_8 = false; }, refuseWorkflows: () => { incomplete = true; } };
+    return { engineConfig, refuseConfig: (value: boolean) => { refusedConfig = value; }, connection, packages, active, configs, runs, old, background, drive, decisions, sessionsDeleted, notify, schedules, applies, before2_8: () => { since2_8 = false; }, refuseWorkflows: () => { incomplete = true; } };
 }
 
 /** The files of a package archive: gunzip, then the headers of the tar. */
@@ -304,7 +313,7 @@ function filesOf(archive: Uint8Array): Record<string, string> {
     return out;
 }
 
-function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { code?: AgentSpec[]; packages?: AppPackage[] }, stores = memoryStores(), extra: { tenantOwned?: { runners?: boolean }; publicUrl?: string; onWebhookRotated?: NonNullable<Parameters<typeof createAgenticoServer>[0]['agents']>['onWebhookRotated'] } = {}) {
+function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { code?: AgentSpec[]; packages?: AppPackage[] }, stores = memoryStores(), extra: { workflows?: AppWorkflows; projects?: string[]; tenantOwned?: { runners?: boolean }; publicUrl?: string; onWebhookRotated?: NonNullable<Parameters<typeof createAgenticoServer>[0]['agents']>['onWebhookRotated'] } = {}) {
     let who: AgenticoIdentity = { user: { id: 'ops' }, role: 'platform', app };
     const lines: string[] = [];
     const server = createAgenticoServer({
@@ -317,12 +326,14 @@ function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { 
         mcpApp: app,
         connectRunner: runner.connection,
         tenants: async () => [{ id: 'acme', name: 'Acme' }],
+        ...(extra.projects ? { projects: async () => extra.projects!.map((id) => ({ id })) } : {}),
         ...(extra.tenantOwned ? { tenantOwned: extra.tenantOwned } : {}),
         ...(extra.publicUrl ? { publicUrl: extra.publicUrl } : {}),
         agents: {
             ...(extra.onWebhookRotated ? { onWebhookRotated: extra.onWebhookRotated } : {}),
             code: (agents.code ?? []).map((spec) => ({ spec })),
             ...(agents.packages ? { packages: agents.packages } : {}),
+            ...(extra.workflows ? { workflows: extra.workflows } : {}),
             model: async () => ({ output: { confidence: 1, reason: 'here', result: { kind: 'local' } } }),
         },
         log: (event, details) => lines.push(JSON.stringify({ event, ...details })),
@@ -596,6 +607,81 @@ describe('packages on the runner', () => {
         expect(fakes.two.active.get('acme')).toMatchObject({ agents: ['cms/classifier'] });
     });
 
+    describe('CR-076: the workflows an app makes one package run', () => {
+        const delivery: AppWorkflow = { id: 'delivery', name: 'Software delivery', engine: 'triage', agents: [{ id: 'cms__anna', label: 'Anna' }], projects: [{ id: 'shop', name: 'Shop', objects: 'acme/shop#', event: { repository: 'acme/shop' } }] };
+        const content: AppWorkflow = { id: 'content', name: 'Content', engine: 'triage', agents: [], projects: [{ id: 'blog', name: 'Blog', objects: 'acme/blog#', event: { repository: 'acme/blog' } }] };
+        const unused: AppWorkflow = { id: 'unused', name: 'Unused', engine: 'triage', agents: [], projects: [] };
+        async function engine(declaresField = true) {
+            const runner = fakeRunner();
+            const cms = serverOf('cms', runner, {
+                packages: [sitemap(), triage({}, declaresField ? { config: [{ name: 'workflowsOff', required: false }] } : {})], code: [classifier],
+            }, memoryStores(), { workflows: { list: () => [delivery, content, unused], offField: 'workflowsOff' }, projects: ['shop'] });
+            const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+            await cms.server.fleet('cms').assign('acme', entry.id);
+            await cms.call(cms.admin, 'PUT', '/packages/config/cms/read_sitemap', { values: { token: 't' } });
+            await cms.stores.records.put('agentico_namespaces', { ...(await cms.stores.records.get<{ id: string }>('agentico_namespaces', 'acme'))!, defaults: { 'claude-code': { model: 'sonnet' } } });
+            const set = (id: string, active: boolean, as = cms.admin) => cms.call(as, 'PUT', `/packages/declared/${id}`, { active, confirm: true });
+            const on = (json: any) => json.workflows.filter((item: any) => item.active).map((item: any) => item.id);
+            const told = () => JSON.parse(runner.engineConfig.get('acme:cms/triage')?.workflowsOff ?? '[]').map((item: any) => item.id);
+            return { ...cms, runner, set, on, told };
+        }
+
+        it('an engine already on has them all on, and is told nothing; each is shown with the projects the person may see', async () => {
+            const cms = await engine();
+            await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: true, confirm: true });
+            const { json } = await cms.call(cms.member, 'GET', '/packages');
+            expect(cms.on(json)).toEqual(['delivery', 'content', 'unused']);
+            expect(json.workflows.map((item: any) => [item.name, item.engine, item.projects])).toEqual([
+                ['Software delivery', 'cms/triage', [{ id: 'shop', name: 'Shop' }]], ['Content', 'cms/triage', []], ['Unused', 'cms/triage', []],
+            ]);
+            expect(cms.runner.engineConfig.size).toBe(0);
+            expect((await cms.set('delivery', false, cms.member)).status).toBe(403);
+            expect((await cms.set('nothing', false)).status).toBe(404);
+        });
+
+        it('one off leaves the engine to the others; the last off switches it off; one on again goes on alone', async () => {
+            const cms = await engine();
+            const active = () => cms.runner.active.get('acme')?.workflows;
+            // The first on: the engine goes on with that one only, as the page showed the others off.
+            expect(cms.on((await cms.set('delivery', true)).json)).toEqual(['delivery']);
+            expect([active(), cms.told()]).toEqual([['cms/triage'], ['content', 'unused']]);
+            expect(cms.on((await cms.set('content', true)).json)).toEqual(['delivery', 'content']);
+            expect(cms.on((await cms.set('delivery', false)).json)).toEqual(['content']);
+            expect([active(), cms.told()]).toEqual([['cms/triage'], ['delivery', 'unused']]);
+            expect(JSON.parse(cms.runner.engineConfig.get('acme:cms/triage')!.workflowsOff!)[0]).toEqual({ id: 'delivery', name: 'Software delivery', objects: ['acme/shop#'] });
+            expect(cms.on((await cms.set('content', false)).json)).toEqual([]);
+            expect(active()).toEqual([]);
+            expect(cms.on((await cms.set('delivery', true)).json)).toEqual(['delivery']);
+            expect(cms.told()).toEqual(['content', 'unused']);
+        });
+
+        it('nothing is kept of a switch the engine was not told: the runner off, an engine that does not know of them', async () => {
+            const cms = await engine();
+            await cms.set('delivery', true);
+            cms.runner.refuseConfig(true);
+            const failed = await cms.set('content', true);
+            expect([failed.status, failed.json.error]).toEqual([409, 'runner-unreachable']);
+            expect(cms.on((await cms.call(cms.admin, 'GET', '/packages')).json)).toEqual(['delivery']);
+
+            const old = await engine(false);
+            await old.call(old.admin, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: true, confirm: true });
+            expect((await old.set('delivery', false)).json.error).toBe('engine-too-old');
+            expect(old.on((await old.call(old.admin, 'GET', '/packages')).json)).toEqual(['delivery', 'content', 'unused']);
+        });
+
+        it('its sheet has only its runs; "Check now" starts its projects only, and not while it is off', async () => {
+            const cms = await engine();
+            await cms.set('delivery', true);
+            cms.runner.drive.workflow('acme', 'cms/triage', 'acme/shop#1');
+            cms.runner.drive.workflow('acme', 'cms/triage', 'acme/blog#2');
+            const sheet = async (id: string) => (await cms.call(cms.admin, 'GET', `/packages/workflows/cms/triage?declared=${id}`)).json.workflow;
+            expect([(await sheet('delivery')).active, (await sheet('delivery')).runs.map((run: any) => run.object)]).toEqual([true, ['acme/shop#1']]);
+            expect([(await sheet('content')).active, (await sheet('content')).runs.map((run: any) => run.object)]).toEqual([false, ['acme/blog#2']]);
+            expect((await cms.call(cms.admin, 'POST', '/packages/declared/delivery/check', {})).json.launched).toHaveLength(1);
+            expect((await cms.call(cms.admin, 'POST', '/packages/declared/content/check', {})).json.error).toBe('not-active');
+        });
+    });
+
     it('an agent of the app runs where the project says, or on the runner for one run', async () => {
         const runner = fakeRunner();
         const cms = serverOf('cms', runner, { code: [classifier] });
@@ -631,7 +717,7 @@ describe('packages on the runner', () => {
         const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
         await cms.server.fleet('cms').assign('acme', entry.id);
         const page = (await cms.call(cms.platform, 'GET', '/mcp-access')).json;
-        expect(page.catalog.tools).toEqual([{ id: 'crm.summarize', label: 'summarize · crm', writes: false }]);
+        expect(page.catalog.tools).toEqual([{ id: 'crm.summarize', label: 'Summarize · crm', writes: false }]);
         const secret = (await cms.call(cms.platform, 'POST', '/mcp-access/keys', { key: { name: 'k', kind: 'ide', expiresAt: null, organization: 'acme', tools: ['crm.summarize'] } })).json.secret;
         const mcp = async (method: string, params: unknown = {}) => {
             const response = await cms.server.handle(new Request('https://cms.example/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${secret}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }));

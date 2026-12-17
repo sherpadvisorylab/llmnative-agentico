@@ -88,9 +88,9 @@ describe('the tabs', () => {
         render(<AgenticoSubagentsSettings />, { wrapper: wrap({ path: '/pages/home', defaults }) });
         const theme = screen.getByText('Theme extractor').closest('tr')!;
         expect(theme.textContent).toContain('Page editor');
-        expect(theme.textContent).toContain('Scrape page');
+        expect(theme.textContent).toContain('1 tool');
         const redirects = screen.getByText('Redirects manager').closest('tr')!;
-        expect(redirects.textContent).toContain('Read sitemap');
+        expect(redirects.textContent).toContain('1 tool');
         expect(redirects.textContent).toContain('all');
         // "Try a path" is gone (a playground of its own will test paths).
         expect(screen.queryByText('Try a path')).toBeNull();

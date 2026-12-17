@@ -42,5 +42,6 @@ export type { McpCatalog } from '../domain/mcpAccess';
 export { PACKAGE_ACTIVATION, PACKAGE_SYNC, PackagesError, WORKFLOW_SYNC, choiceContext, createPackages, notifySecret, type AgenticoPackages } from './packages';
 export { digestOf, packPackage, tarOf } from './packing';
 export { mcpPackageId, type McpRemotePackages } from './mcpEndpoint';
+export type { AppWorkflow, AppWorkflows, AppWorkflowView, WorkflowOff } from '../domain/appWorkflows';
 export { activationKey, agentPackageOf, checkPackage, defineAgentPackage, defineToolPackage, defineWorkflowPackage, envelopeOf, isActive, isCron, packageFiles, packageName, packageVersion } from '../domain/runnerPackages';
 export type { AgentPackage, AppPackage, PackageKind, PackageSyncReport, PackageView, PackagesState, ToolConfigField, ToolPackage, ToolRuntime, WorkflowPackage, WorkflowState, WorkflowTrigger, WebhookFollowed } from '../domain/runnerPackages';
