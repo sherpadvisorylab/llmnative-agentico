@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.93.0] - 2026-12-17
+
 ### Added
 
 - CR-076 (#66): the workflows an app makes one package run (its engine) have each its name, its sub agents, its projects and

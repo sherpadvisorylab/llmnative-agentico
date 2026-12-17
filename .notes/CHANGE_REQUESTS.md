@@ -81,7 +81,21 @@
 | [CR-073](https://github.com/sherpadvisorylab/llmnative-agentico/issues/60) | La scheda del workflow: Controlla ora, eccezione come informazione, nuovo indirizzo seguito dall'app | Media | CR-057, CR-059 | ✅ rilasciata (0.90.0) |
 | [CR-074](https://github.com/sherpadvisorylab/llmnative-agentico/issues/62) | L'organizzazione sceglie dove si lavora: runner del background e della chat, modello e sforzo di default | Alta | CR-047, CR-057, CR-070 | ✅ rilasciata (0.91.0) |
 | [CR-075](https://github.com/sherpadvisorylab/llmnative-agentico/issues/64) | Il runner come contenitore: cosa è installato, installa e disinstalla, "installato su" | Alta | CR-054, CR-057, CR-074 | ✅ rilasciata (0.92.0) |
-| [CR-076](https://github.com/sherpadvisorylab/llmnative-agentico/issues/66) | Workflow con identità e interruttore, una tabella e una scheda per i sotto agenti, tool leggibili | Alta | CR-054, CR-057, CR-075 | 🚧 in corso |
+| [CR-076](https://github.com/sherpadvisorylab/llmnative-agentico/issues/66) | Workflow con identità e interruttore, una tabella e una scheda per i sotto agenti, tool leggibili | Alta | CR-054, CR-057, CR-075 | ✅ rilasciata (0.93.0) |
+
+---
+
+## CR-076 — Workflow con identità e interruttore, una tabella e una scheda per i sotto agenti, tool leggibili
+
+**Stato:** ✅ rilasciata il 17/12/2026 (0.93.0) · Issue #66
+
+- L'app dichiara i workflow che un suo pacchetto (il motore) fa girare: `agents.workflows: { list, offField }`. Ognuno è una
+  riga della pagina Workflows con agenti, progetti, esecuzioni, "Controlla ora" e il suo interruttore.
+- Le scelte sono dell'organizzazione (`agentico_workflow_switches`, vuoto = tutti accesi). Il motore riceve quelli spenti
+  come JSON nel campo `offField` e li salta; primo acceso → motore acceso, ultimo spento → motore spento.
+- Sotto agenti in una tabella raggruppata e una scheda con le stesse sezioni per tutti; tool in una tabella sola, con
+  `ToolPackage.label`, aperti dalla scheda di un agente.
+- Fuori: regole tecniche in sola lettura (step 11), motore nel runner (step 12), cambio del runner del background in un passo.
 
 ---
 
