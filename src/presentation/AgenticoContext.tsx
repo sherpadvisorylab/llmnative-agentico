@@ -21,7 +21,7 @@ import {
     type AgenticoRoutingStore,
 } from '../domain/routing';
 import { AgenticoSettingsProvider, type AgenticoSettingsConfig } from './AgenticoSettingsContext';
-import { AgenticoHarnessContext } from './harnessContext';
+import { AgenticoCloudChatContext, AgenticoHarnessContext, AgenticoProjectHarnessContext, type CloudChat } from './harnessContext';
 import { BackendHarness } from './BackendHarness';
 import type { AgenticoHarness } from '../domain/harness';
 
@@ -438,6 +438,8 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
 }) {
     // CR-026: with the server of Agentico and no harness of the host, the runner of the namespace is the harness.
     const [fromBackend, setFromBackend] = useState<AgenticoHarness | null>(null);
+    const [cloudChat, setCloudChat] = useState<CloudChat | null>(null);
+    const [projectHarness, setProjectHarness] = useState<AgenticoHarness | null>(null);
     const [task, setTaskState] = useState<AgenticoTask | null>(null);
     // Stabile per tutta la vita del provider (vedi openTask sotto) — leggere `task` da una ref
     // invece che dalle dipendenze di useCallback evita che openTask cambi identità ogni volta che
@@ -776,11 +778,11 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
     return (
         <AgenticoNavigateContext.Provider value={navigate}><AgenticoContext.Provider value={value}>
             <AgenticoSettingsProvider config={settings}>
-                <AgenticoHarnessContext.Provider value={harness ?? fromBackend}>
-                {settings?.backend && !harness && <BackendHarness backend={settings.backend} onChange={setFromBackend} />}
+                <AgenticoHarnessContext.Provider value={harness ?? fromBackend}><AgenticoCloudChatContext.Provider value={cloudChat}><AgenticoProjectHarnessContext.Provider value={projectHarness}>
+                {settings?.backend && !harness && <BackendHarness backend={settings.backend} onChange={setFromBackend} onCloudChat={setCloudChat} onProjectHarness={setProjectHarness} />}
                 {settings?.backend?.packages && <ChatPackagesLoader backend={settings.backend} />}
                     {children}
-                </AgenticoHarnessContext.Provider>
+                </AgenticoProjectHarnessContext.Provider></AgenticoCloudChatContext.Provider></AgenticoHarnessContext.Provider>
             </AgenticoSettingsProvider>
         </AgenticoContext.Provider></AgenticoNavigateContext.Provider>
     );

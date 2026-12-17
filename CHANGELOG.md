@@ -9,6 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CR-074 (#62): the organization decides where it works. `GET|PUT organization` and `backend.organization.get()/set()`
+  (`OrganizationPlace`, `OrganizationPlacePatch`): the runner of the background work (its workflows and their agents,
+  never the Cloud) and where its chats go (the same, another runner, or the Cloud), each with a default model and
+  effort; read by its people, set by its admins. In Projects the projects are on the card of the organization, whose
+  title opens these settings (`#agentico/projects/@organization`, `ORGANIZATION_TARGET`). `AgenticoMe.chat` when the
+  chats are on the Cloud, `runnerDefaults.get('chat')`, `chatWhere` in `projects.resolve`, the source `organization`
+  of the model of a chat (`ChatModelSource`).
+
+### Changed
+
+- CR-074: a project has no runner of its own any more. `ProjectSettings.where` is deprecated: sent, it is ignored.
+  The places chosen before become the organization's when an admin opens Agentico: one other runner for every project
+  becomes the one of the chats; what cannot be decided (several runners, the Cloud) is said until the admin saves.
+- The default of the background is the one of the organization on its runner (`/v1/defaults`), the same a workflow
+  reads: set from the settings, it is the only one with a model there.
+- Putting an organization on another runner with a workflow on is refused (409 `workflows-active`, with their names),
+  also by `PUT namespaces/:id`. The key on the runner before is kept for the chats started there.
+- With the chats on the Cloud, a subagent with `modelProject` still works on the runner of the background.
+
+### Fixed
+
+- A workflow was given to every runner the organization had a key on: now only to the one of its background work, so
+  that it never runs twice; the others get the agents and the tools, also when one is switched on later.
+- Put on another runner, an organization kept the copy of the defaults of the one before.
+
 ## [0.90.0] - 2026-12-17
 
 ### Changed

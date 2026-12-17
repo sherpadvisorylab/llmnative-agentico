@@ -8,7 +8,8 @@ import { RunnerClient, type RunnerModels, type RunnerStatus } from '@llmnative/r
 import type { RunnerEntry, RunnerFleet, RunnerPairingStart, RunnerPairingState, RunnerSshAccess } from '@llmnative/runner/ui';
 import type { AgentActivity, AgentAlert, AgentBudgets, AgentCorrection, AgentGuidelines, AgentProposal, AgentReview } from '../domain/agentActivity';
 import type { AgentRun } from '../domain/agentRun';
-import type { AgentEffort, AgentProjectModels, ResolvedAgentModel } from '../domain/projectModels';
+import type { AgentEffort, AgentProjectModels, ChatModelSource, ResolvedAgentModel } from '../domain/projectModels';
+import type { OrganizationPlace, OrganizationPlacePatch, PlaceDefault } from '../domain/organizationPlace';
 import type { ProjectSettings } from '../domain/projectSettings';
 import type { AgenticoSettings, AgenticoSettingsStore } from '../domain/settings';
 import type { EntityChatBackend, EntityChatSnapshot } from '../domain/entityChatStore';
@@ -39,6 +40,8 @@ export type AgenticoMe = {
     tenant?: string;
     /** The namespace has a runner to work on. */
     hasRunner?: boolean;
+    /** CR-074: the chats of the organization are on the Cloud, with the model and effort they start with (absent: on its runner). */
+    chat?: { where: 'cloud'; default: PlaceDefault | null };
     /** What this person administers (CR-027, CR-028). */
     administers?: { runners: boolean; memories: boolean };
     /** CR-062: the host lets whoever administers a memory copy its key. */
@@ -55,11 +58,13 @@ export type AgenticoUsable = { runners: Array<{ id: string; name: string; url: s
 export type AgenticoResolvedModels = {
     /** The key of the project (`organization/project`). */
     project: string;
-    /** Where it runs (a runner's id, or the Cloud); absent when nowhere. */
+    /** The runner of the background work of its organization (CR-074); absent when nowhere. */
     where?: string;
+    /** CR-074: where its chats go (a runner's id, or the Cloud). */
+    chatWhere?: string;
     /** The default of where it runs (null: none, the agents without a model of their own have none). */
     placeDefault: { model?: string; effort?: AgentEffort } | null;
-    chat: ResolvedAgentModel;
+    chat: ResolvedAgentModel<ChatModelSource>;
     agents: Record<string, ResolvedAgentModel>;
 };
 
@@ -238,13 +243,23 @@ export interface AgenticoBackend {
     runnerOfNamespace(): RunnerClient;
     /** CR-030: per subscription of the runner of the namespace (claude-code, opencode-go…), its defaults; set by its admin. */
     runnerDefaults: {
-        get(): Promise<Record<string, AgenticoRunnerDefault>>;
+        /** CR-074: `chat`, those a chat starts with (the default the organization gave its chats, on their runner). */
+        get(use?: 'chat'): Promise<Record<string, AgenticoRunnerDefault>>;
         set(provider: string, value: AgenticoRunnerDefault): Promise<Record<string, AgenticoRunnerDefault>>;
     };
     /** The subagents the chat of the organization does not offer: read by everyone in it, set by its admin. */
     chatAgents?: {
         get(): Promise<string[]>;
         set(off: string[]): Promise<string[]>;
+    };
+    /**
+     * CR-074: where the organization works — the runner of its background work, where its chats go, the default model
+     * and effort of each. Refused with `workflows-active` (`details.workflows`) when the runner would change with a
+     * workflow on. Absent in a backend written before.
+     */
+    organization?: {
+        get(): Promise<OrganizationPlace>;
+        set(patch: OrganizationPlacePatch): Promise<OrganizationPlace>;
     };
     /** CR-042: the default model and effort of the Cloud of the organization (none: null); set by its admin. */
     cloudDefault: {
@@ -568,12 +583,16 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
         runner: () => runnerClient('runner'),
         runnerOfNamespace: () => runnerClient('runner-namespace'),
         runnerDefaults: {
-            get: async () => (await call<{ defaults: Record<string, AgenticoRunnerDefault> }>('GET', '/runner-defaults')).defaults,
+            get: async (use) => (await call<{ defaults: Record<string, AgenticoRunnerDefault> }>('GET', `/runner-defaults${use === 'chat' ? '?for=chat' : ''}`)).defaults,
             set: async (provider, value) => (await call<{ defaults: Record<string, AgenticoRunnerDefault> }>('PUT', '/runner-defaults', { provider, ...value })).defaults,
         },
         chatAgents: {
             get: async () => (await call<{ off: string[] }>('GET', '/chat-agents')).off,
             set: async (off) => (await call<{ off: string[] }>('PUT', '/chat-agents', { off })).off,
+        },
+        organization: {
+            get: async () => (await call<{ place: OrganizationPlace }>('GET', '/organization')).place,
+            set: async (patch) => (await call<{ place: OrganizationPlace }>('PUT', '/organization', patch)).place,
         },
         cloudDefault: {
             get: async () => (await call<{ default: AgenticoRunnerDefault | null }>('GET', '/cloud-default')).default,

@@ -10,7 +10,7 @@ import { useAgenticoI18n } from '../i18n';
 import { FALLBACK_RULE_ID, rulesOfferingSubagent } from '../domain/routing';
 import { useAgentico } from './AgenticoContext';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
-import { useAgenticoHarness } from './harnessContext';
+import { useAgenticoHarness, useCloudChat } from './harnessContext';
 import { ModelEffortPicker, useEffortLabel, type AgenticoEffort, type ModelEffortGroup, type ModelEffortValue } from './ModelEffortPicker';
 import { DEFAULT_EFFORT } from '../domain/projectModels';
 import { useDirty } from './saveState';
@@ -34,6 +34,7 @@ function ChatsBody({ me, onState, onSaved }: { me: AgenticoMe | null; onState: (
     const { settings, shown, save, backend, models: hostModels } = useAgenticoSettings();
     const { routing, chatAgentsOff, setChatAgentsOff } = useAgentico();
     const harness = useAgenticoHarness();
+    const cloudChat = useCloudChat();
     const { modelsByProvider } = useAIModelCatalog({ unfiltered: true });
     const admin = me ? me.role !== 'member' : false;
     const withAgents = Boolean(backend?.chatAgents);
@@ -73,9 +74,9 @@ function ChatsBody({ me, onState, onSaved }: { me: AgenticoMe | null; onState: (
 
     // What a chat opens with when you choose nothing: the project's choice, else the default of the runner.
     const projectChat = me?.models?.chat;
-    const fallbackModel = projectChat?.model ?? harness?.defaultModel?.();
+    const fallbackModel = projectChat?.model ?? harness?.defaultModel?.() ?? cloudChat?.model;
     // CR-070: the effort as a chat will use it when you choose none: the project's, else the subscription's, else medium.
-    const effortFor = (model: string | undefined): AgenticoEffort => projectChat?.effort ?? (model ? harness?.effortOf?.(model) : undefined) ?? DEFAULT_EFFORT;
+    const effortFor = (model: string | undefined): AgenticoEffort => projectChat?.effort ?? (model ? harness?.effortOf?.(model) : undefined) ?? cloudChat?.reasoning ?? DEFAULT_EFFORT;
     const fallback = fallbackModel ? `${nameOf(fallbackModel)} · ${effortLabel(effortFor(fallbackModel))}` : t.connDefaultNone;
     const picked = Boolean(mine.model || mine.reasoning);
 

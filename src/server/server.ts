@@ -23,6 +23,7 @@ import { liveResync, MAX_OBJECTS, objectRunsStream } from './objectRuns';
 import { AgentActivityError, createActivity, MODELS, REVIEWER_AGENT, type AgentActivityFilter, type AgentActivityOptions, type AgentActivityViewer } from './activity';
 import { createFleet, FleetError, NAMESPACES, type NamespaceRecord, type RunnerConnection, type RunnerDefault, type RunnerEntry, type RunnerViewer } from './runners';
 import { CLOUD_PLACE, cleanProjectSettings, type MemoryPlace, type ProjectSettings } from '../domain/projectSettings';
+import { planPlaces, type OrganizationPlace, type PlaceDefault } from '../domain/organizationPlace';
 import { resolveAgentModel, runnerDefaultModel, type AgentEffort, type AgentProjectModels } from '../domain/projectModels';
 import { agentPackageOf, packageName, type AppPackage, type PackageKind , type WebhookFollowed } from '../domain/runnerPackages';
 import { createPackages, PACKAGE_RUNS, PackagesError, type AgenticoPackages, type PackageLaunch, type PackageRunStreamItem } from './packages';
@@ -133,10 +134,12 @@ export type AgenticoServerOptions = {
 
 class HttpError extends Error {
     readonly status: number;
+    readonly details: Record<string, unknown>;
 
-    constructor(status: number, message: string) {
+    constructor(status: number, message: string, details: Record<string, unknown> = {}) {
         super(message);
         this.status = status;
+        this.details = details;
     }
 }
 
@@ -455,14 +458,16 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         return settings;
     };
     /**
-     * CR-047: where a scope works — the runner its project is put on (none: the one of the organization), the memory
-     * it writes, and those it only reads.
+     * CR-047: where a scope works — the memory it writes and those it only reads; CR-074: the runner of its chats when it
+     * is not the one of the background work (a place its project chose before counts until an admin opens the settings).
      */
     const placeOf = async (scope: AgenticoScope): Promise<{ runnerId?: string; write: { memoryId?: string; namespace: string }; reads: MemoryPlace[] }> => {
         const settings = scope.project ? await settingsOf(projectKeyOf(scope.organization, scope.project)) : {};
-        const organizationMemory = (await namespaceRecord(scope.key)).memoryId ?? await firstMemoryOf(scope.key);
+        const record = await namespaceRecord(scope.key);
+        const organizationMemory = record.memoryId ?? await firstMemoryOf(scope.key);
+        const chats = settings.where ?? record.chatWhere;
         return {
-            ...(settings.where && settings.where !== CLOUD_PLACE ? { runnerId: settings.where } : {}),
+            ...(chats && chats !== CLOUD_PLACE ? { runnerId: chats } : {}),
             write: settings.memory ?? { ...(organizationMemory ? { memoryId: organizationMemory } : {}), namespace: scope.memory },
             reads: settings.reads ?? [],
         };
@@ -511,7 +516,8 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             }
         })() : undefined;
         let grant = false;
-        const chosen = runnerId ?? place.runnerId;
+        // CR-074: a person is on the runner of the chats; the organization itself on the one of the background work.
+        const chosen = runnerId ?? (asNamespace ? undefined : place.runnerId);
         const target = await fleet.route(namespace, { newChat: starting, ...(chat ? { chat, user: identity.user.id } : {}), ...(chosen ? { runnerId: chosen } : {}) }).catch((error: unknown) => {
             grant = error instanceof FleetError && error.message === 'NEEDS_GRANT';
             return null;
@@ -537,11 +543,8 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         return new Response(answer.body, { status: answer.status, headers: { 'content-type': answer.headers.get('content-type') ?? 'application/json', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } });
     }
 
-    /** #45: the runner a project runs on (its place, else the runner of its organization); none on the Cloud or nowhere. */
-    async function runnerOfProject(namespace: string, key: string): Promise<string | undefined> {
-        const where = (await settingsOf(key)).where ?? (await namespaceRecord(namespace)).runnerId;
-        return where && where !== CLOUD_PLACE ? where : undefined;
-    }
+    /** CR-074: the runner of the background work of an organization, where the choices of its projects are kept (#45). */
+    const backgroundOf = async (namespace: string): Promise<string | undefined> => (await namespaceRecord(namespace)).runnerId;
 
     /**
      * #45: the choices of a project written on a runner (2.16), so that a workflow resolves its model when a run starts;
@@ -554,6 +557,130 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         const outcome = answer?.ok ? 'ok' : answer?.status === 404 ? 'unsupported' : 'failed';
         log('project choices to the runner', { project: key, runner: runnerId, agents: Object.keys(agents).length, outcome });
         return outcome;
+    }
+
+    /** CR-074: the defaults of the organization on a runner, per subscription; null when it does not answer. */
+    async function defaultsOn(request: Request, identity: AgenticoIdentity, runnerId: string): Promise<Record<string, RunnerDefault> | null> {
+        const answer = await toRunner(new Request(request.url, { method: 'GET' }), identity, '/v1/defaults', true, runnerId).catch(() => null);
+        const read = answer?.ok ? await answer.json().catch(() => null) as { defaults?: Record<string, { model?: string; effort?: string }> } | null : null;
+        return read?.defaults ? Object.fromEntries(Object.entries(read.defaults).map(([provider, value]) => [provider, fromRunnerDefault(value)])) : null;
+    }
+    /** The default of the organization on a runner, as it answers (the copy kept here when it does not). */
+    async function placeDefaultOn(request: Request, identity: AgenticoIdentity, record: NamespaceRecord, runnerId: string): Promise<PlaceDefault | null> {
+        const found = runnerDefaultModel(await defaultsOn(request, identity, runnerId) ?? (runnerId === record.runnerId ? record.defaults : undefined));
+        return found ? { model: found.model!, ...(found.effort ? { effort: found.effort } : {}) } : null;
+    }
+    const effortAndModel = (value: RunnerDefault | undefined): PlaceDefault | null => (value?.model || value?.reasoning ? { ...(value.model ? { model: value.model } : {}), ...(value.reasoning ? { effort: value.reasoning } : {}) } : null);
+
+    /**
+     * CR-074: the default of the background work, written where a workflow reads it: the defaults of the organization
+     * on its runner, of which a run takes the first with a model — so one only has it.
+     */
+    async function setBackgroundDefault(request: Request, identity: AgenticoIdentity, namespace: string, runnerId: string, value: PlaceDefault | null): Promise<void> {
+        const now = await defaultsOn(request, identity, runnerId);
+        if (!now) throw new HttpError(502, 'unreachable');
+        const put = async (provider: string, next: RunnerDefault) => {
+            const answer = await toRunner(new Request(request.url, { method: 'PUT', body: JSON.stringify(toRunnerDefault(next)), headers: { 'content-type': 'application/json' } }), identity, `/v1/defaults/${encodeURIComponent(provider)}`, true, runnerId);
+            if (!answer.ok) throw new HttpError(502, 'default-refused');
+        };
+        const [provider, model] = value?.model ? value.model.split('::') : [undefined, undefined];
+        // The new one first: the organization is never left without a default half way.
+        if (provider && model) await put(provider, { model, ...(value?.effort ? { reasoning: value.effort } : {}) });
+        for (const [other, kept] of Object.entries(now)) if (other !== provider && kept.model) await put(other, kept.reasoning ? { reasoning: kept.reasoning } : {});
+        const after = await defaultsOn(request, identity, runnerId);
+        if (after) await records.put<NamespaceRecord>(NAMESPACES, { ...(await namespaceRecord(namespace)), defaults: after });
+    }
+
+    /** The keys of the projects of a scope among records kept by project. */
+    const ofOrganization = (scope: AgenticoScope, key: string) => (scope.organization ? key.startsWith(`${scope.organization}/`) : !key.includes('/'));
+
+    /**
+     * CR-074: puts an organization on another runner for its background work. Refused with a workflow on: its settings
+     * (keys too) and its address are on the runner it would leave, where nothing could switch it off any more. The key
+     * there stays, for the chats started on it; the choices of the projects (#45) follow. `given` false: the caller
+     * gives the packages itself, once the place of the chats is kept too.
+     */
+    async function moveBackground(request: Request, identity: AgenticoIdentity, scope: AgenticoScope, namespace: string, runnerId: string, given = true): Promise<void> {
+        const before = await backgroundOf(namespace);
+        if (before && before !== runnerId) {
+            const workflows = await packagesOf(scope.app).activeWorkflows(namespace);
+            if (workflows.length) throw new HttpError(409, 'workflows-active', { workflows });
+        }
+        await fleetOf(scope.app).assign(namespace, runnerId, { keepBefore: true });
+        if (before === runnerId) return;
+        // The copy of the defaults was of the runner before: read on the new one (by who is in the organization).
+        const there = namespace === scope.key ? await defaultsOn(request, identity, runnerId) : null;
+        const { defaults: _before, ...moved } = await namespaceRecord(namespace);
+        await records.put<NamespaceRecord>(NAMESPACES, { ...moved, ...(there ? { defaults: there } : {}) });
+        if (given) await packagesOf(scope.app).moved(namespace);
+        // Only for who is in the organization: the runner is reached as it.
+        if (namespace !== scope.key) return;
+        for (const item of await records.list<AgentProjectModels & { id: string }>(MODELS)) {
+            if (!ofOrganization(scope, item.id) || !Object.keys(runnerChoicesOf(item)).length) continue;
+            if (before) await pushChoices(request, identity, item.id, before, true);
+            await pushChoices(request, identity, item.id, runnerId);
+        }
+    }
+
+    /**
+     * CR-074: the places the projects chose before (CR-047) become the organization's (`planPlaces`), once: after it no
+     * project has one. Asked by an admin, who sees every project; what cannot be decided is left for them to read.
+     */
+    const placing = new Map<string, Promise<void>>();
+    function settlePlaces(request: Request, identity: AgenticoIdentity, scope: AgenticoScope): Promise<void> {
+        if (RANK[identity.role] < RANK.admin) return Promise.resolve();
+        const namespace = scope.key;
+        const running = placing.get(namespace);
+        if (running) return running;
+        const work = (async () => {
+            const rows = (await records.list<ProjectSettingsRecord>(PROJECT_SETTINGS)).filter((row) => row.where && ofOrganization(scope, row.id));
+            if (!rows.length) return;
+            const before = await namespaceRecord(namespace);
+            const runners = await fleetOf(scope.app).list();
+            const usable = (id: string) => runners.some((runner) => runner.id === id && (!runner.owners?.length || runner.owners.includes(namespace)));
+            const known = options.projects ? await options.projects(identity).catch(() => undefined) : undefined;
+            const followers = !known || known.some((item) => !rows.some((row) => row.id === projectKeyOf(scope.organization, item.id)));
+            const plan = planPlaces({
+                ...(before.runnerId ? { runnerId: before.runnerId } : {}), ...(before.chatWhere ? { chatWhere: before.chatWhere } : {}),
+                choices: rows.map((row) => ({ project: row.id, where: row.where! })), usable, followers,
+            });
+            if (plan.background) await fleetOf(scope.app).assign(namespace, plan.background);
+            if (plan.chat || plan.left.length) await records.put<NamespaceRecord>(NAMESPACES, { ...(await namespaceRecord(namespace)), ...(plan.chat ? { chatWhere: plan.chat } : {}), ...(plan.left.length ? { placesLeft: plan.left } : {}) });
+            if (plan.background || plan.chat) await packagesOf(scope.app).moved(namespace);
+            const background = await backgroundOf(namespace);
+            for (const row of rows) {
+                // The models it chose go where its workflows run.
+                if (row.where !== background) {
+                    if (row.where !== CLOUD_PLACE && usable(row.where!)) await pushChoices(request, identity, row.id, row.where!, true);
+                    if (background) await pushChoices(request, identity, row.id, background);
+                }
+                const { where: _where, ...kept } = row;
+                if (kept.memory || kept.reads?.length) await records.put<ProjectSettingsRecord>(PROJECT_SETTINGS, kept);
+                else await records.delete(PROJECT_SETTINGS, row.id);
+            }
+            log('places of the projects to the organization', { namespace, projects: rows.length, background: plan.background, chat: plan.chat, left: plan.left.length });
+        })().catch((failure: unknown) => {
+            // Asked again at the next request: what is done stays done.
+            placing.delete(namespace);
+            log('places of the projects not settled', { namespace, error: String(failure) });
+        });
+        placing.set(namespace, work);
+        return work;
+    }
+
+    /** CR-074: where an organization works, with the default of each place as its runners answer. */
+    async function organizationPlace(request: Request, identity: AgenticoIdentity, scope: AgenticoScope): Promise<OrganizationPlace> {
+        const record = await namespaceRecord(scope.key);
+        const background = record.runnerId ? await placeDefaultOn(request, identity, record, record.runnerId) : null;
+        const where = record.chatWhere ?? record.runnerId;
+        const own = effortAndModel(record.chatDefault);
+        const there = where === CLOUD_PLACE ? effortAndModel(record.cloudDefault) : where === record.runnerId ? background : where ? await placeDefaultOn(request, identity, record, where) : null;
+        return {
+            ...(scope.organization ? { organization: scope.organization } : {}),
+            background: { ...(record.runnerId ? { runnerId: record.runnerId } : {}), default: background },
+            chat: { ...(where ? { where } : {}), chosen: !!record.chatWhere, default: own ?? there, ownDefault: !!own },
+            ...(record.placesLeft?.length && RANK[identity.role] >= RANK.admin ? { left: record.placesLeft } : {}),
+        };
     }
 
     /** CR-036: the activity log, the queue, the budgets and alerts, the guidelines and the Reviewer (`agents/-/…`). */
@@ -675,7 +802,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 const models = await activity.models.set(project, given.models, by);
                 log('agent models set', { project, by });
                 // #45: the runner of the project gets them, for the workflows (2.16).
-                const runnerId = platform ? undefined : await runnerOfProject(scope.key, project);
+                const runnerId = platform ? undefined : await backgroundOf(scope.key);
                 const runner = runnerId ? await pushChoices(request, identity, project, runnerId) : undefined;
                 return json(200, { project, models, ...(runner ? { runner } : {}) });
             }
@@ -819,6 +946,10 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         }
 
         if (area === 'me' && method === 'GET') {
+            await settlePlaces(request, identity, scope);
+            // CR-074: the chats of the organization on the Cloud: the runner is not offered there.
+            const { chatWhere, chatDefault, cloudDefault } = await namespaceRecord(own);
+            const cloudChat = chatWhere === CLOUD_PLACE ? { where: CLOUD_PLACE, default: effortAndModel(chatDefault ?? cloudDefault) } : undefined;
             // Whether the namespace has a runner (the one it is put on, or its own): without, chat and agents answer `no-runner`.
             const place = await placeOf(scope);
             const hasRunner = await fleetOf(project).hasRunnerFor(own, place.runnerId);
@@ -836,6 +967,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 namespace: own,
                 memoryNamespace: place.write.namespace,
                 hasRunner,
+                ...(cloudChat ? { chat: cloudChat } : {}),
                 ...(projectModels && Object.keys(projectModels).length ? { models: projectModels } : {}),
                 administers: { runners: may('runners'), memories: may('memories') },
                 ...(options.memoryKeyCopy && may('memories') ? { memoryKeyCopy: true } : {}),
@@ -920,7 +1052,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         // CR-034: the names of the accounts of the namespace on the runner, for its people: the reply of a turn names
         // the account that paid by its id (D2), the chat shows its name. Only provider, id and name: nothing else.
         if (area === 'runner-account-names' && !id && method === 'GET') {
-            const answer = await toRunner(new Request(request.url, { method: 'GET' }), identity, '/v1/accounts', true);
+            const answer = await toRunner(new Request(request.url, { method: 'GET' }), identity, '/v1/accounts', true, (await placeOf(scope)).runnerId);
             if (!answer.ok) return json(answer.status, { error: 'unreachable' });
             const read = await answer.json().catch(() => ({})) as { accounts?: Array<{ provider?: unknown; id?: unknown; label?: unknown }> };
             const accounts = (read.accounts ?? [])
@@ -944,6 +1076,20 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 const read = await answer.json().catch(() => ({})) as { defaults?: Record<string, { model?: string; effort?: string }> };
                 return Object.fromEntries(Object.entries(read.defaults ?? {}).map(([provider, value]) => [provider, fromRunnerDefault(value)]));
             };
+            // CR-074: what a chat starts with: the default the organization gave its chats, else those of their runner.
+            if (method === 'GET' && url.searchParams.get('for') === 'chat') {
+                const record = await namespaceRecord(namespace);
+                const at = (await placeOf(scope)).runnerId ?? record.runnerId;
+                const there = (at ? await defaultsOn(request, identity, at) : null) ?? (at === record.runnerId ? record.defaults ?? {} : {});
+                // On the Cloud it names a model of the Cloud: only the subagents of a project ask here, on the background.
+                const chosen = record.chatWhere === CLOUD_PLACE ? undefined : record.chatDefault;
+                if (!chosen) return json(200, { defaults: there });
+                const [provider, model] = chosen.model?.includes('::') ? chosen.model.split('::') : [undefined, undefined];
+                if (!provider || !model) return json(200, { defaults: Object.fromEntries(Object.entries(there).map(([id, value]) => [id, { ...value, ...(chosen.reasoning ? { reasoning: chosen.reasoning } : {}) }])) });
+                // A chat starts on the subscription that has a model: the chosen one only.
+                const others = Object.fromEntries(Object.entries(there).filter(([id]) => id !== provider).flatMap(([id, value]) => (value.reasoning ? [[id, { reasoning: value.reasoning }]] : [])));
+                return json(200, { defaults: { ...others, [provider]: { model, ...(chosen.reasoning ? { reasoning: chosen.reasoning } : {}) } } });
+            }
             if (method === 'GET') {
                 const record = await namespaceRecord(namespace);
                 const kept = record.defaults ?? {};
@@ -1194,7 +1340,53 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             }
         }
 
+        // ── CR-074: where the organization works: read by its people, set by its admins ─────────────────────────
+        if (area === 'organization' && !id) {
+            await settlePlaces(request, identity, scope);
+            if (method === 'GET') return json(200, { place: await organizationPlace(request, identity, scope) });
+            if (method === 'PUT') {
+                need(identity, 'admin');
+                const given = await body(request);
+                const part = (value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {});
+                const background = part(given.background);
+                const chat = part(given.chat);
+                const record = await namespaceRecord(own);
+                const { runners } = await usableBy(project, own, identity.role === 'platform');
+                const usable = (runnerId: string) => runners.some((runner) => runner.id === runnerId);
+                // Everything checked before anything changes.
+                const defaultOf = (value: unknown, name: string, onRunner: boolean): PlaceDefault | null | undefined => {
+                    if (value === undefined) return undefined;
+                    const asked = part(value);
+                    const model = typeof asked.model === 'string' ? asked.model.trim() : '';
+                    const effort = ['low', 'medium', 'high', 'max'].includes(String(asked.effort)) ? asked.effort as AgentEffort : undefined;
+                    if (model && (onRunner ? !/^[a-z][a-z0-9-]{0,31}::[A-Za-z0-9][A-Za-z0-9.:/_-]{0,119}$/.test(model) : model.length > 160 || model.includes('::'))) throw new HttpError(400, `${name}.default.model: a model of where it runs`);
+                    return model || effort ? { ...(model ? { model } : {}), ...(effort ? { effort } : {}) } : null;
+                };
+                const runnerId = typeof background.runnerId === 'string' && background.runnerId ? background.runnerId : record.runnerId;
+                if (runnerId && runnerId !== record.runnerId && !usable(runnerId)) throw new HttpError(404, 'runner not found');
+                const backgroundDefault = defaultOf(background.default, 'background', true);
+                if (backgroundDefault?.effort && !backgroundDefault.model) throw new HttpError(400, 'background.default.model: required with an effort');
+                if (backgroundDefault !== undefined && !runnerId) throw new HttpError(400, 'background.runnerId: required for its default');
+                const chatWhere = chat.where === undefined ? record.chatWhere : chat.where === null || chat.where === '' ? undefined : String(chat.where);
+                if (chatWhere && chatWhere !== CLOUD_PLACE && chatWhere !== record.chatWhere && !usable(chatWhere)) throw new HttpError(404, 'runner not found');
+                const target = chatWhere ?? runnerId;
+                const chatDefault = defaultOf(chat.default, 'chat', target !== CLOUD_PLACE);
+
+                if (runnerId && runnerId !== record.runnerId) await moveBackground(request, identity, scope, own, runnerId, false);
+                if (runnerId && backgroundDefault !== undefined) await setBackgroundDefault(request, identity, own, runnerId, backgroundDefault);
+                const { chatWhere: _where, chatDefault: before, placesLeft: _left, ...rest } = await namespaceRecord(own);
+                // A model is of where the chats go: moved, the one before goes unless another is given.
+                const kept = target === (record.chatWhere ?? record.runnerId) ? before : undefined;
+                const next: RunnerDefault | undefined = chatDefault === undefined ? kept : chatDefault ? { ...(chatDefault.model ? { model: chatDefault.model } : {}), ...(chatDefault.effort ? { reasoning: chatDefault.effort } : {}) } : undefined;
+                await records.put<NamespaceRecord>(NAMESPACES, { ...rest, ...(chatWhere ? { chatWhere } : {}), ...(next ? { chatDefault: next } : {}) });
+                if (runnerId !== record.runnerId || chatWhere !== record.chatWhere) await packagesOf(project).moved(own);
+                log('organization place set', { namespace: own, by: identity.user.id, ...(runnerId ? { runner: runnerId } : {}), ...(target ? { chat: target } : {}) });
+                return json(200, { place: await organizationPlace(request, identity, scope) });
+            }
+        }
+
         // ── Projects: each namespace of the project, its runner and its memory ──────────────────────────────
+        if (area === 'projects') await settlePlaces(request, identity, scope);
         if (area === 'projects' && !id && method === 'GET') {
             need(identity, 'admin');
             const [runnerList, memoryList, saved, known] = await Promise.all([
@@ -1247,7 +1439,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             const results: Record<string, 'ok' | 'unsupported' | 'failed' | 'cloud'> = {};
             for (const item of projects) {
                 const key = projectKeyOf(scope.organization, item.id);
-                const runnerId = await runnerOfProject(own, key);
+                const runnerId = await backgroundOf(own);
                 results[key] = runnerId ? await pushChoices(request, identity, key, runnerId) : 'cloud';
             }
             return json(200, { projects: results });
@@ -1265,8 +1457,8 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             return json(200, { models, defaults: Object.fromEntries(Object.entries(kept).map(([provider, value]) => [provider, fromRunnerDefault(value)])) });
         }
         // #45: the model and effort each agent of a project will use, and where each comes from — the choice of the
-        // project, the default of the agent (as the app gives it), the default of where the project runs (its runner, or
-        // the Cloud). The apps show it instead of keeping their own copy. Read by the people of the organization.
+        // project, the default of the agent (as the app gives it), the default of the organization where they run
+        // (CR-074). The apps show it instead of keeping their own copy. Read by the people of the organization.
         if (area === 'projects' && id === 'resolve' && !sub && method === 'POST') {
             const given = await body(request);
             const projectId = String(given.project ?? '');
@@ -1280,32 +1472,23 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 return [{ id: agentId, ...(typeof row.model === 'string' && row.model ? { model: row.model.slice(0, 200) } : {}), ...(effort ? { effort } : {}) }];
             });
             const key = projectKeyOf(scope.organization, projectId);
-            const settings = await settingsOf(key);
             const record = await namespaceRecord(own);
-            // Where it runs: the place it chose, else the runner of the organization.
-            const where = settings.where ?? record.runnerId;
-            let place: { model?: string; effort?: AgentEffort } | null = null;
-            if (where === CLOUD_PLACE) {
-                place = record.cloudDefault?.model ? { model: record.cloudDefault.model, ...(record.cloudDefault.reasoning ? { effort: record.cloudDefault.reasoning } : {}) } : null;
-            } else if (where) {
-                // The defaults of the organization on that runner, as it answers (the copy kept here when it does not).
-                const answer = await toRunner(new Request(request.url, { method: 'GET' }), identity, '/v1/defaults', true, where).catch(() => null);
-                const read = answer?.ok ? await answer.json().catch(() => null) as { defaults?: Record<string, { model?: string; effort?: string }> } | null : null;
-                const defaults = read?.defaults ? Object.fromEntries(Object.entries(read.defaults).map(([provider, value]) => [provider, fromRunnerDefault(value)])) : where === record.runnerId ? record.defaults : undefined;
-                const found = runnerDefaultModel(defaults);
-                place = found ? { model: found.model!, ...(found.effort ? { effort: found.effort } : {}) } : null;
-            }
+            // CR-074: the agents run where the organization does its background work, the chat where its chats go.
+            const where = record.runnerId;
+            const at = await organizationPlace(request, identity, scope);
+            const place = at.background.default;
             const chosen = activity ? await activity.models.get(key).catch(() => null) : null;
             const resolved = Object.fromEntries(agents.map((agent) => [agent.id, resolveAgentModel({ project: chosen?.agents?.[agent.id] ?? null, agent, place })]));
             return json(200, {
                 project: key,
                 ...(where ? { where } : {}),
                 placeDefault: place,
-                chat: resolveAgentModel({ project: chosen?.chat ?? null, place }),
+                ...(at.chat.where ? { chatWhere: at.chat.where } : {}),
+                chat: resolveAgentModel({ project: chosen?.chat ?? null, ...(at.chat.ownDefault ? { organization: at.chat.default } : { place: at.chat.default }) }),
                 agents: resolved,
             });
         }
-        // CR-047: the settings of a project of the organization (where it runs, its memories), set by its admins.
+        // CR-047: the settings of a project of the organization (its memories), set by its admins.
         if (area === 'projects' && id === 'settings' && !sub && method === 'PUT') {
             need(identity, 'admin');
             const given = await body(request);
@@ -1320,19 +1503,11 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 throw new HttpError(400, failure instanceof Error ? failure.message : String(failure));
             }
             const usable = await usableBy(project, own, identity.role === 'platform');
-            if (settings.where && settings.where !== CLOUD_PLACE && !usable.runners.some((runner) => runner.id === settings.where)) throw new HttpError(404, 'runner not found');
             const used = [...(settings.memory ? [settings.memory] : []), ...(settings.reads ?? [])];
             if (used.some((item) => !usable.memories.some((memory) => memory.id === item.memoryId))) throw new HttpError(404, 'memory not found');
-            const before = platform ? undefined : await runnerOfProject(own, key);
             if (Object.keys(settings).length) await records.put<ProjectSettingsRecord>(PROJECT_SETTINGS, { id: key, ...settings, updatedAt: new Date(options.now ? options.now() : Date.now()).toISOString(), updatedBy: identity.user.id });
             else await records.delete(PROJECT_SETTINGS, key);
             log('project settings set', { project: key, by: identity.user.id });
-            // #45: a project that moved takes its choices along: away from the runner it left, to the one it is on.
-            const after = platform ? undefined : await runnerOfProject(own, key);
-            if (before !== after) {
-                if (before) await pushChoices(request, identity, key, before, true);
-                if (after) await pushChoices(request, identity, key, after);
-            }
             return json(200, { project: key, settings });
         }
         if (area === 'namespaces' && id && !sub && method === 'PUT') {
@@ -1346,7 +1521,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 need(identity, administrator('runners'));
                 // The admin of a namespace puts it on a runner it owns (CR-028); the platform on any of the project.
                 if (!platform && !(await fleetOf(project).list({ platform: false, namespace: id })).some((runner) => runner.id === given.runnerId)) throw new HttpError(404, 'runner not found');
-                await fleetOf(project).assign(id, given.runnerId);
+                await moveBackground(request, identity, scope, id, given.runnerId);
             }
             if (given.memoryId !== undefined) {
                 need(identity, administrator('memories'));
@@ -1672,7 +1847,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 if (!identity) return json(401, { error: 'unauthenticated' });
                 return await route(request, identity, path, url);
             } catch (error) {
-                if (error instanceof HttpError) return json(error.status, { error: error.message });
+                if (error instanceof HttpError) return json(error.status, { error: error.message, ...error.details });
                 if (error instanceof NamespaceError) return json(400, { error: 'invalid namespace' });
                 if (error instanceof FleetError) return json(error.code === 'invalid' ? 400 : error.code === 'not-found' ? 404 : 409, { error: error.message === 'NEEDS_GRANT' ? 'needs-grant' : error.message });
                 if (error instanceof MemoryError) {

@@ -547,59 +547,135 @@ describe('CR-047: where each project works', () => {
         return ((await call(boss2, 'GET', '/runners')).json.runners as Array<{ id: string; url: string }>).find((item) => item.url === url)!.id;
     };
 
-    it('the chat of a project goes to its runner, with a key of the organization there; the others stay on the organization’s', async () => {
-        const { call, runner, fetched, stores } = setup({ naming: 'organization', projects: async () => [{ id: 'example.com' }, { id: 'shop.example.com' }] });
-        const first = await pairRunner(call, runner, 'https://runner.test');
-        const second = await pairRunner(call, runner, 'https://runner2.test');
-        await call(boss2, 'PUT', '/namespaces/acme', { runnerId: first });
+    const projects = async () => [{ id: 'example.com' }, { id: 'shop.example.com' }];
+    const two = async (extra: Parameters<typeof setup>[0] = {}) => {
+        const made = setup({ naming: 'organization', projects, ...extra });
+        const first = await pairRunner(made.call, made.runner, 'https://runner.test');
+        const second = await pairRunner(made.call, made.runner, 'https://runner2.test');
+        // Both given to the organization, as the platform does (CR-028).
+        for (const id of [first, second]) {
+            const record = (await made.stores.records.get<{ id: string }>('agentico_runners', id))!;
+            await made.stores.records.put('agentico_runners', { ...record, owners: ['acme'] });
+        }
+        await made.call(boss2, 'PUT', '/namespaces/acme', { runnerId: first });
+        const body = (url: string) => JSON.parse(new TextDecoder().decode(made.fetched.filter((item) => item.url === url && item.init.method === 'PUT').at(-1)!.init.body as ArrayBuffer));
+        const namespace = async () => (await made.stores.records.get<Record<string, any> & { id: string }>('agentico_namespaces', 'acme'))!;
+        return { ...made, first, second, body, namespace };
+    };
 
-        // Only an admin of the organization, only its projects, only a runner it may use.
-        expect((await call(ana2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: { where: second } })).status).toBe(403);
-        expect((await call(admin2, 'PUT', '/projects/settings', { project: 'beta/example.com', settings: { where: second } })).status).toBe(400);
-        expect((await call(admin2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: { where: 'nope' } })).status).toBe(404);
-        // A runner of the app not given to the organization is the platform's to give (CR-028).
-        expect((await call(admin2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: { where: second } })).status).toBe(404);
-        const saved = await call(boss2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: { where: second } });
-        expect(saved.json).toEqual({ project: 'acme/example.com', settings: { where: second } });
-
+    it('CR-074: the place of a project sent by an app of before gives no error and has no effect', async () => {
+        const { call, fetched, stores, second } = await two();
+        const saved = await call(admin2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: { where: second } });
+        expect([saved.status, saved.json]).toEqual([200, { project: 'acme/example.com', settings: {} }]);
+        expect(await stores.records.get('agentico_project_settings', 'acme/example.com')).toBeNull();
         expect((await call(ana2, 'POST', '/runner/v1/chats', { id: 'abcdef12' })).status).toBe(200);
+        expect(fetched.at(-1)!.url).toBe('https://runner.test/v1/chats');
+        expect((await call(ana2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: {} })).status).toBe(403);
+        expect((await call(admin2, 'PUT', '/projects/settings', { project: 'beta/example.com', settings: {} })).status).toBe(400);
+    });
+
+    it('CR-074: the organization reads where it works; its admin sets it, on its runners only, the Cloud only for the chats', async () => {
+        const { call, first, second, stores } = await two();
+        expect((await call(ana2, 'GET', '/organization')).json.place).toEqual({ organization: 'acme', background: { runnerId: first, default: null }, chat: { where: first, chosen: false, default: null, ownDefault: false } });
+        expect((await call(ana2, 'PUT', '/organization', { chat: { where: second } })).status).toBe(403);
+        expect((await call(admin2, 'PUT', '/organization', { background: { runnerId: 'cloud' } })).status).toBe(404);
+        expect((await call(admin2, 'PUT', '/organization', { chat: { where: 'nope' } })).status).toBe(404);
+        // The runner of another organization is none of its own.
+        const other = (await stores.records.get<{ id: string }>('agentico_runners', second))!;
+        await stores.records.put('agentico_runners', { ...other, owners: ['beta'] });
+        expect((await call(admin2, 'PUT', '/organization', { chat: { where: second } })).status).toBe(404);
+        expect((await call(admin2, 'PUT', '/organization', { background: { runnerId: second } })).status).toBe(404);
+        // A model is of where it runs; an effort alone is no default of the background.
+        expect((await call(admin2, 'PUT', '/organization', { background: { default: { model: 'openai/gpt-5' } } })).status).toBe(400);
+        expect((await call(admin2, 'PUT', '/organization', { background: { default: { effort: 'high' } } })).status).toBe(400);
+        expect((await call(admin2, 'PUT', '/organization', { chat: { where: 'cloud', default: { model: 'claude-code::opus' } } })).status).toBe(400);
+        // Nothing of those was kept.
+        expect((await call(admin2, 'GET', '/organization')).json.place.chat).toMatchObject({ where: first, chosen: false });
+    });
+
+    it('CR-074: the default of the background is the one a workflow reads on the runner — the only one with a model', async () => {
+        const { call, first, runnerDefaults, namespace } = await two();
+        runnerDefaults['claude-code'] = { model: 'sonnet', effort: 'low' };
+        expect((await call(admin2, 'GET', '/organization')).json.place.background).toEqual({ runnerId: first, default: { model: 'claude-code::sonnet', effort: 'low' } });
+        const set = await call(admin2, 'PUT', '/organization', { background: { default: { model: 'opencode-go::kimi-k3', effort: 'high' } } });
+        expect(set.json.place.background.default).toEqual({ model: 'opencode-go::kimi-k3', effort: 'high' });
+        expect(runnerDefaults).toEqual({ 'claude-code': { effort: 'low' }, 'opencode-go': { model: 'kimi-k3', effort: 'high' } });
+        expect((await namespace()).defaults['opencode-go']).toEqual({ model: 'kimi-k3', reasoning: 'high' });
+        // What the page shows is what the agents resolve to.
+        const resolved = (await call(ana2, 'POST', '/projects/resolve', { project: 'example.com', agents: [{ id: 'writer' }, { id: 'own', model: 'claude-code::opus' }] })).json;
+        expect(resolved).toMatchObject({ where: first, agents: { writer: { model: 'opencode-go::kimi-k3', effort: 'high', from: { model: 'place' } }, own: { model: 'claude-code::opus', from: { model: 'agent' } } } });
+        expect((await call(admin2, 'PUT', '/organization', { background: { default: null } })).json.place.background.default).toBeNull();
+    });
+
+    it('CR-074: a new chat goes to the runner of the chats, one going stays where it started, the choices stay in the background', async () => {
+        const { call, fetched, first, second, stores, body, namespace } = await two();
+        await stores.records.put('agentico_models', { id: 'acme/example.com', agents: { writer: { model: 'claude-code::opus', effort: 'high' }, cloudy: { model: 'openai/gpt-5' } } });
+        expect((await call(ana2, 'POST', '/runner/v1/chats', { id: 'abcdef12' })).status).toBe(200);
+        expect(fetched.at(-1)!.url).toBe('https://runner.test/v1/chats');
+        const set = await call(admin2, 'PUT', '/organization', { chat: { where: second, default: { model: 'claude-code::opus', effort: 'max' } } });
+        expect(set.json.place.chat).toEqual({ where: second, chosen: true, default: { model: 'claude-code::opus', effort: 'max' }, ownDefault: true });
+
+        await call(ana2, 'POST', '/runner/v1/chats', { id: 'abcdef13' });
         expect(fetched.at(-1)!.url).toBe('https://runner2.test/v1/chats');
         expect(new Headers(fetched.at(-1)!.init.headers).get('authorization')).toMatch(/^Bearer rk_secret_key2?_of_acme$/);
-        // The organization stays on its runner; its other project goes there.
-        expect((await stores.records.get<{ id: string; runnerId?: string; keys?: Record<string, string> }>('agentico_namespaces', 'acme'))).toMatchObject({ runnerId: first, keys: { [second]: expect.any(String) } });
-        expect((await call({ ...ana2, project: 'shop.example.com' }, 'POST', '/runner/v1/chats', { id: 'abcdef13' })).status).toBe(200);
-        expect(fetched.at(-1)!.url).toBe('https://runner.test/v1/chats');
+        await call(ana2, 'POST', '/runner/v1/chats/abcdef12/messages', { text: 'more' });
+        expect(fetched.at(-1)!.url).toBe('https://runner.test/v1/chats/abcdef12/messages');
+        expect((await namespace())).toMatchObject({ runnerId: first, chatWhere: second, keys: { [second]: expect.any(String) } });
 
-        // The listing says where each project works.
-        const places = (await call(admin2, 'GET', '/projects')).json.places;
-        expect(places).toEqual([
-            { project: 'example.com', key: 'acme/example.com', settings: { where: second }, memory: { namespace: 'acme:example-com' } },
-            { project: 'shop.example.com', key: 'acme/shop.example.com', settings: {}, memory: { namespace: 'acme:shop-example-com' } },
-        ]);
+        // What a chat starts with, and where its default comes from.
+        expect((await call(ana2, 'GET', '/runner-defaults?for=chat')).json.defaults).toEqual({ 'claude-code': { model: 'opus', reasoning: 'max' } });
+        expect((await call(ana2, 'POST', '/projects/resolve', { project: 'example.com', agents: [] })).json).toMatchObject({ where: first, chatWhere: second, chat: { model: 'claude-code::opus', effort: 'max', from: { model: 'organization', effort: 'organization' } } });
 
-        // #45: the choices of every project written again on the runner it runs on (2.16), those of the runner only.
-        await stores.records.put('agentico_models', { id: 'acme/example.com', agents: { writer: { model: 'claude-code::opus', effort: 'high' }, cloudy: { model: 'openai/gpt-5' } } });
-        const synced = await call(admin2, 'POST', '/projects/choices/sync');
-        expect(synced.json).toEqual({ projects: { 'acme/example.com': 'ok', 'acme/shop.example.com': 'ok' } });
-        const body = (url: string) => JSON.parse(new TextDecoder().decode(fetched.filter((item) => item.url === url && item.init.method === 'PUT').at(-1)!.init.body as ArrayBuffer));
+        // #45: the choices of the projects are kept where the workflows run.
+        expect((await call(admin2, 'POST', '/projects/choices/sync')).json).toEqual({ projects: { 'acme/example.com': 'ok', 'acme/shop.example.com': 'ok' } });
+        expect(fetched.filter((item) => item.url === 'https://runner2.test/v1/choices')).toEqual([]);
+        // The background moves: they follow, and the chat started there goes on.
+        expect((await call(admin2, 'PUT', '/organization', { background: { runnerId: second } })).json.place.background.runnerId).toBe(second);
+        expect(body('https://runner.test/v1/choices')).toEqual({ project: 'acme/example.com', agents: {} });
         expect(body('https://runner2.test/v1/choices')).toEqual({ project: 'acme/example.com', agents: { writer: { provider: 'claude-code', model: 'opus', effort: 'high' } } });
-        expect(body('https://runner.test/v1/choices')).toEqual({ project: 'acme/shop.example.com', agents: {} });
-        expect((await call(ana2, 'POST', '/projects/choices/sync')).status).toBe(403);
-        // A project that moves takes its choices along: away from the runner it left, to the one it goes to.
-        await call(admin2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: { where: first } });
-        expect(body('https://runner2.test/v1/choices')).toEqual({ project: 'acme/example.com', agents: {} });
-        expect(body('https://runner.test/v1/choices')).toEqual({ project: 'acme/example.com', agents: { writer: { provider: 'claude-code', model: 'opus', effort: 'high' } } });
-        await call(boss2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: { where: second } });
+        await call(ana2, 'POST', '/runner/v1/chats/abcdef12/messages', { text: 'again' });
+        expect(fetched.at(-1)!.url).toBe('https://runner.test/v1/chats/abcdef12/messages');
 
-        // Disconnecting the runner of the project takes its key there away: the project goes back to the organization's.
-        expect((await call(boss2, 'DELETE', `/runners/${second}`)).status).toBe(200);
-        expect((await stores.records.get<{ id: string; keys?: unknown }>('agentico_namespaces', 'acme'))!.keys).toBeUndefined();
-        expect((await call(ana2, 'POST', '/runner/v1/chats', { id: 'abcdef14' })).status).toBe(200);
-        expect(fetched.at(-1)!.url).toBe('https://runner.test/v1/chats');
+        // The chats moved without a default: the one before was of the other place.
+        expect((await call(admin2, 'PUT', '/organization', { chat: { where: first } })).json.place.chat).toMatchObject({ where: first, chosen: true, ownDefault: false });
+        // The runner of the chats goes: they follow the background again.
+        expect((await call(boss2, 'DELETE', `/runners/${first}`)).status).toBe(200);
+        expect((await namespace()).chatWhere).toBeUndefined();
+        await call(ana2, 'POST', '/runner/v1/chats', { id: 'abcdef14' });
+        expect(fetched.at(-1)!.url).toBe('https://runner2.test/v1/chats');
+    });
 
-        // Empty settings: the record goes.
-        expect((await call(admin2, 'PUT', '/projects/settings', { project: 'acme/example.com', settings: {} })).json.settings).toEqual({});
-        expect(await stores.records.get('agentico_project_settings', 'acme/example.com')).toBeNull();
+    it('CR-074: the chats on the Cloud are said to the app, with what they start with; the runner keeps the background', async () => {
+        const { call, first } = await two();
+        expect((await call(ana2, 'GET', '/me')).json.chat).toBeUndefined();
+        await call(admin2, 'PUT', '/organization', { chat: { where: 'cloud', default: { model: 'openai/gpt-5', effort: 'high' } } });
+        expect((await call(ana2, 'GET', '/me')).json.chat).toEqual({ where: 'cloud', default: { model: 'openai/gpt-5', effort: 'high' } });
+        expect((await call(ana2, 'POST', '/projects/resolve', { project: 'example.com', agents: [] })).json).toMatchObject({ where: first, chatWhere: 'cloud', chat: { model: 'openai/gpt-5' } });
+        await call(admin2, 'PUT', '/organization', { chat: { where: null, default: null } });
+        expect((await call(ana2, 'GET', '/me')).json.chat).toBeUndefined();
+    });
+
+    it('CR-074: the places chosen before become the organization’s when an admin comes, once; what is undecided is said until they save', async () => {
+        const one = await two();
+        for (const id of ['acme/example.com', 'acme/shop.example.com']) await one.stores.records.put('agentico_project_settings', { id, where: one.second });
+        await one.stores.records.put('agentico_project_settings', { id: 'beta/site', where: one.second });
+        // A member changes nothing.
+        await one.call(ana2, 'GET', '/me');
+        expect(await one.stores.records.get('agentico_project_settings', 'acme/example.com')).toMatchObject({ where: one.second });
+        expect((await one.call(admin2, 'GET', '/organization')).json.place).toMatchObject({ background: { runnerId: one.first }, chat: { where: one.second, chosen: true } });
+        expect(await one.stores.records.get('agentico_project_settings', 'acme/example.com')).toBeNull();
+        // Another organization's are its own.
+        expect(await one.stores.records.get('agentico_project_settings', 'beta/site')).toMatchObject({ where: one.second });
+        expect((await one.call(admin2, 'GET', '/organization')).json.place.left).toBeUndefined();
+
+        const mixed = await two();
+        await mixed.stores.records.put('agentico_project_settings', { id: 'acme/example.com', where: 'cloud', reads: [{ memoryId: 'm', namespace: 'x' }] });
+        const left = [{ project: 'acme/example.com', where: 'cloud' }];
+        expect((await mixed.call(admin2, 'GET', '/organization')).json.place).toMatchObject({ chat: { where: mixed.first, chosen: false }, left });
+        expect((await mixed.call(admin2, 'GET', '/organization')).json.place.left).toEqual(left);
+        expect((await mixed.call(ana2, 'GET', '/organization')).json.place.left).toBeUndefined();
+        expect(await mixed.stores.records.get('agentico_project_settings', 'acme/example.com')).toEqual({ id: 'acme/example.com', reads: [{ memoryId: 'm', namespace: 'x' }] });
+        expect((await mixed.call(admin2, 'PUT', '/organization', {})).json.place.left).toBeUndefined();
     });
 
     it('the memory a project writes and those it only reads: the search goes to all of them', async () => {

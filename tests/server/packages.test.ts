@@ -437,6 +437,43 @@ describe('packages on the runner', () => {
         expect((await cms.call(cms.member, 'POST', '/packages/run', { kind: 'tool', name: 'crm/summarize', input: { text: 'x' } })).json.run).toMatchObject({ status: 'error', error: 'unavailable', detail: 'not-active' });
     });
 
+    it('CR-074: the runner of the chats gets the agents and the tools, never the workflows; with a workflow on the background does not move', async () => {
+        const main = fakeRunner();
+        const chats = fakeRunner();
+        const both = { ...main, connection: ((url: string, key?: string) => (url.includes('runner2') ? chats : main).connection(url, key as never)) as typeof main.connection };
+        const cms = serverOf('cms', both, { packages: [sitemap(), triage()], code: [classifier] });
+        const { json: { runner: first } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+        const { json: { runner: second } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner2.test', code: 'Z' });
+        for (const { id } of [first, second]) await cms.stores.records.put('agentico_runners', { ...(await cms.stores.records.get<{ id: string }>('agentico_runners', id))!, owners: ['acme'] });
+        await cms.server.fleet('cms').assign('acme', first.id);
+        const ready = async () => {
+            await cms.call(cms.admin, 'PUT', '/packages/config/cms/read_sitemap', { values: { token: 't' } });
+            await cms.stores.records.put('agentico_namespaces', { ...(await cms.stores.records.get<{ id: string }>('agentico_namespaces', 'acme'))!, defaults: { 'claude-code': { model: 'sonnet' } } });
+            return cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: true, confirm: true });
+        };
+        expect((await ready()).status).toBe(200);
+        expect((await cms.call(cms.admin, 'PUT', '/organization', { chat: { where: second.id } })).status).toBe(200);
+        expect(main.active.get('acme')).toMatchObject({ workflows: ['cms/triage'] });
+        expect(chats.active.get('acme')).toMatchObject({ agents: ['cms/classifier'], workflows: [] });
+        // Switched again: both get the list, the workflows on one.
+        await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'agent', name: 'cms/classifier', active: true });
+        await cms.call(cms.platform, 'POST', '/packages/sync');
+        expect(chats.active.get('acme')).toMatchObject({ workflows: [] });
+
+        const refused = await cms.call(cms.admin, 'PUT', '/organization', { background: { runnerId: second.id }, chat: { where: 'cloud' } });
+        expect([refused.status, refused.json]).toEqual([409, { error: 'workflows-active', workflows: ['cms/triage'] }]);
+        expect((await cms.call(cms.admin, 'GET', '/organization')).json.place).toMatchObject({ background: { runnerId: first.id }, chat: { where: second.id } });
+        expect((await cms.call(cms.platform, 'PUT', '/namespaces/acme', { runnerId: second.id })).status).toBe(409);
+
+        await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: false });
+        expect((await cms.call(cms.admin, 'PUT', '/organization', { background: { runnerId: second.id } })).json.place.background.runnerId).toBe(second.id);
+        // The defaults were of the runner before: a workflow does not go on with them.
+        expect((await cms.stores.records.get<{ id: string; defaults?: unknown }>('agentico_namespaces', 'acme'))!.defaults).toBeUndefined();
+        expect((await ready()).status).toBe(200);
+        expect(chats.active.get('acme')).toMatchObject({ workflows: ['cms/triage'] });
+        expect(main.active.get('acme')).toMatchObject({ workflows: [] });
+    });
+
     it('an agent of the app runs where the project says, or on the runner for one run', async () => {
         const runner = fakeRunner();
         const cms = serverOf('cms', runner, { code: [classifier] });

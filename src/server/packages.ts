@@ -13,6 +13,7 @@ import { packPackage } from './packing';
 import type { AgenticoRecords, AgenticoSecrets } from './ports';
 import { NAMESPACES, type Fleet, type NamespaceRecord, type RunnerConnection } from './runners';
 import { runnerDefaultModel } from '../domain/projectModels';
+import { CLOUD_PLACE } from '../domain/projectSettings';
 
 /** The choices of an organization (id: its key), only those different from the default. */
 export const PACKAGE_ACTIVATION = 'agentico_package_activation';
@@ -291,6 +292,16 @@ export function createPackages(deps: {
             return packages.state(namespace, true);
         },
 
+        /** CR-074: the workflows an organization switched on (their settings and addresses are on its runner). */
+        async activeWorkflows(namespace: string): Promise<string[]> {
+            const prefix = activationKey('workflow', '');
+            return Object.entries(await choicesOf(namespace)).filter(([key, on]) => on && key.startsWith(prefix)).map(([key]) => key.slice(prefix.length)).sort();
+        },
+        /** CR-074: what the organization switched on, given to the runners it was just put on. */
+        async moved(namespace: string): Promise<void> {
+            await push(namespace).catch((failure: unknown) => log('packages not given to the runner', { namespace, error: String(failure) }));
+        },
+
         /** The packages on every runner of the app (the page MCP chooses among them): none switched on here. */
         async everywhere(): Promise<PackageView[]> {
             const out = new Map<string, PackageView>();
@@ -512,7 +523,7 @@ export function createPackages(deps: {
                     return { answer: await ask(runner), runnerId };
                 } catch (failure) {
                     if (failure instanceof RunnerError && failure.code === 'not-active') {
-                        await giveActive(namespace, runner);
+                        await giveActive(namespace, runner, runnerId);
                         return { answer: await ask(runner), runnerId };
                     }
                     throw failure;
@@ -656,13 +667,13 @@ export function createPackages(deps: {
             };
             let ran: RunnerRun;
             try {
-                ran = await withTenant(namespace, async (runner) => {
+                ran = await withTenant(namespace, async (runner, runnerId) => {
                     try {
                         return await ask(runner);
                     } catch (failure) {
                         // Its copy of what is on may be behind (never given yet): given again, once.
                         if (failure instanceof RunnerError && failure.code === 'not-active') {
-                            await giveActive(namespace, runner);
+                            await giveActive(namespace, runner, runnerId);
                             return ask(runner);
                         }
                         throw failure;
@@ -803,13 +814,18 @@ export function createPackages(deps: {
     let settling: Promise<void> | null = null;
     const resyncAt = new Map<string, number>();
 
-    /** What the organization switched on, as the runner keeps it (CR-057: its workflows too). */
-    async function giveActive(namespace: string, runner: RunnerConnection) {
+    /**
+     * What the organization switched on, as the runner keeps it (CR-057: its workflows too). CR-074: the workflows only
+     * on the runner of its background work, so that none runs twice; on another (its chats) the agents and the tools.
+     */
+    async function giveActive(namespace: string, runner: RunnerConnection, runnerId: string) {
         if (!runner.setTenantPackages || !runner.packages) return;
+        const background = (await records.get<NamespaceRecord>(NAMESPACES, namespace).catch(() => null))?.runnerId;
+        const workflows = !background || background === runnerId;
         const choices = await choicesOf(namespace);
         const all = await runner.packages();
         const on = (kind: PackageKind) => all.filter((item) => item.kind === kind && isActive(kind, item.name, app, choices)).map((item) => item.name).sort();
-        await runner.setTenantPackages({ agents: on('agent'), tools: on('tool'), workflows: on('workflow') });
+        await runner.setTenantPackages({ agents: on('agent'), tools: on('tool'), workflows: workflows ? on('workflow') : [] });
     }
 
     /** CR-057: tells a runner where the app hears of the runs of its workflows, signed with a secret kept here. */
@@ -868,9 +884,17 @@ export function createPackages(deps: {
         return settle(launch, record);
     }
 
-    /** Gives the runner of the organization (or a given one) what it switched on. */
+    /** Gives the runners of the organization (or a given one) what it switched on: what its background one refuses is said. */
     async function push(namespace: string, runnerId?: string) {
-        await withTenant(namespace, (runner) => giveActive(namespace, runner), runnerId);
+        await withTenant(namespace, (runner, id) => giveActive(namespace, runner, id), runnerId);
+        if (runnerId) return;
+        // CR-074: the others it has a key on, where its chats go or went.
+        const record = await records.get<NamespaceRecord>(NAMESPACES, namespace).catch(() => null);
+        const others = new Set([...(record?.chatWhere && record.chatWhere !== CLOUD_PLACE ? [record.chatWhere] : []), ...Object.keys(record?.keys ?? {})]);
+        others.delete(record?.runnerId ?? '');
+        for (const other of others) {
+            await withTenant(namespace, (runner, id) => giveActive(namespace, runner, id), other).catch((failure: unknown) => log('packages not given to the runner', { namespace, runner: other, error: String(failure) }));
+        }
     }
 
     /** The packages an organization sees: those of the app (declared) and those on its runner. */

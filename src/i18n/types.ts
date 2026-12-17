@@ -602,6 +602,17 @@ export interface AgenticoDict {
     memoryUsedWrites: string;
     memoryUsedReads: string;
     projectsWhereNone: string;
+    organizationTitle: string;
+    organizationBackground: string;
+    organizationBackgroundHelp: string;
+    organizationChat: string;
+    organizationChatHelp: string;
+    organizationSame: string;
+    organizationCloudHelp: string;
+    organizationDefault: string;
+    organizationLeft: string;
+    organizationWorkflowsOn: string;
+    projectsOriginOrganization: string;
     // The Chat tab as the prototype
     chatsYours: string;
     chatsYoursNote: string;
