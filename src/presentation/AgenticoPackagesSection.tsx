@@ -5,7 +5,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActionButton, Alert, Badge, Form, Icon, Modal, Password, String as TextInput, Switch, Table, interpolate } from '@llmnative/react';
 import { AgenticoBackendError } from '../backend/agenticoBackend';
-import type { PackageKind, PackagesState, PackageView } from '../domain/runnerPackages';
+import type { PackageInstalledOn, PackagesInstalled } from '../domain/runnerInstalled';
+import { activationKey, type PackageKind, type PackagesState, type PackageView } from '../domain/runnerPackages';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import { SaveFooter, useDirty } from './saveState';
@@ -31,30 +32,62 @@ function usePackages() {
         }
     }, [client]);
     useEffect(() => { void reload(); }, [reload]);
-    return { client, state, setState, error, reload };
+    // CR-075: on which runners each is installed, read apart: a runner that is off does not hold the page.
+    const [installed, setInstalled] = useState<PackagesInstalled | null>(null);
+    useEffect(() => {
+        let live = true;
+        client?.installed?.().then((read) => { if (live) setInstalled(read); }, () => undefined);
+        return () => { live = false; };
+    }, [client]);
+    return { client, state, setState, error, reload, installed };
 }
 
 function StateBadges({ t, pkg }: { t: AgenticoDict; pkg: PackageView }) {
     return (
         <span className="flex flex-wrap items-center gap-1">
             {pkg.status === 'broken' && <Badge variant="danger">{t.packagesBroken}</Badge>}
-            {pkg.status === 'not-registered' && <Badge variant="warning">{t.packagesNotRegistered}</Badge>}
+            {pkg.status === 'not-registered' && (pkg.uninstalled ? <Badge variant="light">{t.runnerPackagesNotInstalled}</Badge> : <Badge variant="warning">{t.packagesNotRegistered}</Badge>)}
             {pkg.status === 'ready' && <Badge variant={pkg.active ? 'success' : 'light'}>{pkg.active ? t.packagesActive : t.packagesInactive}</Badge>}
             {pkg.needsRunner && <Badge variant="warning">{t.packagesNeedsRunner}</Badge>}
         </span>
     );
 }
 
+/** CR-075: the runners a package is installed on, with the version there; the sheet of those the person administers opens. */
+function InstalledOn({ t, on, onOpenRunner }: { t: AgenticoDict; on: PackageInstalledOn[]; onOpenRunner?: (id: string) => void }) {
+    if (!on.length) return <span className="text-xs text-muted-foreground">{t.packagesInstalledNowhere}</span>;
+    return (
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            {on.map(({ runner, version, manage }) => (
+                <span key={runner.id} className="inline-flex items-center gap-1" data-installed-on={runner.id}>
+                    {manage && onOpenRunner
+                        // Its own click: not that of the row.
+                        ? <span onClick={(event) => event.stopPropagation()}><ActionButton variant="link" className="!p-0 text-xs" label={runner.name} title={interpolate(t.packagesOpenRunner, { name: runner.name })} onClick={() => onOpenRunner(runner.id)} /></span>
+                        : <span>{runner.name}</span>}
+                    <span className="text-muted-foreground">v{version}</span>
+                </span>
+            ))}
+        </span>
+    );
+}
+
 /** The packages of one kind on the runner; nothing when the backend has none (an app without runner 2.7). */
-export function AgenticoPackagesSection({ kind, onStack, showEmpty = false }: { kind: PackageKind; onStack?: (open: boolean) => void; showEmpty?: boolean }) {
+export function AgenticoPackagesSection({ kind, onStack, onOpenRunner, showEmpty = false }: {
+    kind: PackageKind;
+    onStack?: (open: boolean) => void;
+    /** CR-075: opens the sheet of a runner. */
+    onOpenRunner?: (id: string) => void;
+    showEmpty?: boolean;
+}) {
     const t = useAgenticoI18n();
-    const { client, state, setState, error, reload } = usePackages();
+    const { client, state, setState, error, reload, installed } = usePackages();
     const [editing, setEditing] = useState<string | null>(null);
     const open = (name: string | null) => { setEditing(name); onStack?.(name !== null); };
     if (!client) return null;
     const packages = (state?.packages ?? []).filter((pkg) => pkg.kind === kind);
     if (!error && !packages.length && state?.runner && !showEmpty) return null;
     if (!error && !state) return null;
+    const onOf = (pkg: PackageView) => installed?.installed[activationKey(pkg.kind, pkg.name)] ?? [];
     const current = packages.find((pkg) => pkg.name === editing);
 
     return (
@@ -70,6 +103,7 @@ export function AgenticoPackagesSection({ kind, onStack, showEmpty = false }: { 
                         { key: 'package', label: t.packagesColPackage },
                         { key: 'owner', label: t.packagesColApp },
                         { key: 'state', label: t.packagesColState },
+                        ...(installed ? [{ key: 'installed', label: t.packagesInstalledOn }] : []),
                         { key: 'open', label: '' },
                     ]}
                     records={packages.map((pkg) => ({ _key: pkg.name }))}
@@ -88,16 +122,20 @@ export function AgenticoPackagesSection({ kind, onStack, showEmpty = false }: { 
                             );
                             case 'owner': return pkg.own ? <Badge variant="light">{t.packagesOwn}</Badge> : <span className="font-mono text-xs">{pkg.owner}</span>;
                             case 'state': return <StateBadges t={t} pkg={pkg} />;
+                            case 'installed': return <InstalledOn t={t} on={onOf(pkg)} {...(onOpenRunner ? { onOpenRunner } : {})} />;
                             case 'open': return <Icon name="chevron-right" size={16} className="text-muted-foreground" />;
                             default: return null;
                         }
                     }}
                 />
             )}
+            {installed && installed.unread.length > 0 && packages.length > 0 && <p className="text-xs text-muted-foreground">{interpolate(t.packagesInstalledUnread, { runners: installed.unread.join(', ') })}</p>}
             {current && state && (
                 <PackageModal
                     t={t}
                     pkg={current}
+                    {...(installed ? { installedOn: onOf(current) } : {})}
+                    {...(onOpenRunner ? { onOpenRunner } : {})}
                     editable={state.editable && current.status === 'ready'}
                     onSaved={(next) => { if (next) setState(next); else void reload(); }}
                     onClose={() => open(null)}
@@ -108,9 +146,12 @@ export function AgenticoPackagesSection({ kind, onStack, showEmpty = false }: { 
 }
 
 /** A package: what it does, its input and output, and — for the admin — on or off and its configuration. */
-function PackageModal({ t, pkg, editable, onSaved, onClose }: {
+function PackageModal({ t, pkg, installedOn, onOpenRunner, editable, onSaved, onClose }: {
     t: AgenticoDict;
     pkg: PackageView;
+    /** CR-075: the runners it is on (missing: not known). */
+    installedOn?: PackageInstalledOn[];
+    onOpenRunner?: (id: string) => void;
     editable: boolean;
     onSaved: (state?: PackagesState) => void;
     onClose: () => void;
@@ -157,6 +198,11 @@ function PackageModal({ t, pkg, editable, onSaved, onClose }: {
                 setErrors([interpolate(t.packagesNeedsConfig, { fields: fields.join(', ') })]);
                 return;
             }
+            // CR-075: something it uses was taken off the runner.
+            if (error instanceof AgenticoBackendError && error.code === 'not-installed') {
+                setErrors([interpolate(t.packagesNotInstalledNeeds, { packages: Array.isArray(error.details.packages) ? error.details.packages.map(String).join(', ') : '' })]);
+                return;
+            }
             // #45: a workflow does not start on a runner without its default model.
             if (error instanceof AgenticoBackendError && error.code === 'runner-no-default') {
                 setErrors([t.packagesRunnerNoDefault]);
@@ -185,6 +231,12 @@ function PackageModal({ t, pkg, editable, onSaved, onClose }: {
                     {pkg.kind === 'agent' && pkg.execution === 'harness' && <Badge variant="info">{t.packagesWithTools}</Badge>}
                     <StateBadges t={t} pkg={pkg} />
                 </span>
+                {installedOn && (
+                    <section className="flex flex-col gap-1" data-section="installed">
+                        {section(t.packagesInstalledOn)}
+                        <InstalledOn t={t} on={installedOn} {...(onOpenRunner ? { onOpenRunner } : {})} />
+                    </section>
+                )}
                 {pkg.problem && <Alert variant="warning">{pkg.problem}</Alert>}
                 {/* CR-056: the tools an agent works with (switched on with it). */}
                 {pkg.kind === 'agent' && (pkg.tools?.length ?? 0) > 0 && (

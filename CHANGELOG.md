@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CR-075 (#64): what is installed on a runner. Its sheet in Connections lists the workflows, sub agents and tools of every
+  app with version and state; those of the app are installed and uninstalled there, by whoever administers the runner,
+  with what they need (`GET|POST runners/:id/packages`, `backend.runnerPackages`, `RunnerPackagesState`). A package
+  uninstalled stays off at a restart, an update and a sync (`PackageSyncReport.uninstalled`), unless a new version of one
+  that stays needs it; what another package needs, also of another app, and a workflow an organization has on are refused.
+- Workflows, Sub agents and Tools say on which runners each package is installed and with which version, only the runners
+  the person may see (`GET packages/installed`, `packages.installed()`); `#agentico/connections/<runner>` opens its sheet.
+- Choosing a runner for the organization says what it uses that is missing there (`GET organization/missing`,
+  `organization.missing()`) and installs it in the same step (`install` in `OrganizationPlacePatch`).
+
+### Changed
+
+- Switching on a workflow whose packages were uninstalled from the runner is refused (409 `not-installed`, `packages`).
+
 ## [0.91.0] - 2026-12-17
 
 ### Added

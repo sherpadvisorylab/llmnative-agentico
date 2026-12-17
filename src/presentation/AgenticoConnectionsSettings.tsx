@@ -25,6 +25,7 @@ import {
 } from '@llmnative/react';
 import type { AIConnectionsProps } from '@llmnative/react';
 import { AgenticoKeySpend } from './AgenticoKeySpend';
+import { AgenticoRunnerPackages } from './AgenticoRunnerPackages';
 import { AgenticoRunnerWorkers } from './AgenticoRunnerWorkers';
 import { RUNNER_KEY_PROVIDERS, type RunnerProvider, type RunnerStatus } from '@llmnative/runner/client';
 
@@ -628,6 +629,8 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
                 )}
                 {/* #44 (runner 2.14): the workers of the machine, for whoever administers the runner (its sheet is theirs only). */}
                 {status && !running && !asking && <AgenticoRunnerWorkers backend={backend} runnerId={runner.id} machine={status.machine} />}
+                {/* CR-075: what is installed on it; also when it does not answer, which the section says. */}
+                {!running && !asking && <AgenticoRunnerPackages backend={backend} runnerId={runner.id} />}
                 {(running || asking) && update && <Alert variant="info">{interpolate(t.runnerUpdating, { from: update.from, to: update.to })}</Alert>}
                 {/* 0.79.1: not once the runner is at another release than the one the failed update went back to. */}
                 {failedUpdateStillHolds(update, release) && !running && (

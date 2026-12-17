@@ -49,7 +49,7 @@ const TAB_ICONS: Record<string, string> = {
 export function AgenticoSettingsModal() {
     const t = useAgenticoI18n();
     const { locale } = useI18n();
-    const { shown, connections, tabs, backend, isOpen, close, tab: wanted } = useAgenticoSettings();
+    const { shown, connections, tabs, backend, isOpen, close, tab: wanted, target } = useAgenticoSettings();
     const { me } = useAgenticoMe(isOpen ? backend : undefined);
     // The tab shown, and a turn that starts the tabs again on it when the panel moves there by itself (the tabs start
     // again on it too when they change, e.g. when who looks is known).
@@ -80,8 +80,10 @@ export function AgenticoSettingsModal() {
         // CR-072: `guidelines` (a link, `open('guidelines')`) is To review on its guidelines.
         setGuidelinesShown(wanted === 'guidelines');
         setActive(wanted === 'guidelines' ? 'reviews' : wanted);
+        // CR-075: `#agentico/connections/<runner>` opens its sheet.
+        if (wanted === 'connections' && target) setRunnerToOpen(target);
         setTurn((value) => value + 1);
-    }, [isOpen, wanted]);
+    }, [isOpen, wanted, target]);
     useEffect(() => {
         if (!isOpen || !client || !me) return undefined;
         let live = true;
@@ -100,6 +102,13 @@ export function AgenticoSettingsModal() {
     const goTo = (id: AgenticoPanelTab) => {
         setActive(id);
         setTurn((value) => value + 1);
+    };
+
+    // CR-075: the sheet of a runner, from where a package is installed.
+    const openRunner = (id: string) => {
+        setStacked(false);
+        setRunnerToOpen(id);
+        goTo('connections');
     };
 
     const chats = <AgenticoChatsTab me={me} onState={setChatsState} />;
@@ -153,10 +162,10 @@ export function AgenticoSettingsModal() {
         ...(connections && !backend ? [{ id: 'connections' as const, label: t.settingsConnectors, node: <AIConnections {...connections} /> }] : []),
     ];
     const app: Entry[] = hasAgents ? [
-        { id: 'subagents', label: t.settingsSubagents, node: <AgenticoSubagentsSettings onStack={setStacked} /> },
-        { id: 'tools', label: t.settingsTools, node: <AgenticoToolsSettings onStack={setStacked} /> },
+        { id: 'subagents', label: t.settingsSubagents, node: <AgenticoSubagentsSettings onStack={setStacked} onOpenRunner={openRunner} /> },
+        { id: 'tools', label: t.settingsTools, node: <AgenticoToolsSettings onStack={setStacked} onOpenRunner={openRunner} /> },
         // CR-057: the workflows of the app and of the runner (when the server of Agentico has the packages).
-        ...(backend?.packages ? [{ id: 'workflows' as const, label: t.settingsWorkflows, node: <AgenticoPackagesSection kind="workflow" showEmpty onStack={setStacked} /> }] : []),
+        ...(backend?.packages ? [{ id: 'workflows' as const, label: t.settingsWorkflows, node: <AgenticoPackagesSection kind="workflow" showEmpty onStack={setStacked} onOpenRunner={openRunner} /> }] : []),
         { id: 'pages', label: t.settingsPages, node: <AgenticoPagesSettings onStack={setStacked} /> },
         // CR-052: the MCP server of the app and who reaches it.
         ...(backend?.mcpAccess ? [{ id: 'mcp' as const, label: t.settingsMcp, node: <AgenticoMcpSettings onStack={setStacked} /> }] : []),
