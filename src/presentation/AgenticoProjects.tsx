@@ -356,7 +356,17 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
     const subagents = getSubagentRegistry().filter((manifest) => !cards.some((card) => card.id === manifest.id));
     const rows: ModelRow[] = [
         { id: CHAT, label: t.projectsChatRow, icon: 'message-square', groups: at?.groups ?? [], fallback: placeFallback, sources: placeSources },
-        ...subagents.map((manifest): ModelRow => ({ id: manifest.id, label: manifest.label, icon: manifest.icon || 'bot', groups: at?.groups ?? [], fallback: placeFallback, sources: placeSources })),
+        // CR-071: a subagent the app recommends a model for has it as the default of the agent, before where it runs.
+        ...subagents.map((manifest): ModelRow => {
+            const own = manifest.defaults;
+            return {
+                id: manifest.id, label: manifest.label, icon: manifest.icon || 'bot', groups: at?.groups ?? [],
+                fallback: own?.model
+                    ? { value: { model: own.model, label: own.model.split('::')[1] ?? own.model, ...(own.effort ? { reasoning: own.effort } : {}) }, origin: t.projectsOriginAgent }
+                    : placeFallback,
+                sources: { ...placeSources, ...(own ? { agent: { ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}) } } : {}) },
+            };
+        }),
         ...cards.map((card): ModelRow => ({
             id: card.id,
             label: card.label,

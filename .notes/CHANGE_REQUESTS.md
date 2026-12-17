@@ -76,8 +76,38 @@
 | [CR-066](#cr-066--gli-aggiornamenti-disponibili-nellintestazione-delle-impostazioni) | Gli aggiornamenti disponibili nell'intestazione delle impostazioni | Media | runner 2.5 (aggiornamento da sé) | ✅ |
 | [CR-065](#cr-065--la-select-dei-modelli-raggruppata-esportata-per-le-app) | La select dei modelli raggruppata, esportata per le app | Media | CR-042 | ✅ |
 | [CR-070](https://github.com/sherpadvisorylab/llmnative-agentico/issues/54) | Lo sforzo risolto al posto di "Default" nel selettore modello e sforzo | Media | CR-042, CR-047, CR-065 | ✅ rilasciata (0.87.0) |
+| [CR-071](https://github.com/sherpadvisorylab/llmnative-agentico/issues/56) | Il modello consigliato di un sotto agente dell'app | Media | CR-047, CR-060, CR-070 | 🔄 |
 
 ---
+
+## CR-071 — Il modello consigliato di un sotto agente dell'app
+
+**Stato:** 🔄 in corso · Issue #56
+**Priorità:** Media
+**Dipende da:** CR-047, CR-060, CR-070
+**Piano:** Playbook #33, step 3
+
+### Motivazione
+Playbook suggerisce per ogni agente del workflow i modelli e lo sforzo della sua skill, e il runner li usa (scelta del
+progetto → modelli che il lavoro porta → default dell'organizzazione). Agentico non li conosceva per i sotto agenti
+registrati dal browser: in Progetti → modelli ogni agente risultava "default di <organizzazione>", in Agenti
+"Consigliato" era "—".
+
+### Scope
+- `SubagentManifest.defaults { model?, effort? }` (`provider::model` sul runner, `provider/model` sul Cloud).
+- Progetti → modelli: fonte "default dell'agente" per la riga del sotto agente, prima del luogo.
+- Agenti: "Consigliato" dalla card del server, altrimenti dal manifest.
+
+### Criteri di accettazione
+- Un sotto agente con `defaults` mostra il suo modello e sforzo con fonte "default dell'agente" in un progetto che non
+  lo sceglie; senza `defaults` resta sul default del luogo.
+- In Agenti "Consigliato" mostra modello e sforzo del `defaults`.
+
+### Checklist
+- [x] Manifest, Progetti, Agenti
+- [x] `llms.txt`, CHANGELOG
+- [x] Test (459 verdi)
+- [ ] Playbook: `defaults` dalle skill (issue del piano), prova nello studio, rilascio
 
 ## CR-070 — Lo sforzo risolto al posto di "Default" nel selettore modello e sforzo
 

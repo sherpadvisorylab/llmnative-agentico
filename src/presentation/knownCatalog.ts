@@ -3,11 +3,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { proxyFetch } from '@llmnative/react';
 import type { AgentTool } from '../domain/agentDefinition';
+import type { SubagentManifest } from '../domain/subagentManifest';
 import { getChatSubagents, getSubagentRegistry } from '../domain/subagentRegistry';
 import { chatPackagesVersion, subscribeChatPackages } from '../domain/chatPackages';
 import { createCrossAgentTools } from '../domain/crossAgentTools';
 
-export interface KnownSubagent { id: string; label: string; description: string; icon?: string; version?: string; onlyWhenAnchored?: boolean; crossAgentToolIds?: string[] }
+export interface KnownSubagent { id: string; label: string; description: string; icon?: string; version?: string; onlyWhenAnchored?: boolean; crossAgentToolIds?: string[]; /** CR-071 */ defaults?: SubagentManifest['defaults'] }
 export interface Known {
     subagents: KnownSubagent[];
     tools: Array<Pick<AgentTool, 'name' | 'description' | 'inputSchema' | 'outputSchema' | 'effect'>>;
@@ -21,7 +22,7 @@ export function useKnown(): Known {
     const [version, setVersion] = useState(chatPackagesVersion);
     useEffect(() => subscribeChatPackages(() => setVersion(chatPackagesVersion())), []);
     return useMemo(() => {
-        const subagents = getSubagentRegistry().map((m) => ({ id: m.id, label: m.label, description: m.description, icon: m.icon, ...(m.version ? { version: m.version } : {}), onlyWhenAnchored: m.onlyWhenAnchored, crossAgentToolIds: m.crossAgentToolIds }));
+        const subagents = getSubagentRegistry().map((m) => ({ id: m.id, label: m.label, description: m.description, icon: m.icon, ...(m.version ? { version: m.version } : {}), onlyWhenAnchored: m.onlyWhenAnchored, crossAgentToolIds: m.crossAgentToolIds, ...(m.defaults ? { defaults: m.defaults } : {}) }));
         const tools = createCrossAgentTools({ attachmentsRef: undefined, collected: {}, proxyFetch }).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, outputSchema: tool.outputSchema, effect: tool.effect }));
         const own = new Set(subagents.map((item) => item.id));
         const packages = getChatSubagents().filter((m) => !own.has(m.id)).map((m) => ({ id: m.id, label: m.label, description: m.description, icon: m.icon, ...(m.version ? { version: m.version } : {}) }));

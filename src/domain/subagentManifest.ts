@@ -91,6 +91,12 @@ export interface SubagentManifest<TParams = any, TContext = any, TResult = any> 
      * fingerprint `id@version#hash` come from this manifest; absent: `'1'`.
      */
     version?: string;
+    /**
+     * CR-071: the model and the effort the app recommends for it — `provider::model` as the runner names a model of a
+     * subscription, `provider/model` on the Cloud. Projects → models takes them as the default of the agent (before the
+     * default of where the project runs), Agents shows them as recommended.
+     */
+    defaults?: { model?: string; effort?: 'low' | 'medium' | 'high' | 'max' };
     /** Le capability offerte — oggi tipicamente un solo comando primario per subagent. */
     commands: SubagentCommand[];
     /** Route dell'indice DUREVOLE di questo subagent — dove vivono le entità che ha prodotto/
