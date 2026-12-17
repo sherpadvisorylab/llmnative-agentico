@@ -146,7 +146,8 @@ describe('the settings on the server of Agentico', () => {
         fireEvent.change(address, { target: { value: 'https://elsewhere.test' } });
         expect(within(sheet).getByRole('button', { name: 'Save' })).toBeEnabled();
         fireEvent.click(within(sheet).getByRole('button', { name: 'Check' }));
-        expect(await within(sheet).findByRole('alert')).toBeInTheDocument();
+        // Besides that of the packages (CR-075), which this runner does not have.
+        await waitFor(() => expect(within(sheet).getAllByRole('alert').filter((alert) => !alert.closest('[data-section="runner-packages"]'))).toHaveLength(1));
         expect((await backend.fleet.list())[0].url).toBe('https://runner.test');
         // No update to make: nothing about updates.
         expect(within(sheet).queryByRole('button', { name: 'Update' })).toBeNull();

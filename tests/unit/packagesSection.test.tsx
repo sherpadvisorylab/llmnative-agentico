@@ -56,6 +56,21 @@ const wrap = (backend: AgenticoBackend) => ({ children }: { children: React.Reac
 afterEach(() => cleanup());
 
 describe('the packages on the runner', () => {
+    it('CR-075: says on which runners each is installed; the sheet opens only for who administers the runner', async () => {
+        const { backend, client } = fakeBackend();
+        Object.assign(client, { installed: async () => ({ installed: { 'tool:crm/fetch': [{ runner: { id: 'r1', name: 'Runner A' }, version: '2.0.0', manage: true }, { runner: { id: 'r2', name: 'Runner B' }, version: '1.9.0', manage: false }] }, unread: ['Runner C'] }) });
+        const onOpenRunner = vi.fn();
+        render(<AgenticoPackagesSection kind="tool" onOpenRunner={onOpenRunner} />, { wrapper: wrap(backend) });
+        const row = (await screen.findByText('fetch')).closest('tr')!;
+        await waitFor(() => expect(row.textContent).toContain('Runner Bv1.9.0'));
+        expect(within(row).queryByRole('button', { name: /Runner B/ })).toBeNull();
+        fireEvent.click(within(row).getByRole('button', { name: /Runner A/ }));
+        expect(onOpenRunner).toHaveBeenCalledWith('r1');
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(document.querySelector('[data-package="crm/old"]')!.closest('tr')!.textContent).toContain('On no runner');
+        expect(screen.getByText(/Runner C/)).toBeTruthy();
+    });
+
     it('lists the agents under Sub agents and the tools under Tools, with app and state', async () => {
         const { backend } = fakeBackend();
         render(<AgenticoSubagentsSettings />, { wrapper: wrap(backend) });

@@ -304,7 +304,7 @@ function filesOf(archive: Uint8Array): Record<string, string> {
     return out;
 }
 
-function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { code?: AgentSpec[]; packages?: AppPackage[] }, stores = memoryStores(), extra: { publicUrl?: string; onWebhookRotated?: NonNullable<Parameters<typeof createAgenticoServer>[0]['agents']>['onWebhookRotated'] } = {}) {
+function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { code?: AgentSpec[]; packages?: AppPackage[] }, stores = memoryStores(), extra: { tenantOwned?: { runners?: boolean }; publicUrl?: string; onWebhookRotated?: NonNullable<Parameters<typeof createAgenticoServer>[0]['agents']>['onWebhookRotated'] } = {}) {
     let who: AgenticoIdentity = { user: { id: 'ops' }, role: 'platform', app };
     const lines: string[] = [];
     const server = createAgenticoServer({
@@ -317,6 +317,7 @@ function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { 
         mcpApp: app,
         connectRunner: runner.connection,
         tenants: async () => [{ id: 'acme', name: 'Acme' }],
+        ...(extra.tenantOwned ? { tenantOwned: extra.tenantOwned } : {}),
         ...(extra.publicUrl ? { publicUrl: extra.publicUrl } : {}),
         agents: {
             ...(extra.onWebhookRotated ? { onWebhookRotated: extra.onWebhookRotated } : {}),
@@ -472,6 +473,127 @@ describe('packages on the runner', () => {
         expect((await ready()).status).toBe(200);
         expect(chats.active.get('acme')).toMatchObject({ workflows: ['cms/triage'] });
         expect(main.active.get('acme')).toMatchObject({ workflows: [] });
+    });
+
+    /** Two runners of acme (and one of another organization), the app with a workflow, its agent and its tool. */
+    async function installed() {
+        const fakes = { one: fakeRunner(), two: fakeRunner(), other: fakeRunner() };
+        const down = new Set<string>();
+        const both = { ...fakes.one, connection: ((url: string, key?: string) => {
+            const name = (['two', 'other'] as const).find((item) => url.includes(item)) ?? 'one';
+            const made = fakes[name].connection(url, key as never);
+            return { ...made, packages: async () => { if (down.has(name)) throw new Error('fetch failed'); return made.packages!(); } };
+        }) as typeof fakes.one.connection };
+        const declared = { packages: [sitemap(), triage()], code: [classifier] };
+        const cms = serverOf('cms', both, declared, memoryStores(), { tenantOwned: { runners: true } });
+        const ids: Record<string, string> = {};
+        for (const [name, owners] of [['one', ['acme', 'globex']], ['two', ['acme']], ['other', ['globex']]] as const) {
+            ids[name] = (await cms.call(cms.platform, 'POST', '/runners', { url: `https://${name}.test`, code: 'Y' })).json.runner.id;
+            await cms.stores.records.put('agentico_runners', { ...(await cms.stores.records.get<{ id: string }>('agentico_runners', ids[name]))!, owners: [...owners] });
+        }
+        await cms.server.fleet('cms').assign('acme', ids.one);
+        const change = (action: string, kind: string, name: string, confirm = false, as = cms.admin) => cms.call(as, 'POST', `/runners/${ids.one}/packages`, { action, kind, name, ...(confirm ? { confirm } : {}) });
+        return { ...cms, fakes, both, declared, ids, down, change };
+    }
+
+    it('CR-075: the sheet of a runner lists what is on it; uninstalled stays off at a sync and a restart, installed again it is updated', async () => {
+        const cms = await installed();
+        const { fakes, ids, change } = cms;
+        const crm = serverOf('crm', fakes.one, { packages: [summarize] });
+        await crm.call(crm.platform, 'POST', '/runners', { url: 'https://one.test', code: 'X' });
+        const sheet = (await cms.call(cms.admin, 'GET', `/runners/${ids.one}/packages`)).json;
+        expect(sheet.packages.map((item: any) => [item.name, item.own, item.state, item.version])).toEqual([
+            ['cms/classifier', true, 'ready', '3.0.0'], ['cms/read_sitemap', true, 'ready', '1.0.0'], ['cms/triage', true, 'ready', '1.0.0'], ['crm/summarize', false, 'ready', '0.1.0'],
+        ]);
+        // What another needs, and what is of another app, does not go.
+        expect((await change('uninstall', 'agent', 'cms/classifier', true)).json).toEqual({ error: 'needed-by', packages: [{ kind: 'workflow', name: 'cms/triage' }] });
+        expect((await change('uninstall', 'tool', 'crm/summarize', true)).json).toEqual({ error: 'not-own' });
+        expect(fakes.one.packages.size).toBe(4);
+
+        // The tool only the workflow needs goes with it; the agent the chats offer stays.
+        const asked = await change('uninstall', 'workflow', 'cms/triage');
+        expect([asked.status, asked.json]).toEqual([409, { error: 'needs-confirmation', uninstall: [{ kind: 'workflow', name: 'cms/triage' }, { kind: 'tool', name: 'cms/read_sitemap' }], organizations: ['acme'], others: 0 }]);
+        const gone = await change('uninstall', 'workflow', 'cms/triage', true);
+        expect(gone.json.packages.filter((item: any) => item.own).map((item: any) => [item.name, item.state, item.uninstalled?.by])).toEqual([
+            ['cms/classifier', 'ready', undefined], ['cms/read_sitemap', 'not-installed', 'boss'], ['cms/triage', 'not-installed', 'boss'],
+        ]);
+        expect(fakes.one.active.get('acme')).toEqual({ agents: ['cms/classifier'], tools: [], workflows: [] });
+
+        const after = serverOf('cms', cms.both, { ...cms.declared, packages: [sitemap('1.1.0'), triage()] }, cms.stores, { tenantOwned: { runners: true } });
+        const reports = (await after.call(after.platform, 'POST', '/packages/sync')).json.reports;
+        expect(reports.find((item: any) => item.runner === ids.one)).toMatchObject({ created: [], uninstalled: ['cms/read_sitemap', 'cms/triage'] });
+        expect([...fakes.one.packages.keys()].sort()).toEqual(['agent:cms/classifier', 'tool:crm/summarize']);
+        expect(fakes.two.packages.get('tool:cms/read_sitemap')?.version).toBe('1.1.0');
+
+        // Not switched on where it is not; installed again with all it needs, said first.
+        const on = await after.call(after.admin, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: true, confirm: true });
+        expect(on.json).toEqual({ error: 'not-installed', packages: ['cms/read_sitemap', 'cms/triage'] });
+        const install = (confirm: boolean) => after.call(after.admin, 'POST', `/runners/${ids.one}/packages`, { action: 'install', kind: 'workflow', name: 'cms/triage', confirm });
+        expect((await install(false)).json).toEqual({ error: 'needs-confirmation', install: [{ kind: 'tool', name: 'cms/read_sitemap' }, { kind: 'workflow', name: 'cms/triage' }] });
+        expect((await install(true)).status).toBe(200);
+        expect(fakes.one.packages.get('tool:cms/read_sitemap')?.version).toBe('1.1.0');
+        const again = serverOf('cms', cms.both, { ...cms.declared, packages: [sitemap('1.2.0'), triage()] }, cms.stores);
+        await again.call(again.platform, 'POST', '/packages/sync');
+        expect(fakes.one.packages.get('tool:cms/read_sitemap')?.version).toBe('1.2.0');
+    });
+
+    it('CR-075: a workflow on is not uninstalled; of the organizations of others only how many', async () => {
+        const cms = await installed();
+        const { ids, change } = cms;
+        await cms.server.fleet('cms').assign('globex', ids.one);
+        await cms.stores.records.put('agentico_package_activation', { id: 'globex', choices: { 'workflow:cms/triage': true } });
+        expect((await change('uninstall', 'workflow', 'cms/triage', true)).json).toEqual({ error: 'workflow-active', organizations: [], others: 1 });
+        expect((await change('uninstall', 'workflow', 'cms/triage', true, cms.platform)).json).toEqual({ error: 'workflow-active', organizations: ['globex'], others: 0 });
+        expect(cms.fakes.one.packages.has('workflow:cms/triage')).toBe(true);
+    });
+
+    it('CR-075: a new version that needs a tool taken off brings it back; a runner that is off is said, its choices kept', async () => {
+        const cms = await installed();
+        const { ids, down, fakes } = cms;
+        await cms.change('uninstall', 'workflow', 'cms/triage', true);
+        const grown = serverOf('cms', cms.both, { packages: [sitemap(), triage(), defineToolPackage({ ...summarize, name: 'extra' })], code: [{ ...classifier, tools: ['read_sitemap'] }] }, cms.stores, { tenantOwned: { runners: true } });
+        await grown.call(grown.platform, 'POST', '/packages/sync');
+        expect([...fakes.one.packages.keys()].sort()).toEqual(['agent:cms/classifier', 'tool:cms/extra', 'tool:cms/read_sitemap']);
+
+        down.add('one');
+        expect((await grown.call(grown.admin, 'GET', `/runners/${ids.one}/packages`)).json).toEqual({ reach: 'unreachable', packages: [] });
+        expect((await grown.call(grown.admin, 'POST', `/runners/${ids.one}/packages`, { action: 'uninstall', kind: 'tool', name: 'cms/extra', confirm: true })).json).toEqual({ error: 'runner-unreachable' });
+        down.clear();
+        await grown.call(grown.platform, 'POST', '/packages/sync');
+        expect(fakes.one.packages.has('workflow:cms/triage')).toBe(false);
+    });
+
+    it('CR-075: the pages say where each is installed, only on the runners the person may see; the sheet is for who administers it', async () => {
+        const cms = await installed();
+        const { ids, down } = cms;
+        const read = async (as: AgenticoIdentity) => (await cms.call(as, 'GET', '/packages/installed')).json;
+        expect((await read(cms.admin)).installed['workflow:cms/triage'].map((on: any) => [on.runner.name, on.version]).sort()).toEqual([['one.test', '1.0.0'], ['two.test', '1.0.0']]);
+        expect((await read(cms.member)).installed['workflow:cms/triage'].every((on: any) => on.manage === false)).toBe(true);
+        down.add('two');
+        expect((await read(cms.admin)).unread).toEqual(['two.test']);
+        expect((await cms.call(cms.member, 'GET', `/runners/${ids.one}/packages`)).status).toBe(403);
+        expect([403, 404]).toContain((await cms.call(cms.admin, 'GET', `/runners/${ids.other}/packages`)).status);
+        expect([403, 404]).toContain((await cms.call(cms.admin, 'POST', `/runners/${ids.other}/packages`, { action: 'uninstall', kind: 'workflow', name: 'cms/triage', confirm: true })).status);
+        expect(cms.fakes.other.packages.has('workflow:cms/triage')).toBe(true);
+    });
+
+    it('CR-075: a runner chosen for the organization: what is missing there is said, and installed in the same step', async () => {
+        const cms = await installed();
+        const { ids, fakes } = cms;
+        for (const [kind, name] of [['workflow', 'cms/triage'], ['agent', 'cms/classifier']]) await cms.call(cms.admin, 'POST', `/runners/${ids.two}/packages`, { action: 'uninstall', kind, name, confirm: true });
+        expect(fakes.two.packages.size).toBe(0);
+        const missing = async (use: string) => (await cms.call(cms.admin, 'GET', `/organization/missing?runner=${ids.two}&use=${use}`)).json;
+        // The workflow it never used is not missed; one it switched off to move is.
+        expect((await missing('background')).missing.map((item: any) => item.name)).toEqual(['cms/classifier']);
+        await cms.stores.records.put('agentico_package_activation', { id: 'acme', choices: { 'workflow:cms/triage': false } });
+        expect(await missing('background')).toMatchObject({ canInstall: true, missing: [{ name: 'cms/classifier' }, { name: 'cms/read_sitemap' }, { name: 'cms/triage', label: 'Triage', own: true }] });
+        expect((await missing('chat')).missing.map((item: any) => item.name)).toEqual(['cms/classifier']);
+        expect((await cms.call(cms.admin, 'GET', `/organization/missing?runner=${ids.other}`)).status).toBe(404);
+
+        const moved = await cms.call(cms.admin, 'PUT', '/organization', { background: { runnerId: ids.two }, install: true });
+        expect(moved.json.place.background.runnerId).toBe(ids.two);
+        expect([...fakes.two.packages.keys()].sort()).toEqual(['agent:cms/classifier', 'tool:cms/read_sitemap', 'workflow:cms/triage']);
+        expect(fakes.two.active.get('acme')).toMatchObject({ agents: ['cms/classifier'] });
     });
 
     it('an agent of the app runs where the project says, or on the runner for one run', async () => {

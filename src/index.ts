@@ -218,6 +218,7 @@ export {
 // CR-052: who reaches the MCP server of the app (the page MCP).
 export { mcpKeyExpired, mcpReach } from './domain/mcpAccess';
 // CR-054: the packages of an app for its runners (declared here, brought to the runners by the server).
+export type { MissingPackages, PackageInstalledOn, PackageRef, PackagesInstalled, PackageUsers, RunnerPackageItem, RunnerPackagesState } from './domain/runnerInstalled';
 export { activationKey, defineAgentPackage, defineToolPackage, defineWorkflowPackage, isActive } from './domain/runnerPackages';
 export type { AgentPackage, AppPackage, PackageKind, PackageSyncReport, PackageView, PackagesState, ToolConfigField, ToolPackage, ToolRuntime, WorkflowPackage, WorkflowRuleName, WorkflowRulesPatch, WorkflowRulesState, WorkflowState, WorkflowTrigger, WebhookFollowed } from './domain/runnerPackages';
 export type { McpAccessItems, McpAccessView, McpCatalog, McpClientKind, McpKeyInput, McpKeyView, McpPublicAccess } from './domain/mcpAccess';

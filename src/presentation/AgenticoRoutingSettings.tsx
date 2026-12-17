@@ -294,6 +294,8 @@ function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, mod
 /** Props of the three tabs: the editor open on top (the settings modal dims behind it). */
 interface RoutingTabProps {
     onStack?: (open: boolean) => void;
+    /** CR-075: opens the sheet of a runner, from where a package is installed. */
+    onOpenRunner?: (id: string) => void;
 }
 
 function Nothing({ text }: { text: string }) {
@@ -304,7 +306,7 @@ function Nothing({ text }: { text: string }) {
  * The subagents of the app (prototype `agents`): one row each — what it is, what it recommends, where the chat offers
  * it, the tools it uses — and a click opens it.
  */
-export function AgenticoSubagentsSettings({ onStack }: RoutingTabProps) {
+export function AgenticoSubagentsSettings({ onStack, onOpenRunner }: RoutingTabProps) {
     const { t, state, known, persist, notices } = useRoutingEditor();
     const effortLabel = useEffortLabel();
     const { backend } = useAgenticoSettings();
@@ -376,7 +378,7 @@ export function AgenticoSubagentsSettings({ onStack }: RoutingTabProps) {
                     }}
                 />
             )}
-            <AgenticoPackagesSection kind="agent" {...(onStack ? { onStack } : {})} />
+            <AgenticoPackagesSection kind="agent" {...(onStack ? { onStack } : {})} {...(onOpenRunner ? { onOpenRunner } : {})} />
             {editing && (
                 <SubagentModal
                     t={t}
@@ -512,7 +514,7 @@ function EffectBadge({ t, effect }: { t: AgenticoDict; effect: 'read' | 'write' 
  * The tools of the app (prototype `tools`): searched by name and description, filtered by effect; one row each — the
  * tool, its effect, the subagents that use it — and a click opens it.
  */
-export function AgenticoToolsSettings({ onStack }: RoutingTabProps) {
+export function AgenticoToolsSettings({ onStack, onOpenRunner }: RoutingTabProps) {
     const { t, state, known, persist, notices } = useRoutingEditor();
     const { access: mcp } = useMcpAccess();
     const [query, setQuery] = useState('');
@@ -579,7 +581,7 @@ export function AgenticoToolsSettings({ onStack }: RoutingTabProps) {
                     }}
                 />
             )}
-            <AgenticoPackagesSection kind="tool" {...(onStack ? { onStack } : {})} />
+            <AgenticoPackagesSection kind="tool" {...(onStack ? { onStack } : {})} {...(onOpenRunner ? { onOpenRunner } : {})} />
             {editing && <ToolModal t={t} tool={editing} routing={state.routing} known={known} editable={Boolean(state.save)} {...(mcp ? { mcp } : {})} onSave={persist} onClose={() => open(null)} />}
         </div>
     );

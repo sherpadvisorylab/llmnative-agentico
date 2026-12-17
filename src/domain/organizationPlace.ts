@@ -27,6 +27,8 @@ export interface OrganizationPlacePatch {
     background?: { runnerId?: string; default?: PlaceDefault | null };
     /** `where`: null follows the background again. `default`: null takes the one of where the chats go. */
     chat?: { where?: string | null; default?: PlaceDefault | null };
+    /** CR-075: installs first, on the runners it goes to, the packages of the app it uses and they do not have. */
+    install?: boolean;
 }
 
 export interface PlacesPlan {

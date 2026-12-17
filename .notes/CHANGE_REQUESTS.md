@@ -80,6 +80,36 @@
 | [CR-072](https://github.com/sherpadvisorylab/llmnative-agentico/issues/58) | Le linee guida come pulsante di Da rivedere | Media | CR-036, CR-037, CR-063 | ✅ rilasciata (0.89.0) |
 | [CR-073](https://github.com/sherpadvisorylab/llmnative-agentico/issues/60) | La scheda del workflow: Controlla ora, eccezione come informazione, nuovo indirizzo seguito dall'app | Media | CR-057, CR-059 | ✅ rilasciata (0.90.0) |
 | [CR-074](https://github.com/sherpadvisorylab/llmnative-agentico/issues/62) | L'organizzazione sceglie dove si lavora: runner del background e della chat, modello e sforzo di default | Alta | CR-047, CR-057, CR-070 | ✅ rilasciata (0.91.0) |
+| [CR-075](https://github.com/sherpadvisorylab/llmnative-agentico/issues/64) | Il runner come contenitore: cosa è installato, installa e disinstalla, "installato su" | Alta | CR-054, CR-057, CR-074 | 🚧 in corso |
+
+---
+
+## CR-075 — Il runner come contenitore: cosa è installato, installa e disinstalla con le dipendenze, "installato su"
+
+**Stato:** 🚧 in corso · Issue #64
+**Priorità:** Alta
+**Dipende da:** CR-054, CR-056, CR-057, CR-074
+**Piano:** Playbook #33, step 9
+
+### Motivazione
+Da Agentico non si vedeva cosa c'è su un runner, né si poteva togliere: a ogni avvio l'app riporta tutti i suoi pacchetti.
+
+### Decisioni
+- Si installano e disinstallano solo i pacchetti dell'app: il runner li accetta solo dall'app che li possiede.
+- Lo fa chi amministra il runner in Connessioni.
+- Con un pacchetto se ne va ciò che non serve più a nessuno, mai un sotto agente offerto nella chat: lo si usa anche
+  senza il workflow.
+- La scelta è salvata per runner prima di toccarlo: se il runner si ferma a metà, la completa la sincronizzazione dopo.
+- Una versione nuova che ha bisogno di un pacchetto tolto lo riporta: lasciarlo fuori la romperebbe.
+- Un'app non sa cosa le organizzazioni hanno acceso in un'altra app: blocca solo ciò che i pacchetti installati dichiarano.
+- Scegliendo il runner dell'organizzazione si guardano anche i workflow spenti per poter cambiare runner.
+- Il cambio del runner del background in un passo solo, con i workflow accesi, è una CR a parte.
+
+### Checklist
+- [x] Dominio, server, client, pagine, i18n (en, it, de), `llms.txt`, CHANGELOG
+- [x] Test
+- [ ] Prova nello studio
+- [ ] Rilascio
 
 ---
 

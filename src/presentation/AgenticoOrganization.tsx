@@ -2,13 +2,15 @@
 // and where its chats go, each with its default) and the window that changes them. A runner is chosen here for every
 // project; the Cloud only for the chats.
 import React, { useEffect, useState } from 'react';
-import { ActionButton, Alert, Badge, Icon, LoadingButton, Modal, interpolate } from '@llmnative/react';
+import { ActionButton, Alert, Badge, Form, Icon, LoadingButton, Modal, Switch, interpolate } from '@llmnative/react';
 import { AgenticoBackendError, type AgenticoBackend } from '../backend/agenticoBackend';
 import type { OrganizationPlace, PlaceDefault } from '../domain/organizationPlace';
 import { DEFAULT_EFFORT } from '../domain/projectModels';
 import { CLOUD_PLACE } from '../domain/projectSettings';
+import type { MissingPackages } from '../domain/runnerInstalled';
 import { useAgenticoI18n } from '../i18n';
 import { reasonOf } from './activityFormat';
+import { packageRefusal } from './AgenticoRunnerPackages';
 import { useDirty } from './saveState';
 import { ModelEffortPicker, cloudModelName, useEffortLabel, type ModelEffortGroup, type ModelEffortValue } from './ModelEffortPicker';
 
@@ -57,6 +59,22 @@ export function OrganizationSummary({ place, places }: { place: OrganizationPlac
     );
 }
 
+type MissingRead = MissingPackages | { error: unknown };
+/** CR-075: what the organization uses that a runner just chosen does not have (undefined: not asked, or not read yet). */
+function useMissing(backend: AgenticoBackend, runnerId: string, use: 'background' | 'chat', chosen: boolean): MissingRead | undefined {
+    const [read, setRead] = useState<{ runnerId: string; answer: MissingRead } | null>(null);
+    useEffect(() => {
+        const client = backend.organization;
+        if (!chosen || !runnerId || runnerId === CLOUD_PLACE || !client?.missing) return undefined;
+        let live = true;
+        client.missing(runnerId, use).then((answer) => { if (live) setRead({ runnerId, answer }); }, (error: unknown) => { if (live) setRead({ runnerId, answer: { error } }); });
+        return () => { live = false; };
+    }, [backend, runnerId, use, chosen]);
+    return chosen && read?.runnerId === runnerId ? read.answer : undefined;
+}
+/** Those of the app, the only ones installed from here. */
+const ownMissing = (read: MissingRead | undefined) => (read && 'missing' in read ? read.missing.filter((item) => item.own) : []);
+
 /** The window of the organization: the two places and their defaults, saved together. */
 export function OrganizationModal({ backend, name, place, places, projectName, onOpen, onClose }: {
     backend: AgenticoBackend;
@@ -87,6 +105,14 @@ export function OrganizationModal({ backend, name, place, places, projectName, o
     /** What the chats start with when nothing is chosen for them. */
     const chatFallback: ModelEffortValue = (chat || runner) === runner ? background : chatAt?.default ?? {};
 
+    // CR-075: on a runner just chosen, what is missing there, installed with the choice when the person may.
+    const chatTarget = chat || runner;
+    const missingBackground = useMissing(backend, runner, 'background', runner !== (place.background.runnerId ?? ''));
+    const missingChat = useMissing(backend, chatTarget, 'chat', chatTarget !== (place.chat.where ?? ''));
+    const [install, setInstall] = useState(true);
+    const toInstall = [missingBackground, missingChat].filter((read) => ownMissing(read).length);
+    const installable = toInstall.length > 0 && toInstall.every((read) => read && 'canInstall' in read && read.canInstall);
+
     const pickRunner = (id: string) => {
         if (id === runner) return;
         setRunner(id);
@@ -111,14 +137,32 @@ export function OrganizationModal({ backend, name, place, places, projectName, o
                     ...(runner && (moved || !sameValue(background, valueOf(place.background.default))) ? { default: background.model ? defaultOf(background) : null } : {}),
                 },
                 chat: { where: chat || null, default: defaultOf(chats) },
+                ...(install && installable ? { install: true } : {}),
             });
             onClose(true);
         } catch (failure) {
             if (failure instanceof AgenticoBackendError && failure.code === 'workflows-active') {
                 const names = Array.isArray(failure.details.workflows) ? failure.details.workflows.map(String) : [];
                 setError(interpolate(t.organizationWorkflowsOn, { workflows: names.join(', ') }));
-            } else setError(interpolate(t.activityActionError, { error: reasonOf(failure) }));
+            } else if (failure instanceof AgenticoBackendError && ['needs-other-app', 'refused', 'runner-unreachable', 'runner-too-old'].includes(failure.code)) setError(packageRefusal(t, failure));
+            else setError(interpolate(t.activityActionError, { error: reasonOf(failure) }));
         }
+    };
+
+    const missingNote = (read: MissingRead | undefined) => {
+        if (!read) return null;
+        if ('error' in read) return <Alert variant="warning">{packageRefusal(t, read.error)}</Alert>;
+        const own = ownMissing(read).map((item) => item.label);
+        const others = read.missing.filter((item) => !item.own).map((item) => item.name);
+        if (!own.length && !others.length) return null;
+        return (
+            <Alert variant="warning">
+                <div className="flex flex-col gap-1" data-missing>
+                    {own.length > 0 && <span>{interpolate(t.organizationMissing, { packages: own.join(', ') })}{!read.canInstall && ` ${t.organizationMissingAsk}`}</span>}
+                    {others.length > 0 && <span>{interpolate(t.organizationMissingOthers, { packages: others.join(', ') })}</span>}
+                </div>
+            </Alert>
+        );
     };
 
     const tile = (item: { id: string; label: string; icon: string; providers?: string[]; help?: string }, on: boolean, current: boolean, pick: () => void) => (
@@ -190,6 +234,7 @@ export function OrganizationModal({ backend, name, place, places, projectName, o
                     <div className="grid gap-2 sm:grid-cols-3">
                         {runners.map((item) => tile(item, item.id === runner, item.id === place.background.runnerId, () => pickRunner(item.id)))}
                     </div>
+                    {missingNote(missingBackground)}
                     {runner && picker(background, at?.groups ?? [], (next) => setBackground(next.model ? next : {}), {})}
                     {runner && at?.read && !background.model && <Alert variant="warning">{interpolate(t.projectsPlaceNoDefault, { where: at.label })}</Alert>}
                 </section>
@@ -201,8 +246,15 @@ export function OrganizationModal({ backend, name, place, places, projectName, o
                         {places.map((item) => tile(item, item.id === chat, place.chat.chosen && item.id === place.chat.where, () => pickChat(item.id)))}
                     </div>
                     {chat === CLOUD_PLACE && <p className="text-xs text-muted-foreground">{t.organizationCloudHelp}</p>}
+                    {/* On the same runner, the background says it above. */}
+                    {!(chatTarget === runner && missingBackground) && missingNote(missingChat)}
                     {(chat || runner) && picker(chats, chatAt?.groups ?? [], setChats, chatFallback)}
                 </section>
+                {installable && (
+                    <Form appearance="empty" showNotice={false} defaultValues={{ install: 'true' }} onSubmit={() => false}>
+                        <Switch name="install" label={t.organizationMissingInstall} valueChecked="true" onChange={({ value }: { value?: unknown }) => setInstall(Boolean(value))} />
+                    </Form>
+                )}
             </div>
         </Modal>
     );

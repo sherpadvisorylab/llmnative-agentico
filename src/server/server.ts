@@ -396,6 +396,19 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
     const need = (identity: AgenticoIdentity, role: AgenticoRole) => {
         if (RANK[identity.role] < RANK[role]) throw new HttpError(403, 'forbidden');
     };
+    const kindOf = (value: unknown): PackageKind => {
+        if (value !== 'agent' && value !== 'tool' && value !== 'workflow') throw new HttpError(400, 'kind: agent, tool or workflow');
+        return value;
+    };
+    const nameOf = (value: unknown) => {
+        if (typeof value !== 'string' || !/^[a-z0-9][a-z0-9-]{0,62}\/[a-z][a-z0-9_-]{0,62}$/.test(value)) throw new HttpError(400, 'name: <owner>/<name>');
+        return value;
+    };
+    /** CR-075: the runners a person administers (their sheet, what is installed on them). */
+    const managedRunners = async (identity: AgenticoIdentity, app: string, namespace: string): Promise<Set<string>> => {
+        if (RANK[identity.role] < RANK[administrator('runners')]) return new Set();
+        return new Set((await fleetOf(app).list(identity.role === 'platform' ? { platform: true } : { platform: false, namespace })).map((runner) => runner.id));
+    };
     const body = async (request: Request): Promise<Record<string, unknown>> => {
         try {
             const value = await request.json();
@@ -594,6 +607,12 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
     /** The keys of the projects of a scope among records kept by project. */
     const ofOrganization = (scope: AgenticoScope, key: string) => (scope.organization ? key.startsWith(`${scope.organization}/`) : !key.includes('/'));
 
+    /** CR-074: an organization does not leave its runner with a workflow on. */
+    async function refuseWithWorkflows(app: string, namespace: string, before: string | undefined): Promise<void> {
+        const workflows = before ? await packagesOf(app).activeWorkflows(namespace) : [];
+        if (workflows.length) throw new HttpError(409, 'workflows-active', { workflows });
+    }
+
     /**
      * CR-074: puts an organization on another runner for its background work. Refused with a workflow on: its settings
      * (keys too) and its address are on the runner it would leave, where nothing could switch it off any more. The key
@@ -602,10 +621,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
      */
     async function moveBackground(request: Request, identity: AgenticoIdentity, scope: AgenticoScope, namespace: string, runnerId: string, given = true): Promise<void> {
         const before = await backgroundOf(namespace);
-        if (before && before !== runnerId) {
-            const workflows = await packagesOf(scope.app).activeWorkflows(namespace);
-            if (workflows.length) throw new HttpError(409, 'workflows-active', { workflows });
-        }
+        if (before !== runnerId) await refuseWithWorkflows(scope.app, namespace, before);
         await fleetOf(scope.app).assign(namespace, runnerId, { keepBefore: true });
         if (before === runnerId) return;
         // The copy of the defaults was of the runner before: read on the new one (by who is in the organization).
@@ -1242,6 +1258,21 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                     throw failure;
                 }
             }
+            // CR-075: what is installed on the runner; the packages of this app installed and uninstalled there.
+            if (id && sub === 'packages' && (method === 'GET' || method === 'POST')) {
+                if (!(await fleet.list(viewer)).some((runner) => runner.id === id)) throw new FleetError('not-found', 'RUNNER_NOT_FOUND');
+                const service = packagesOf(project);
+                await service.ensureSynced();
+                if (method === 'POST') {
+                    const given = await body(request);
+                    const target = { kind: kindOf(given.kind), name: nameOf(given.name) };
+                    const how = { confirm: given.confirm === true, by: identity.user.id };
+                    if (given.action === 'install') await service.install(id, target, how);
+                    else if (given.action === 'uninstall') await service.uninstall(id, target, viewer, how);
+                    else throw new HttpError(400, 'action: install or uninstall');
+                }
+                return json(200, await service.runnerState(id));
+            }
             // CR-034 (runner 2.6): the resource of Coolify of a runner, to update it through Coolify. The token stays here.
             if (id && sub === 'coolify' && method === 'PUT') {
                 const given = await body(request);
@@ -1341,6 +1372,16 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         }
 
         // ── CR-074: where the organization works: read by its people, set by its admins ─────────────────────────
+        // CR-075: what it uses that a runner it may choose does not have.
+        if (area === 'organization' && id === 'missing' && !sub && method === 'GET') {
+            need(identity, 'admin');
+            const runnerId = url.searchParams.get('runner') ?? '';
+            const { runners } = await usableBy(project, own, identity.role === 'platform');
+            if (!runners.some((runner) => runner.id === runnerId)) throw new HttpError(404, 'runner not found');
+            await packagesOf(project).ensureSynced();
+            const missing = await packagesOf(project).missingOn(own, runnerId, url.searchParams.get('use') === 'chat' ? 'chat' : 'background');
+            return json(200, { missing, canInstall: (await managedRunners(identity, project, own)).has(runnerId) });
+        }
         if (area === 'organization' && !id) {
             await settlePlaces(request, identity, scope);
             if (method === 'GET') return json(200, { place: await organizationPlace(request, identity, scope) });
@@ -1372,6 +1413,21 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 const target = chatWhere ?? runnerId;
                 const chatDefault = defaultOf(chat.default, 'chat', target !== CLOUD_PLACE);
 
+                // CR-075: what is missing where it goes, installed first: one that fails leaves the organization where it was.
+                if (given.install === true) {
+                    const places = [
+                        ...(runnerId && runnerId !== record.runnerId ? [{ id: runnerId, use: 'background' as const }] : []),
+                        ...(target && target !== CLOUD_PLACE && target !== (record.chatWhere ?? record.runnerId) ? [{ id: target, use: 'chat' as const }] : []),
+                    ];
+                    const service = packagesOf(project);
+                    await service.ensureSynced();
+                    const managed = await managedRunners(identity, project, own);
+                    for (const place of places) {
+                        if (!managed.has(place.id) && (await service.missingOn(own, place.id, place.use)).some((item) => item.own)) throw new HttpError(403, 'forbidden');
+                    }
+                    if (runnerId !== record.runnerId) await refuseWithWorkflows(project, own, record.runnerId);
+                    for (const place of places) if (managed.has(place.id)) await service.installMissing(own, place.id, place.use, identity.user.id);
+                }
                 if (runnerId && runnerId !== record.runnerId) await moveBackground(request, identity, scope, own, runnerId, false);
                 if (runnerId && backgroundDefault !== undefined) await setBackgroundDefault(request, identity, own, runnerId, backgroundDefault);
                 const { chatWhere: _where, chatDefault: before, placesLeft: _left, ...rest } = await namespaceRecord(own);
@@ -1546,15 +1602,13 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             // CR-056: the runs whose outcome came while nobody looked, on the activity log (once per start).
             void service.ensureSettled();
             const admin = RANK[identity.role] >= RANK.admin;
-            const kindOf = (value: unknown): PackageKind => {
-                if (value !== 'agent' && value !== 'tool' && value !== 'workflow') throw new HttpError(400, 'kind: agent, tool or workflow');
-                return value;
-            };
-            const nameOf = (value: unknown) => {
-                if (typeof value !== 'string' || !/^[a-z0-9][a-z0-9-]{0,62}\/[a-z][a-z0-9_-]{0,62}$/.test(value)) throw new HttpError(400, 'name: <owner>/<name>');
-                return value;
-            };
             if (!id && method === 'GET') return json(200, await service.state(own, admin));
+            // CR-075: on which runners each is installed, among those who asks may use; their sheet for who administers them.
+            if (id === 'installed' && !sub && method === 'GET') {
+                const { runners } = await usableBy(project, own, identity.role === 'platform');
+                const managed = await managedRunners(identity, project, own);
+                return json(200, await service.installedOn(runners.map((runner) => ({ id: runner.id, name: runner.name, manage: managed.has(runner.id) }))));
+            }
             if (id === 'sync' && !sub && method === 'POST') {
                 need(identity, 'platform');
                 return json(200, { reports: await service.syncAll() });

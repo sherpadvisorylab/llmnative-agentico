@@ -17,6 +17,7 @@ import type { AgenticoRoutingChanges, AgenticoRoutingStore } from '../domain/rou
 import type { McpAccessView, McpKeyInput, McpKeyView, McpPublicAccess } from '../domain/mcpAccess';
 import type { AgentDefaults } from '../domain/agentSpec';
 import type { PackageKind, PackagesState, PackageSyncReport, WorkflowRulesPatch, WebhookFollowed, WorkflowState } from '../domain/runnerPackages';
+import type { MissingPackages, PackageRef, PackagesInstalled, RunnerPackagesState } from '../domain/runnerInstalled';
 
 export type AgenticoRole = 'platform' | 'admin' | 'member';
 /**
@@ -161,6 +162,8 @@ export interface AgenticoPackagesClient {
     run(kind: PackageKind, name: string, input: Record<string, unknown>, command?: string): Promise<AgentRun>;
     /** The platform sends the packages of the app to its runners again. */
     sync(): Promise<PackageSyncReport[]>;
+    /** CR-075: on which runners each package is installed (those the person may see). */
+    installed?(): Promise<PackagesInstalled>;
     /**
      * CR-056: launches a package on the runner without waiting (`queued`/`running`, or its outcome from a runner before
      * 2.8). `chat`: the chat it is launched from (the work area of an agent); `background`: a work area of its own;
@@ -231,6 +234,16 @@ export interface AgenticoBackend {
     mcpAccess?: AgenticoMcpAccessClient;
     /** CR-054: the packages on the runner (runner 2.7). */
     packages?: AgenticoPackagesClient;
+    /**
+     * CR-075: what is installed on a runner, for whoever administers it. `change` installs or uninstalls a package of the
+     * app; refused with `needs-confirmation` (`details.install`, or `details.uninstall` with `organizations` and `others`
+     * that have something of it on), `needed-by` (`details.packages`), `workflow-active` (`organizations`, `others`),
+     * `needs-other-app` (`details.packages`), `refused` (`details.problems`), `runner-unreachable`, `runner-too-old`.
+     */
+    runnerPackages?: {
+        get(runnerId: string): Promise<RunnerPackagesState>;
+        change(runnerId: string, action: 'install' | 'uninstall', target: PackageRef, confirm?: boolean): Promise<RunnerPackagesState>;
+    };
     /** The runners of the project: the store of the screens of @llmnative/runner/ui. */
     fleet: RunnerFleet;
     /** CR-040: a new address of a runner (refused when no runner answers there with its key: RUNNER_UNREACHABLE). */
@@ -260,6 +273,8 @@ export interface AgenticoBackend {
     organization?: {
         get(): Promise<OrganizationPlace>;
         set(patch: OrganizationPlacePatch): Promise<OrganizationPlace>;
+        /** CR-075: what it uses that a runner does not have; `set` with `install` brings it there first. */
+        missing?(runnerId: string, use: 'background' | 'chat'): Promise<MissingPackages>;
     };
     /** CR-042: the default model and effort of the Cloud of the organization (none: null); set by its admin. */
     cloudDefault: {
@@ -548,6 +563,7 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
             launchWorkflow: (name, event, trigger) => call('POST', `/packages/workflows/${packagePath(name)}/launch`, { event, ...(trigger ? { trigger } : {}) }),
             run: async (kind, name, input, command) => (await call<{ run: AgentRun }>('POST', '/packages/run', { kind, name, input, ...(command ? { command } : {}) })).run,
             sync: async () => (await call<{ reports: PackageSyncReport[] }>('POST', '/packages/sync')).reports,
+            installed: () => call<PackagesInstalled>('GET', '/packages/installed'),
             launch: async (request) => (await call<{ run: AgentRun }>('POST', '/packages/runs', request)).run,
             getRun: async (runId) => (await call<{ run: AgentRun }>('GET', `/packages/runs/${encodeURIComponent(runId)}`)).run,
             runEvents: (runId, after, signal) => runEvents(runId, after, signal),
@@ -590,9 +606,14 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
             get: async () => (await call<{ off: string[] }>('GET', '/chat-agents')).off,
             set: async (off) => (await call<{ off: string[] }>('PUT', '/chat-agents', { off })).off,
         },
+        runnerPackages: {
+            get: (runnerId) => call<RunnerPackagesState>('GET', `/runners/${encodeURIComponent(runnerId)}/packages`),
+            change: (runnerId, action, { kind, name }, confirm) => call<RunnerPackagesState>('POST', `/runners/${encodeURIComponent(runnerId)}/packages`, { action, kind, name, ...(confirm ? { confirm: true } : {}) }),
+        },
         organization: {
             get: async () => (await call<{ place: OrganizationPlace }>('GET', '/organization')).place,
             set: async (patch) => (await call<{ place: OrganizationPlace }>('PUT', '/organization', patch)).place,
+            missing: (runnerId, use) => call<MissingPackages>('GET', `/organization/missing?runner=${encodeURIComponent(runnerId)}&use=${use}`),
         },
         cloudDefault: {
             get: async () => (await call<{ default: AgenticoRunnerDefault | null }>('GET', '/cloud-default')).default,

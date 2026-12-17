@@ -356,6 +356,8 @@ export interface PackageView {
     config?: Array<ToolConfigField & { given?: boolean }>;
     /** A tool in Python of an app without a runner cannot run. */
     needsRunner?: boolean;
+    /** CR-075: somebody took it off the runner of the organization (`not-registered` there until it is installed again). */
+    uninstalled?: boolean;
 }
 
 /** CR-057: a workflow switched on, for its organization: its triggers there, its applies waiting, its last runs. */
@@ -414,6 +416,8 @@ export interface PackageSyncReport {
     removed: string[];
     refused: Array<{ name: string; problems: string[] }>;
     skipped: Array<{ name: string; reason: string }>;
+    /** CR-075: left out of the runner, as whoever administers it chose. */
+    uninstalled?: string[];
     error?: string;
 }
 
