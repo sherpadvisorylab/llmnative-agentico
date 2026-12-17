@@ -27,6 +27,9 @@ import {
 import { SaveFooter, useDirty } from './saveState';
 import { useEffortLabel } from './ModelEffortPicker';
 import { DEFAULT_EFFORT } from '../domain/projectModels';
+
+/** CR-071: a model as the runner (`provider::model`) or the Cloud (`provider/model`) names it, by its name. */
+const modelLabel = (model: string) => model.split('::')[1] ?? model;
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import type { AgenticoAgentCard } from '../backend/agenticoBackend';
 import { toJsonSchema } from '../domain/mcpTool';
@@ -359,7 +362,11 @@ export function AgenticoSubagentsSettings({ onStack }: RoutingTabProps) {
                                     </div>
                                 </div>
                             );
-                            case 'model': return <span className="text-xs">{card?.defaults?.model ? `${card.defaults.model} · ${effortLabel(card.defaults.effort ?? DEFAULT_EFFORT)}` : '—'}</span>;
+                            case 'model': {
+                                // CR-071: the card of the server, else what the app recommends in the manifest.
+                                const recommended = card?.defaults?.model ? card.defaults : subagent.defaults;
+                                return <span className="text-xs">{recommended?.model ? `${modelLabel(recommended.model)} · ${effortLabel(recommended.effort ?? DEFAULT_EFFORT)}` : '—'}</span>;
+                            }
                             case 'where': return <span className="text-xs">{whereOf(subagent)}</span>;
                             case 'mcp': return <McpReachBadges t={t} access={mcp} what="subagents" id={subagent.id} />;
                             case 'tools': return <span className="text-xs">{tools.length ? tools.map(toolLabel).join(', ') : <span className="text-muted-foreground">{t.routingNoTools}</span>}</span>;

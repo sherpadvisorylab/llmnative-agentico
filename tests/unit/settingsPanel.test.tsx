@@ -208,6 +208,37 @@ describe('the panel in groups (CR-037)', () => {
         expect((await backend.activity!.budgets.get()).budgets.projects?.['acme/crm']).toBeUndefined();
     });
 
+    it('Projects (CR-071): a subagent the app recommends a model for has it as the default of the agent', async () => {
+        const manifest = (id: string, defaults?: SubagentManifest['defaults']): SubagentManifest => ({
+            id, label: id === 'writer' ? 'Writer' : 'Reader', icon: 'bot', description: id, indexPath: `/${id}`, destinationIds: [],
+            commands: [{ name: 'run', summary: id, inputSchema: z.object({}), outputSchema: z.object({}), describeOutput: () => id }],
+            definition: { buildContext: () => ({}), buildPrompt: () => '', buildFollowUpPrompt: () => '', parseResponse: () => null, fallback: () => ({}) },
+            toParams: (input) => input,
+            ...(defaults ? { defaults } : {}),
+        });
+        registerSubagents([manifest('writer', { model: 'opencode-go::deepseek-v4-flash', effort: 'high' }), manifest('reader')]);
+        try {
+            const { backend } = await setup(ADMIN);
+            renderPanel(backend, 'projects');
+            fireEvent.click(screen.getByText('open'));
+            const dialog = await screen.findByRole('dialog');
+            fireEvent.click(await within(dialog).findByText('acme/crm'));
+            const editor = await screen.findByRole('dialog', { name: 'CRM' });
+            const row = (id: string) => waitFor(() => {
+                const found = editor.querySelector(`[data-model-row="${id}"]`) as HTMLElement | null;
+                if (!found) throw new Error('no row');
+                return found;
+            });
+            const writer = await row('writer');
+            expect(within(writer).getByText("the agent's default")).toBeInTheDocument();
+            expect(within(writer).getByText('deepseek-v4-flash · High')).toBeInTheDocument();
+            // Without a recommendation: where the project runs, as before.
+            expect(within(await row('reader')).queryByText("the agent's default")).toBeNull();
+        } finally {
+            registerSubagents([]);
+        }
+    });
+
     it('Projects (CR-047): the models the project chose reach every person of it in /me (the harness applies them)', async () => {
         const { backend, as } = await setup(ADMIN);
         await backend.activity!.models!.set('acme/crm', { chat: { model: 'claude-code::opus', effort: 'high' }, agents: { writer: { effort: 'low' } } });

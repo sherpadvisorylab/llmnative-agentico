@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CR-071 (#56): the model an app recommends for a subagent. `SubagentManifest.defaults { model?, effort? }` (`provider::model`
+  on a runner, `provider/model` on the Cloud): Projects → models takes it as the default of the agent, before the default
+  of where the project runs; Agents shows it as recommended when the server has no card for it.
+
 ## [0.87.0] - 2026-12-17
 
 ### Changed
