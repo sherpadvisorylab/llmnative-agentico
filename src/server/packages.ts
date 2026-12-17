@@ -7,8 +7,9 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { RunnerError, type RunnerPackage, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord } from '@llmnative/runner/client';
 import { isRunSettled, type AgentRun, type AgentRunRequest, type AgentRunStatus, type AgentWrite } from '../domain/agentRun';
-import { activationKey, checkPackage, isActive, type AppPackage, type PackageKind, type PackageSyncReport, type PackageView, type PackagesState, type WorkflowRulesPatch, type WorkflowState } from '../domain/runnerPackages';
+import { activationKey, checkPackage, isActive, toolLabel, type AppPackage, type PackageKind, type PackageSyncReport, type PackageView, type PackagesState, type WorkflowRulesPatch, type WorkflowState } from '../domain/runnerPackages';
 import { neededBy, samePackage, uninstallPlan, withNeeds, type MissingPackages, type PackageInstalledOn, type PackageRef, type PackagesInstalled, type PackageUsers, type RunnerPackageItem, type RunnerPackagesState } from '../domain/runnerInstalled';
+import { objectOf, switchedWorkflows, workflowsOff, type AppWorkflow, type AppWorkflows, type AppWorkflowView } from '../domain/appWorkflows';
 import type { AgentActivityLog } from './activity';
 import { packPackage } from './packing';
 import type { AgenticoRecords, AgenticoSecrets } from './ports';
@@ -24,6 +25,10 @@ export const PACKAGE_SYNC = 'agentico_package_sync';
 /** CR-075: the packages of the app somebody took off a runner (id: the runner; `out` by `activationKey`): no sync brings them back. */
 export const PACKAGE_CHOICES = 'agentico_runner_packages';
 type RunnerChoices = { id: string; out: Record<string, { at: string; by?: string }> };
+
+/** CR-076: the workflows of its app an organization switched off (id: its key). */
+export const WORKFLOW_SWITCHES = 'agentico_workflow_switches';
+type SwitchesRecord = { id: string; off: string[]; updatedAt?: string; updatedBy?: string };
 
 type ActivationRecord = { id: string; choices: Record<string, boolean>; updatedAt?: string; updatedBy?: string };
 
@@ -127,6 +132,8 @@ export function createPackages(deps: {
     notifyUrl?: (runnerId: string) => string | undefined;
     /** CR-057: the organization of a namespace (the context of a run of a workflow, which has no person). */
     organizationOf?: (namespace: string) => string | undefined;
+    /** CR-076: the workflows the app makes its engines run. */
+    workflows?: AppWorkflows;
     now?: () => Date;
     log?: (event: string, details?: Record<string, unknown>) => void;
 }) {
@@ -134,6 +141,7 @@ export function createPackages(deps: {
     const now = deps.now ?? (() => new Date());
     const log = deps.log ?? (() => undefined);
 
+    const toolLabels = new Map(deps.declared().packages.flatMap((pkg) => (pkg.kind === 'tool' && pkg.label ? [[fullNameOf(app, pkg.name), pkg.label] as const] : [])));
     let packing: Promise<{ packed: Packed[]; skipped: Array<{ name: string; reason: string }> }> | null = null;
     /** The packages of the app with their archive and digest, made once. */
     const packed = () => {
@@ -442,7 +450,61 @@ export function createPackages(deps: {
             const { views, runner } = await catalog(namespace);
             const sync = runner ? await records.get<PackageSyncReport & { id: string }>(PACKAGE_SYNC, runner.id) : null;
             const { id: _id, ...report } = sync ?? { id: '' };
-            return { packages: views, runner, editable, ...(sync ? { sync: report as PackageSyncReport } : {}) };
+            const workflows = await declaredWorkflows(namespace);
+            const off = workflows ? await offWorkflows(namespace) : new Set<string>();
+            const running = workflows?.map((item): AppWorkflowView => {
+                const engine = fullNameOf(app, item.engine);
+                return {
+                    id: item.id, name: item.name, ...(item.description ? { description: item.description } : {}), engine, agents: item.agents,
+                    projects: item.projects.map(({ id, name }) => ({ id, name })),
+                    active: !off.has(item.id) && views.some((view) => view.kind === 'workflow' && view.name === engine && view.active),
+                };
+            });
+            return { packages: views, runner, editable, ...(sync ? { sync: report as PackageSyncReport } : {}), ...(running ? { workflows: running } : {}) };
+        },
+
+        /**
+         * CR-076: switches a workflow the app declares on or off for an organization. The first on switches its engine on
+         * (with its refusals and confirmations, as `setActive`), the last off switches it off; else the engine, which goes
+         * on with the others, is told which are off. Nothing is kept of a switch the runner did not take.
+         */
+        async setWorkflow(namespace: string, id: string, active: boolean, options: { confirm?: boolean; by?: string } = {}): Promise<PackagesState> {
+            const { workflow, siblings } = await workflowOf(namespace, id);
+            const engine = fullNameOf(app, workflow.engine);
+            const engineWasOn = isActive('workflow', engine, app, await choicesOf(namespace));
+            if (!active && !engineWasOn) return packages.state(namespace, true);
+            const before = await records.get<SwitchesRecord>(WORKFLOW_SWITCHES, namespace);
+            const own = new Set(siblings.map((item) => item.id));
+            const next = switchedWorkflows(siblings, new Set(before?.off ?? []), id, active, engineWasOn);
+            const kept = [...(before?.off ?? []).filter((item) => !own.has(item)), ...next.off].sort();
+            await records.put<SwitchesRecord>(WORKFLOW_SWITCHES, { id: namespace, off: kept, updatedAt: now().toISOString(), ...(options.by ? { updatedBy: options.by } : {}) });
+            try {
+                if (next.engineOn !== engineWasOn) await packages.setActive(namespace, 'workflow', engine, next.engineOn, options);
+                else await withTenant(namespace, (runner) => giveOff(namespace, runner, [engine]));
+            } catch (failure) {
+                if (before) await records.put(WORKFLOW_SWITCHES, before);
+                else await records.delete(WORKFLOW_SWITCHES, namespace);
+                if (failure instanceof PackagesError) throw failure;
+                log('workflow not switched', { app, namespace, workflow: id, error: String(failure) });
+                throw new PackagesError('conflict', 'runner-unreachable');
+            }
+            log('workflow switched', { app, namespace, workflow: id, active, ...(options.by ? { by: options.by } : {}) });
+            return packages.state(namespace, true);
+        },
+
+        /** CR-076: "Check now" of a workflow the app declares: its engine started by hand on the projects of this one only. */
+        async checkWorkflow(namespace: string, id: string, options: { by?: string } = {}) {
+            const { workflow } = await workflowOf(namespace, id);
+            const engine = fullNameOf(app, workflow.engine);
+            if ((await offWorkflows(namespace)).has(id) || !isActive('workflow', engine, app, await choicesOf(namespace))) throw new PackagesError('conflict', 'not-active');
+            const done: Awaited<ReturnType<typeof packages.launchWorkflow>> = { launched: [], skipped: [] };
+            for (const project of workflow.projects) {
+                if (!project.event) continue;
+                const part = await packages.launchWorkflow(namespace, engine, project.event, options);
+                done.launched.push(...part.launched);
+                done.skipped.push(...part.skipped);
+            }
+            return done;
         },
 
         /**
@@ -555,8 +617,11 @@ export function createPackages(deps: {
         // ── CR-057: the workflows ──
 
         /** A workflow for an organization: its triggers on the runner (the addresses for whoever may edit), its last runs. */
-        async workflow(namespace: string, name: string, editable: boolean): Promise<WorkflowState> {
-            const active = isActive('workflow', name, app, await choicesOf(namespace));
+        async workflow(namespace: string, name: string, editable: boolean, declared?: string): Promise<WorkflowState> {
+            // CR-076: of one the app declares, only its own runs.
+            const own = declared ? (await workflowOf(namespace, declared)).workflow : undefined;
+            if (own && fullNameOf(app, own.engine) !== name) throw new PackagesError('not-found', 'workflow not found');
+            const active = isActive('workflow', name, app, await choicesOf(namespace)) && !(declared && (await offWorkflows(namespace)).has(declared));
             const tenant = await fleet.tenant(namespace).catch(() => null);
             const runnerRef = tenant ? { id: tenant.runner.id, name: tenant.runner.name } : null;
             const empty: WorkflowState = { name, active, editable, triggers: [], pendingApplies: [], runs: [], runner: runnerRef, capable: false };
@@ -566,7 +631,9 @@ export function createPackages(deps: {
                 throw failure;
             });
             if (!view) return { ...empty, capable: true };
-            const listed = tenant.connection.runs ? await withTenant(namespace, (runner) => runner.runs!({ origin: name, limit: 20 })).catch(() => []) : [];
+            const read = tenant.connection.runs ? await withTenant(namespace, (runner) => runner.runs!({ origin: name, limit: own ? 200 : 20 })).catch(() => []) : [];
+            const listed = own ? read.filter((record) => objectOf(own, record.origin?.object)).slice(0, 20) : read;
+            const pendingApplies = own ? view.pendingApplies.filter((item) => objectOf(own, item.key)) : view.pendingApplies;
             const waiting = new Set(view.pendingApplies.map((item) => item.runId));
             // What the runner made by itself goes on the activity log too (nobody may have been told).
             const failures = new Map<string, { count: number; of: number }>();
@@ -575,14 +642,15 @@ export function createPackages(deps: {
                 if (run?.workflowFailures) failures.set(record.runId, run.workflowFailures);
             }
             return {
-                name, active: view.active, editable, capable: true, runner: runnerRef,
+                name, active: own ? active && view.active : view.active, editable, capable: true, runner: runnerRef,
                 // The address of a webhook is for whoever may edit: whoever has it starts the workflow (its `verify` still checks).
                 triggers: view.triggers.map(({ url, path, ...trigger }) => ({ ...trigger, ...(editable && url ? { url } : {}), ...(editable && path ? { path } : {}) })),
-                pendingApplies: view.pendingApplies,
+                pendingApplies,
                 // #44 (runner 2.15): the rules of the organization over the manifest's.
                 ...(view.rules ? { rules: view.rules } : {}),
                 runs: listed.map((record) => ({
-                    runId: record.runId, status: record.status, agent: record.name, at: record.createdAt, ...(record.endedAt ? { endedAt: record.endedAt } : {}),
+                    // CR-076: the agent of the workflow that worked (the role its object named), not the one of the engine.
+                    runId: record.runId, status: record.status, agent: own?.agents.find((agent) => agent.id === record.origin?.choice?.agent)?.label ?? record.name, at: record.createdAt, ...(record.endedAt ? { endedAt: record.endedAt } : {}),
                     ...(record.origin?.trigger ? { trigger: record.origin.trigger } : {}), ...(record.origin?.object ? { object: record.origin.object } : {}), ...(record.origin?.step ? { step: record.origin.step } : {}),
                     ...(failures.has(record.runId) ? { failures: failures.get(record.runId)! } : {}),
                 })),
@@ -1046,7 +1114,40 @@ export function createPackages(deps: {
         const choices = await choicesOf(namespace);
         const all = await runner.packages();
         const on = (kind: PackageKind) => all.filter((item) => item.kind === kind && isActive(kind, item.name, app, choices)).map((item) => item.name).sort();
+        // CR-076: told first which of its workflows are off, so that an engine never starts one that is.
+        if (workflows) await giveOff(namespace, runner, on('workflow'), all);
         await runner.setTenantPackages({ agents: on('agent'), tools: on('tool'), workflows: workflows ? on('workflow') : [] });
+    }
+
+    /** CR-076: the workflows the app declares for an organization (undefined: it declares none, for any). */
+    const declaredWorkflows = async (namespace: string): Promise<AppWorkflow[] | undefined> => (deps.workflows ? deps.workflows.list(namespace) : undefined);
+    const offWorkflows = async (namespace: string) => new Set((await records.get<SwitchesRecord>(WORKFLOW_SWITCHES, namespace))?.off ?? []);
+    async function workflowOf(namespace: string, id: string): Promise<{ workflow: AppWorkflow; siblings: AppWorkflow[] }> {
+        const all = await declaredWorkflows(namespace) ?? [];
+        const workflow = all.find((item) => item.id === id);
+        if (!workflow) throw new PackagesError('not-found', 'workflow not found');
+        return { workflow, siblings: all.filter((item) => item.engine === workflow.engine) };
+    }
+
+    /** CR-076: gives the engines of an organization the workflows it switched off (nothing ever switched: nothing given). */
+    async function giveOff(namespace: string, runner: RunnerConnection, engines: string[], given?: RunnerPackage[]) {
+        const record = deps.workflows ? await records.get<SwitchesRecord>(WORKFLOW_SWITCHES, namespace) : null;
+        if (!record) return;
+        const off = new Set(record.off);
+        const all = await declaredWorkflows(namespace) ?? [];
+        const there = given ?? (runner.packages ? await runner.packages() : []);
+        for (const engine of engines) {
+            const own = all.filter((item) => fullNameOf(app, item.engine) === engine);
+            if (!own.length) continue;
+            const list = workflowsOff(own, off);
+            const manifest = there.find((item) => item.kind === 'workflow' && item.name === engine)?.manifest as { config?: Array<{ name: string }> } | undefined;
+            if (!runner.setWorkflowConfig || !manifest?.config?.some((field) => field.name === deps.workflows!.offField)) {
+                // An engine that cannot be told would go on with them: not with some off.
+                if (list.length) throw new PackagesError('conflict', 'engine-too-old');
+                continue;
+            }
+            await runner.setWorkflowConfig(engine, { [deps.workflows!.offField]: list.length ? JSON.stringify(list) : null });
+        }
     }
 
     /** CR-057: tells a runner where the app hears of the runs of its workflows, signed with a secret kept here. */
@@ -1138,6 +1239,10 @@ export function createPackages(deps: {
             if (out[refKey(view)]) view.uninstalled = true;
             views.push(view);
         }
+        // CR-076: what an engine is told of its workflows is not a value for a person to give.
+        if (deps.workflows) {
+            for (const view of views) if (view.kind === 'workflow' && view.own && view.config) view.config = view.config.filter((field) => field.name !== deps.workflows!.offField);
+        }
         // Which values of the tools (CR-057: and of the workflows) that ask for some the organization gave (names only).
         if (tenant) {
             for (const view of views) {
@@ -1156,11 +1261,11 @@ export function createPackages(deps: {
         const full = (ref: string) => (ref.includes('/') ? ref : `${app}/${ref}`);
         const base = {
             kind: pkg.kind, name: fullName, owner: app, own: true, version: pkg.version,
-            label: pkg.kind === 'tool' ? pkg.name : pkg.label, description: pkg.description,
+            label: pkg.kind === 'tool' ? pkg.label ?? toolLabel(pkg.name) : pkg.label, description: pkg.description,
             status: 'not-registered' as const, active: isActive(pkg.kind, fullName, app, choices),
         };
         if (pkg.kind === 'workflow') return { ...base, writes: false, runtime: pkg.runtime, agents: pkg.agents.map(full), ...(pkg.tools?.length ? { tools: pkg.tools.map(full) } : {}), triggers: pkg.triggers.map(({ description: _d, ...trigger }) => trigger), ...(pkg.config?.length ? { config: pkg.config } : {}), ...workflowExtras(pkg.hooks, pkg.rules) };
-        if (pkg.kind === 'agent') return { ...base, writes: false, commands: pkg.commands.map(({ instruction: _i, ...command }) => command), ...(pkg.execution === 'harness' ? { execution: 'harness' as const } : {}), ...(pkg.tools?.length ? { tools: pkg.tools.map(full) } : {}), ...(pkg.chat === false ? { chat: false as const } : {}) };
+        if (pkg.kind === 'agent') return { ...base, writes: false, commands: pkg.commands.map(({ instruction: _i, ...command }) => command), ...(pkg.defaults ? { defaults: pkg.defaults } : {}), ...(pkg.execution === 'harness' ? { execution: 'harness' as const } : {}), ...(pkg.tools?.length ? { tools: pkg.tools.map(full) } : {}), ...(pkg.chat === false ? { chat: false as const } : {}) };
         return { ...base, writes: pkg.effect === 'write', runtime: pkg.runtime, inputSchema: pkg.inputSchema, outputSchema: pkg.outputSchema, ...(pkg.config?.length ? { config: pkg.config } : {}) };
     }
 
@@ -1169,7 +1274,8 @@ export function createPackages(deps: {
         const manifest = item.manifest;
         const base = {
             kind: item.kind, name: item.name, owner: item.owner, own: item.owner === app, version: item.version,
-            label: manifest.kind === 'tool' ? manifest.name : manifest.label,
+            // CR-076: the runner does not keep the name of a tool for people: that of the app, else made from its name.
+            label: manifest.kind === 'tool' ? (item.owner === app ? toolLabels.get(item.name) : undefined) ?? (manifest as { label?: string }).label ?? toolLabel(manifest.name) : manifest.label,
             description: manifest.description,
             status: item.status, ...(item.problem ? { problem: item.problem } : {}),
             active: isActive(item.kind, item.name, app, choices),
@@ -1179,7 +1285,7 @@ export function createPackages(deps: {
             return { ...base, writes: false, runtime: manifest.runtime, agents: manifest.agents.map(full), ...(manifest.tools.length ? { tools: manifest.tools.map(full) } : {}), triggers: manifest.triggers, ...(manifest.config.length ? { config: manifest.config } : {}), ...workflowExtras(manifest.hooks, manifest.rules) };
         }
         if (manifest.kind === 'agent') {
-            return { ...base, writes: false, commands: manifest.commands.map(({ instruction: _i, ...command }) => command) as PackageView['commands'], ...(manifest.execution === 'harness' ? { execution: 'harness' as const } : {}), tools: manifest.tools.map((tool) => (tool.includes('/') ? tool : `${item.owner}/${tool}`)), ...((manifest as { chat?: boolean }).chat === false ? { chat: false as const } : {}) };
+            return { ...base, writes: false, commands: manifest.commands.map(({ instruction: _i, ...command }) => command) as PackageView['commands'], ...((manifest as { defaults?: PackageView['defaults'] }).defaults ? { defaults: (manifest as { defaults?: PackageView['defaults'] }).defaults! } : {}), ...(manifest.execution === 'harness' ? { execution: 'harness' as const } : {}), tools: manifest.tools.map((tool) => (tool.includes('/') ? tool : `${item.owner}/${tool}`)), ...((manifest as { chat?: boolean }).chat === false ? { chat: false as const } : {}) };
         }
         return { ...base, writes: manifest.effect === 'write', runtime: manifest.runtime, inputSchema: manifest.inputSchema as PackageView['inputSchema'], outputSchema: manifest.outputSchema as PackageView['outputSchema'], ...(manifest.config.length ? { config: manifest.config } : {}) };
     }

@@ -25,7 +25,8 @@ import { createFleet, FleetError, NAMESPACES, type NamespaceRecord, type RunnerC
 import { CLOUD_PLACE, cleanProjectSettings, type MemoryPlace, type ProjectSettings } from '../domain/projectSettings';
 import { planPlaces, type OrganizationPlace, type PlaceDefault } from '../domain/organizationPlace';
 import { resolveAgentModel, runnerDefaultModel, type AgentEffort, type AgentProjectModels } from '../domain/projectModels';
-import { agentPackageOf, packageName, type AppPackage, type PackageKind , type WebhookFollowed } from '../domain/runnerPackages';
+import { agentPackageOf, packageName, type AppPackage, type PackageKind, type PackagesState , type WebhookFollowed } from '../domain/runnerPackages';
+import type { AppWorkflows } from '../domain/appWorkflows';
 import { createPackages, PACKAGE_RUNS, PackagesError, type AgenticoPackages, type PackageLaunch, type PackageRunStreamItem } from './packages';
 import { latestImageRelease } from './imageReleases';
 
@@ -123,6 +124,11 @@ export type AgenticoServerOptions = {
          * GitHub App): `{ ok: true }`, or `{ ok: false, detail }` when it could not. Absent: the source is the person's.
          */
         onWebhookRotated?: (input: { namespace: string; workflow: string; trigger: string; url: string; by?: string }) => Promise<WebhookFollowed | undefined>;
+        /**
+         * CR-076: the workflows an organization has, when a workflow package of the app runs many (its engine): each with its
+         * own switch in the page Workflows. The engine must have `offField` in its configuration and skip those in it.
+         */
+        workflows?: AppWorkflows;
         hooks?: AgentRunHooks;
         /**
          * CR-036: the activity log of the agents (on by default, in the records of Agentico): the price list of the app,
@@ -263,6 +269,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                         return undefined;
                     }
                 },
+                ...(options.agents?.workflows ? { workflows: options.agents.workflows } : {}),
                 ...(options.now ? { now: () => new Date(options.now!()) } : {}), log,
             });
             packageServices.set(app, service);
@@ -1602,7 +1609,23 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             // CR-056: the runs whose outcome came while nobody looked, on the activity log (once per start).
             void service.ensureSettled();
             const admin = RANK[identity.role] >= RANK.admin;
-            if (!id && method === 'GET') return json(200, await service.state(own, admin));
+            // CR-076: of the workflows of the app, only the projects who asks may see.
+            const seen = async (state: PackagesState): Promise<PackagesState> => {
+                if (!state.workflows || !options.projects) return state;
+                const known = new Set((await options.projects(identity).catch(() => [] as AgenticoKnownProject[])).map((item) => item.id));
+                return { ...state, workflows: state.workflows.map((item) => ({ ...item, projects: item.projects.filter((entry) => known.has(entry.id)) })) };
+            };
+            if (!id && method === 'GET') return json(200, await seen(await service.state(own, admin)));
+            if (id === 'declared' && sub && !subId && method === 'PUT') {
+                need(identity, 'admin');
+                const given = await body(request);
+                if (typeof given.active !== 'boolean') throw new HttpError(400, 'active: true or false');
+                return json(200, await seen(await service.setWorkflow(own, sub, given.active, { confirm: given.confirm === true, by: identity.user.id })));
+            }
+            if (id === 'declared' && sub && subId === 'check' && method === 'POST') {
+                need(identity, 'admin');
+                return json(200, await service.checkWorkflow(own, sub, { by: identity.user.id }));
+            }
             // CR-075: on which runners each is installed, among those who asks may use; their sheet for who administers them.
             if (id === 'installed' && !sub && method === 'GET') {
                 const { runners } = await usableBy(project, own, identity.role === 'platform');
@@ -1617,7 +1640,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 need(identity, 'admin');
                 const given = await body(request);
                 if (typeof given.active !== 'boolean') throw new HttpError(400, 'active: true or false');
-                return json(200, await service.setActive(own, kindOf(given.kind), nameOf(given.name), given.active, { confirm: given.confirm === true, by: identity.user.id }));
+                return json(200, await seen(await service.setActive(own, kindOf(given.kind), nameOf(given.name), given.active, { confirm: given.confirm === true, by: identity.user.id })));
             }
             if (id === 'config' && sub && subId && !parts[4]) {
                 need(identity, 'admin');
@@ -1637,7 +1660,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             if (id === 'workflows' && sub && subId) {
                 const name = nameOf(`${sub}/${subId}`);
                 const [, , , , what, trigger, action] = parts;
-                if (!what && method === 'GET') return json(200, { workflow: await service.workflow(own, name, admin) });
+                if (!what && method === 'GET') return json(200, { workflow: await service.workflow(own, name, admin, url.searchParams.get('declared') ?? undefined) });
                 if (what === 'schedules' && !trigger && method === 'PUT') {
                     need(identity, 'admin');
                     const given = await body(request);

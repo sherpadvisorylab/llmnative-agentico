@@ -673,8 +673,6 @@ export interface AgenticoDict {
     subagentsThreshold: string;
     subagentsThresholdHelp: string;
     subagentsCommand: string;
-    subagentsInput: string;
-    subagentsOutput: string;
     subagentsField: string;
     subagentsType: string;
     subagentsRequired: string;
@@ -787,7 +785,26 @@ export interface AgenticoDict {
     mcpOrganizationApp: string;
     mcpOrganizationHelp: string;
     mcpListEmpty: string;
-    packagesTitle: string;
+    // CR-076: one table and one sheet of the sub agents, the tools by name, the workflows of the app
+    toolOpen: string;
+    toolsOne: string;
+    toolsCount: string;
+    agentsGroupApp: string;
+    agentsGroupOther: string;
+    agentsColActive: string;
+    agentsAlwaysActive: string;
+    agentsWhereMenu: string;
+    agentsWhereWorkflow: string;
+    agentsWhereOff: string;
+    workflowColProjects: string;
+    workflowNoProjects: string;
+    workflowNoAgents: string;
+    workflowActiveHelp: string;
+    workflowEngine: string;
+    workflowEngineHelp: string;
+    workflowCheckNowOwn: string;
+    workflowEngineTooOld: string;
+    workflowNotSwitched: string;
     packagesIntroAgents: string;
     packagesIntroTools: string;
     packagesColPackage: string;
@@ -884,7 +901,6 @@ export interface AgenticoDict {
     packagesChatConfidence: string;
     packagesChatDone: string;
     packagesWithTools: string;
-    packagesAgentTools: string;
     packagesAgentToolsHelp: string;
     packagesRunQueued: string;
     packagesRunRunning: string;

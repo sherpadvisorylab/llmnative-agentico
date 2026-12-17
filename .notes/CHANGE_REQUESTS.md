@@ -81,6 +81,7 @@
 | [CR-073](https://github.com/sherpadvisorylab/llmnative-agentico/issues/60) | La scheda del workflow: Controlla ora, eccezione come informazione, nuovo indirizzo seguito dall'app | Media | CR-057, CR-059 | ✅ rilasciata (0.90.0) |
 | [CR-074](https://github.com/sherpadvisorylab/llmnative-agentico/issues/62) | L'organizzazione sceglie dove si lavora: runner del background e della chat, modello e sforzo di default | Alta | CR-047, CR-057, CR-070 | ✅ rilasciata (0.91.0) |
 | [CR-075](https://github.com/sherpadvisorylab/llmnative-agentico/issues/64) | Il runner come contenitore: cosa è installato, installa e disinstalla, "installato su" | Alta | CR-054, CR-057, CR-074 | ✅ rilasciata (0.92.0) |
+| [CR-076](https://github.com/sherpadvisorylab/llmnative-agentico/issues/66) | Workflow con identità e interruttore, una tabella e una scheda per i sotto agenti, tool leggibili | Alta | CR-054, CR-057, CR-075 | 🚧 in corso |
 
 ---
 

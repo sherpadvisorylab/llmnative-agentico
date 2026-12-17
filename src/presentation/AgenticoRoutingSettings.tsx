@@ -26,10 +26,6 @@ import {
 } from '@llmnative/react';
 import { SaveFooter, useDirty } from './saveState';
 import { useEffortLabel } from './ModelEffortPicker';
-import { DEFAULT_EFFORT } from '../domain/projectModels';
-
-/** CR-071: a model as the runner (`provider::model`) or the Cloud (`provider/model`) names it, by its name. */
-const modelLabel = (model: string) => model.split('::')[1] ?? model;
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import type { AgenticoAgentCard } from '../backend/agenticoBackend';
 import { toJsonSchema } from '../domain/mcpTool';
@@ -54,7 +50,11 @@ import { McpReachBadges, McpReachSection, useMcpAccess } from './AgenticoMcpSett
 import type { McpAccessView } from '../domain/mcpAccess';
 
 import { useKnown, type Known, type KnownSubagent } from './knownCatalog';
-import { AgenticoPackagesSection } from './AgenticoPackagesSection';
+import { InstalledOn, PackageConfig, PackageModal, PackageSwitch, StateBadges, usePackageEditor, usePackages } from './AgenticoPackagesSection';
+import { CommandSections, recommendedText, RecommendedSection, SheetSection, toolCount, ToolLines, ToolTitle } from './agentSheet';
+import { activationKey, packageName, toolLabel, type PackagesState, type PackageView } from '../domain/runnerPackages';
+import { chatPackageId } from '../domain/chatPackages';
+import type { PackageInstalledOn } from '../domain/runnerInstalled';
 
 const ISSUE_KEYS: Record<AgenticoRoutingIssueCode, keyof AgenticoDict> = {
     'invalid-pattern': 'routingIssueInvalidPattern',
@@ -70,13 +70,6 @@ function issueText(t: AgenticoDict, issue: AgenticoRoutingIssue): string {
     return interpolate(t[ISSUE_KEYS[issue.code]], { detail: issue.detail ?? '' });
 }
 
-/** A tool name made readable: `read_sitemap` → "Read sitemap". The name itself stays in the editor title. */
-export function toolLabel(name: string): string {
-    const words = name.replace(/[_-]+/g, ' ').trim();
-    return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-/** The tools as one badge each. */
 const errorOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 function Issues({ t, issues }: { t: AgenticoDict; issues: AgenticoRoutingIssue[] }) {
@@ -118,7 +111,7 @@ function useRoutingEditor() {
  * its settings — where the chat offers it and the tools it uses (switches) — saved with Save, on only once something
  * changed; "Reset" goes back to the routing of the app.
  */
-function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, modified, known, editable, mcp, onSave, onClose }: {
+function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, modified, known, editable, mcp, twin, packagesEditable, runnerTools, installedOn, onOpenRunner, onOpenTool, onPackages, onSave, onClose }: {
     t: AgenticoDict;
     subagent: KnownSubagent;
     /** Its card on the server of Agentico, when there is one (its recommended model and threshold). */
@@ -131,10 +124,18 @@ function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, mod
     editable: boolean;
     /** CR-052: who reaches it through MCP (absent: no MCP page). */
     mcp?: McpAccessView;
+    /** CR-076: the same agent as a package on the runner, when it is one too. */
+    twin?: PackageView;
+    packagesEditable: boolean;
+    /** The tools its workflow gives it on the runner. */
+    runnerTools: PackageView[];
+    installedOn?: PackageInstalledOn[];
+    onOpenRunner?: (id: string) => void;
+    onOpenTool?: (name: string) => void;
+    onPackages: (state?: PackagesState) => void;
     onSave: (next: AgenticoRouting) => Promise<void>;
     onClose: () => void;
 }) {
-    const effortLabel = useEffortLabel();
     const manifest = findSubagentManifest(subagent.id);
     const entry = routing.subagents?.[subagent.id];
     const form = useFormController();
@@ -144,7 +145,12 @@ function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, mod
     const [tools, setTools] = useState<string[]>(() => entry?.tools ?? subagent.crossAgentToolIds ?? []);
     const [errors, setErrors] = useState<string[]>([]);
     const everywhereTools = Object.entries(routing.tools ?? {}).filter(([, e]) => e.everywhere).map(([name]) => name);
-    const dirty = useDirty({ offeredOn: [...offeredOn].sort(), tools: [...tools].sort() });
+    const routed = useDirty({ offeredOn: [...offeredOn].sort(), tools: [...tools].sort() });
+    // CR-076: an agent of the app is always on; one switched off before can be switched on again.
+    const off = twin && twin.status === 'ready' && !twin.active ? twin : undefined;
+    const editor = usePackageEditor(t, off);
+    const dirty = routed || editor.dirty;
+    const canSave = editable || (packagesEditable && !!off);
     const formDefaults = useMemo(() => ({
         ...Object.fromEntries(rules.map((rule) => [`rule_${rule.id}`, offeredOn.includes(rule.id) ? 'on' : ''])),
         ...Object.fromEntries(known.tools.map((tool) => [`tool_${tool.name}`, tools.includes(tool.name) || everywhereTools.includes(tool.name) ? 'on' : ''])),
@@ -152,7 +158,13 @@ function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, mod
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }), []);
 
-    const save = async () => {
+    const save = async (confirm = false) => {
+        if (editor.dirty) {
+            const saved = await editor.save(confirm);
+            if (!saved) return;
+            onPackages(saved.state);
+        }
+        if (!routed) { onClose(); return; }
         const next = offerSubagentOn({
             ...routing,
             subagents: { ...routing.subagents, [subagent.id]: { tools: tools.filter((name) => !everywhereTools.includes(name)) } },
@@ -182,45 +194,55 @@ function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, mod
         }
     };
 
-    const section = (title: React.ReactNode) => <h4 className="mt-2 text-sm font-semibold">{title}</h4>;
-    const recommended = card?.defaults;
+    const recommended = card?.defaults?.model ? card.defaults : { ...subagent.defaults, ...card?.defaults };
+    // Its sheet opens only when nothing here would be lost.
+    const openTool = dirty ? undefined : onOpenTool;
     return (
         <Modal
             title={subagent.label}
-            header={<span className="text-sm text-muted-foreground">{manifest?.version ? interpolate(t.subagentsVersion, { version: manifest.version }) : t.subagentsColAgent}</span>}
+            header={<span className="text-sm text-muted-foreground"><code>{subagent.id}</code> · {t.packagesOwn}{manifest?.version ? ` · ${interpolate(t.subagentsVersion, { version: manifest.version })}` : ''}</span>}
             position="right"
             size="xl"
             onClose={onClose}
-            footer={editable ? <SaveFooter dirty={dirty} onSave={save} onCancel={onClose} /> : <ActionButton variant="link" label={t.settingsClose} onClick={onClose} />}
+            footer={canSave ? <SaveFooter dirty={dirty} onSave={() => save()} onCancel={onClose} /> : <ActionButton variant="link" label={t.settingsClose} onClick={onClose} />}
         >
             <div className="flex flex-col gap-4">
-                <p className="text-sm">{subagent.description}</p>
+                <p className="whitespace-pre-line text-sm">{subagent.description}</p>
                 {subagent.onlyWhenAnchored && <Alert variant="info">{interpolate(t.routingIssueAnchoredSubagent, { detail: subagent.label })}</Alert>}
-                {recommended && (recommended.model || recommended.threshold !== undefined) && (
-                    <section className="flex flex-col gap-2">
-                        {section(t.subagentsRecommended)}
-                        <dl className="grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[6rem_minmax(0,1fr)]">
-                            {recommended.model && <><dt className="text-muted-foreground">{t.subagentsModel}</dt><dd>{`${recommended.model} · ${effortLabel(recommended.effort ?? DEFAULT_EFFORT)}`}</dd></>}
-                            {recommended.threshold !== undefined && <><dt className="text-muted-foreground">{t.subagentsThreshold}</dt><dd>{String(recommended.threshold)} <span className="text-muted-foreground">· {t.subagentsThresholdHelp}</span></dd></>}
-                        </dl>
-                    </section>
-                )}
-                {(manifest?.commands ?? []).map((command) => (
-                    <section key={command.name} className="flex flex-col gap-2" data-command={command.name}>
-                        {section(<>{t.subagentsCommand} <span className="font-mono">{`/${subagent.id} ${command.name}`}</span></>)}
-                        <p className="text-xs text-muted-foreground">{command.summary}</p>
-                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t.subagentsInput}</span>
-                        <FieldTable t={t} fields={fieldsOf(toJsonSchema(command.inputSchema))} />
-                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t.subagentsOutput}</span>
-                        <FieldTable t={t} fields={fieldsOf(toJsonSchema(command.outputSchema))} />
-                    </section>
-                ))}
+                <PackageSwitch t={t} editor={editor} active={!off} disabled={!off || !packagesEditable} help={off ? t.packagesActiveHelp : t.agentsAlwaysActive} onConfirm={() => { void save(true); }} />
+                <RecommendedSection t={t} defaults={recommended} />
                 <Form controller={form} appearance="empty" showNotice={false} defaultValues={formDefaults} onSubmit={() => false}>
                     <div className="flex flex-col gap-4">
+                        <SheetSection id="tools" label={t.subagentsToolsTitle} title={t.subagentsToolsTitle}>
+                            {runnerTools.length > 0 && <ToolLines t={t} tools={runnerTools} {...(openTool ? { onOpenTool: openTool } : {})} />}
+                            {known.tools.length === 0 && runnerTools.length === 0 && <p className="text-xs text-muted-foreground">{t.routingNoTools}</p>}
+                            {known.tools.length > 0 && (
+                                <div className="divide-y divide-border rounded-lg border border-border bg-card">
+                                    {known.tools.map((tool) => {
+                                        const always = everywhereTools.includes(tool.name);
+                                        return (
+                                            <div key={tool.name} className="flex items-center gap-3 px-4 py-2.5" data-tool={tool.name}>
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="text-sm"><ToolTitle tool={{ name: tool.name, label: toolLabel(tool.name) }} {...(openTool ? { onOpenTool: openTool } : {})} t={t} /></div>
+                                                    <div className="line-clamp-2 text-xs text-muted-foreground">{always ? t.subagentsToolEverywhere : tool.description}</div>
+                                                </div>
+                                                <Switch
+                                                    name={`tool_${tool.name}`}
+                                                    valueChecked="on"
+                                                    ariaLabel={toolLabel(tool.name)}
+                                                    disabled={!editable || always}
+                                                    inheritWrapperClassName={false}
+                                                    wrapperClassName="m-0"
+                                                    onChange={({ value }) => setTools((all) => (value ? [...new Set([...all, tool.name])] : all.filter((name) => name !== tool.name)))}
+                                                />
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </SheetSection>
                         {!subagent.onlyWhenAnchored && (
-                            <section className="flex flex-col gap-2" aria-label={t.subagentsWhereTitle}>
-                                {section(t.subagentsWhereTitle)}
-                                <p className="text-xs text-muted-foreground">{t.subagentsWhereHelp}</p>
+                            <SheetSection id="where" label={t.subagentsWhereTitle} title={t.subagentsWhereTitle} help={t.subagentsWhereHelp}>
                                 <div className="divide-y divide-border rounded-lg border border-border bg-card">
                                     {rules.map((rule) => (
                                         <div key={rule.id} className="flex items-center gap-3 px-4 py-2.5" data-rule={rule.id}>
@@ -242,39 +264,13 @@ function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, mod
                                         </div>
                                     ))}
                                 </div>
-                            </section>
+                            </SheetSection>
                         )}
-                        <section className="flex flex-col gap-2" aria-label={t.subagentsToolsTitle}>
-                            {section(t.subagentsToolsTitle)}
-                            {known.tools.length === 0 && <p className="text-xs text-muted-foreground">{t.routingNoTools}</p>}
-                            {known.tools.length > 0 && (
-                                <div className="divide-y divide-border rounded-lg border border-border bg-card">
-                                    {known.tools.map((tool) => {
-                                        const always = everywhereTools.includes(tool.name);
-                                        return (
-                                            <div key={tool.name} className="flex items-center gap-3 px-4 py-2.5" data-tool={tool.name}>
-                                                <div className="min-w-0 flex-1">
-                                                    <div className="text-sm">{toolLabel(tool.name)} <code className="text-xs text-muted-foreground">{tool.name}</code></div>
-                                                    <div className="line-clamp-2 text-xs text-muted-foreground">{always ? t.subagentsToolEverywhere : tool.description}</div>
-                                                </div>
-                                                <Switch
-                                                    name={`tool_${tool.name}`}
-                                                    valueChecked="on"
-                                                    ariaLabel={toolLabel(tool.name)}
-                                                    disabled={!editable || always}
-                                                    inheritWrapperClassName={false}
-                                                    wrapperClassName="m-0"
-                                                    onChange={({ value }) => setTools((all) => (value ? [...new Set([...all, tool.name])] : all.filter((name) => name !== tool.name)))}
-                                                />
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            )}
-                        </section>
                     </div>
                 </Form>
                 <McpReachSection t={t} access={mcp} what="subagents" id={subagent.id} />
+                {installedOn && <SheetSection id="installed" title={t.packagesInstalledOn}><InstalledOn t={t} on={installedOn} {...(onOpenRunner ? { onOpenRunner } : {})} /></SheetSection>}
+                <CommandSections t={t} prefix={`/${subagent.id}`} commands={(manifest?.commands ?? []).map((command) => ({ name: command.name, summary: command.summary, inputSchema: toJsonSchema(command.inputSchema), outputSchema: toJsonSchema(command.outputSchema) }))} />
                 {errors.map((error, i) => <p key={i} className="text-sm text-destructive">{error}</p>)}
                 {editable && modified && (
                     <DangerZone actions={[{
@@ -296,101 +292,200 @@ interface RoutingTabProps {
     onStack?: (open: boolean) => void;
     /** CR-075: opens the sheet of a runner, from where a package is installed. */
     onOpenRunner?: (id: string) => void;
+    /** CR-076: opens the sheet of a tool, in its page. */
+    onOpenTool?: (name: string) => void;
 }
 
 function Nothing({ text }: { text: string }) {
     return <p className="text-sm text-muted-foreground">{text}</p>;
 }
 
+/** A row of the page: a sub agent of the app, or an agent that is only a package on the runner; or both (`pkg`: its package). */
+interface AgentRow {
+    key: string;
+    group: string;
+    label: string;
+    description: string;
+    icon?: string;
+    version?: string;
+    subagent?: KnownSubagent;
+    pkg?: PackageView;
+    /** The tools its workflow gives it on the runner. */
+    runnerTools: PackageView[];
+}
+
+/** CR-076: the agents that only run the workflows the app declares (its engine's): not agents a person knows. */
+function engineAgents(state: PackagesState | null): Set<string> {
+    if (!state?.workflows) return new Set();
+    const engines = new Set(state.workflows.map((workflow) => workflow.engine));
+    // Before the organization has any workflow too: its agent is for workflows only (`chat: false`).
+    const alone = new Set(state.packages.filter((pkg) => pkg.own && pkg.chat === false).map((pkg) => pkg.name));
+    return new Set(state.packages.filter((pkg) => pkg.kind === 'workflow' && pkg.own).flatMap((pkg) => (pkg.agents ?? []).filter((name) => engines.has(pkg.name) || alone.has(name))));
+}
+
+/** All the sub agents, grouped: those of each workflow of the app, the others of the app, those of each other app. */
+function agentRows(t: AgenticoDict, known: Known, state: PackagesState | null): AgentRow[] {
+    const packages = state?.packages ?? [];
+    const agents = packages.filter((pkg) => pkg.kind === 'agent');
+    const hidden = engineAgents(state);
+    const twins = new Set<string>();
+    const rowOf = (subagent: KnownSubagent, group: string, runnerTools: PackageView[] = []): AgentRow => {
+        const pkg = agents.find((item) => item.own && item.name.slice(item.name.indexOf('/') + 1) === packageName(subagent.id));
+        if (pkg) twins.add(pkg.name);
+        return { key: subagent.id, group, label: subagent.label, description: subagent.description, ...(subagent.icon ? { icon: subagent.icon } : {}), ...(subagent.version ? { version: subagent.version } : {}), subagent, ...(pkg ? { pkg } : {}), runnerTools };
+    };
+    const placed = new Set<string>();
+    const rows = (state?.workflows ?? []).flatMap((workflow) => {
+        const engine = packages.find((pkg) => pkg.kind === 'workflow' && pkg.name === workflow.engine);
+        const names = new Set(agents.filter((pkg) => engine?.agents?.includes(pkg.name)).flatMap((pkg) => pkg.tools ?? []));
+        const given = packages.filter((pkg) => pkg.kind === 'tool' && names.has(pkg.name));
+        return workflow.agents.flatMap((agent) => {
+            const subagent = known.subagents.find((item) => item.id === agent.id);
+            if (!subagent || placed.has(agent.id)) return [];
+            placed.add(agent.id);
+            return [rowOf(subagent, workflow.name, given)];
+        });
+    });
+    rows.push(...known.subagents.filter((item) => !placed.has(item.id)).map((item) => rowOf(item, t.agentsGroupApp)));
+    const alone = agents.filter((pkg) => !twins.has(pkg.name) && !hidden.has(pkg.name))
+        .map((pkg): AgentRow => ({ key: pkg.name, group: pkg.own ? t.agentsGroupApp : interpolate(t.agentsGroupOther, { name: pkg.owner }), label: pkg.label, description: pkg.description, version: pkg.version, pkg, runnerTools: packages.filter((item) => item.kind === 'tool' && pkg.tools?.includes(item.name)) }));
+    rows.push(...alone.filter((row) => row.pkg!.own), ...alone.filter((row) => !row.pkg!.own).sort((a, b) => a.pkg!.name.localeCompare(b.pkg!.name)));
+    return rows;
+}
+
+/** What the runner of the organization says of the packages, above and under a table. */
+function PackagesNotices({ t, packages, shown }: { t: AgenticoDict; packages: ReturnType<typeof usePackages>; shown: boolean }) {
+    return (
+        <>
+            {packages.error && <Alert variant="danger">{interpolate(t.packagesLoadError, { error: packages.error })}</Alert>}
+            {packages.state && !packages.state.runner && <p className="text-xs text-muted-foreground">{t.packagesNoRunner}</p>}
+            {shown && packages.installed && packages.installed.unread.length > 0 && <p className="text-xs text-muted-foreground">{interpolate(t.packagesInstalledUnread, { runners: packages.installed.unread.join(', ') })}</p>}
+        </>
+    );
+}
+
 /**
- * The subagents of the app (prototype `agents`): one row each — what it is, what it recommends, where the chat offers
- * it, the tools it uses — and a click opens it.
+ * The sub agents (prototype `agents`; CR-076: one table, of the app and of the runner): one row each — what it is, what
+ * it recommends, where the chat offers it, how many tools it uses — and a click opens its sheet.
  */
-export function AgenticoSubagentsSettings({ onStack, onOpenRunner }: RoutingTabProps) {
+export function AgenticoSubagentsSettings({ onStack, onOpenRunner, onOpenTool }: RoutingTabProps) {
     const { t, state, known, persist, notices } = useRoutingEditor();
     const effortLabel = useEffortLabel();
     const { backend } = useAgenticoSettings();
     const [cards, setCards] = useState<AgenticoAgentCard[]>([]);
     const { access: mcp } = useMcpAccess();
+    const packages = usePackages();
     useEffect(() => {
         let live = true;
         backend?.activity?.cards?.().then((read) => { if (live) setCards(read); }, () => undefined);
         return () => { live = false; };
     }, [backend]);
-    const [editing, setEditing] = useState<KnownSubagent | null>(null);
+    const [editing, setEditing] = useState<string | null>(null);
     const issues = useMemo(() => validateAgenticoRouting(state.routing, known), [state.routing, known]);
-    const open = (subagent: KnownSubagent | null) => { setEditing(subagent); onStack?.(subagent !== null); };
-    const whereOf = (subagent: KnownSubagent) => {
-        if (subagent.onlyWhenAnchored) return t.routingOnlyAnchored;
-        const labels = rulesOfferingSubagent(state.routing, subagent.id)
-            .map((id) => (id === FALLBACK_RULE_ID ? t.routingFallbackLabel : state.pages.find((rule) => rule.id === id)?.label ?? id));
-        return labels.length ? labels.join(', ') : t.routingNowhere;
+    const open = (key: string | null) => { setEditing(key); onStack?.(key !== null); };
+    const rows = agentRows(t, known, packages.state);
+    const rulesOf = (id: string) => rulesOfferingSubagent(state.routing, id)
+        .map((rule) => (rule === FALLBACK_RULE_ID ? t.routingFallbackLabel : state.pages.find((item) => item.id === rule)?.label ?? rule));
+    const whereOf = ({ subagent, pkg }: AgentRow) => {
+        if (subagent) return subagent.onlyWhenAnchored ? t.routingOnlyAnchored : rulesOf(subagent.id).join(', ') || t.routingNowhere;
+        if (pkg!.chat === false) return t.agentsWhereWorkflow;
+        if (!pkg!.active || pkg!.status !== 'ready') return t.agentsWhereOff;
+        return [t.agentsWhereMenu, ...rulesOf(chatPackageId(pkg!.name))].join(', ');
     };
+    const installedOf = (pkg?: PackageView) => (packages.installed && pkg ? packages.installed.installed[activationKey('agent', pkg.name)] ?? [] : undefined);
+    const mcpId = ({ subagent, pkg }: AgentRow) => subagent?.id ?? pkg!.name.replace('/', '.');
+    const current = rows.find((row) => row.key === editing);
+    const saved = (next?: PackagesState) => { if (next) packages.setState(next); else void packages.reload(); };
+    const links = { ...(onOpenRunner ? { onOpenRunner } : {}), ...(onOpenTool ? { onOpenTool } : {}), ...(mcp ? { mcp } : {}) };
 
     return (
         <div className="space-y-4">
             {notices}
-            <p className="text-sm text-muted-foreground">{t.subagentsIntro}</p>
-            {known.subagents.length === 0 && <Nothing text={t.subagentsNone} />}
-            {known.subagents.length > 0 && (
+            <p className="text-sm text-muted-foreground">{t.subagentsIntro}{packages.client ? ` ${t.packagesIntroAgents}` : ''}</p>
+            {rows.length === 0 && <Nothing text={t.subagentsNone} />}
+            {rows.length > 0 && (
                 <Table
                     columns={[
                         { key: 'agent', label: t.subagentsColAgent },
+                        ...(packages.client ? [{ key: 'owner', label: t.packagesColApp }] : []),
                         { key: 'model', label: t.subagentsColModel },
                         { key: 'where', label: t.subagentsColWhere },
                         { key: 'tools', label: t.subagentsColTools },
                         ...(mcp ? [{ key: 'mcp', label: t.mcpOnMcp }] : []),
+                        ...(packages.installed ? [{ key: 'installed', label: t.packagesInstalledOn }] : []),
+                        ...(packages.client ? [{ key: 'active', label: t.agentsColActive }] : []),
                         { key: 'open', label: '' },
                     ]}
-                    records={known.subagents.map((subagent) => ({ _key: subagent.id }))}
-                    onRowClick={(record) => open(known.subagents.find((item) => item.id === record._key) ?? null)}
+                    records={rows.map((row) => ({ _key: row.key, group: row.group }))}
+                    {...(new Set(rows.map((row) => row.group)).size > 1 ? { groupBy: 'group' } : {})}
+                    onRowClick={(record) => open(String(record._key))}
                     renderCell={(record, key) => {
-                        const subagent = known.subagents.find((item) => item.id === record._key)!;
-                        const card = cards.find((item) => item.id === subagent.id);
-                        const tools = subagentToolsOf(state.routing, subagent);
-                        const problems = issues.filter((issue) => issue.where === 'subagent' && issue.key === subagent.id);
+                        const row = rows.find((item) => item.key === record._key)!;
+                        const { subagent, pkg } = row;
                         switch (key) {
                             case 'agent': return (
-                                <div className="flex items-start gap-2.5" data-subagent={subagent.id}>
-                                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"><Icon name={subagent.icon || 'bot'} size={14} /></span>
+                                <div className="flex items-start gap-2.5" {...(subagent ? { 'data-subagent': subagent.id } : { 'data-package': pkg!.name })}>
+                                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"><Icon name={row.icon || 'bot'} size={14} /></span>
                                     <div className="min-w-0">
                                         <div className="flex flex-wrap items-center gap-1.5 font-medium">
-                                            {subagent.label}
-                                            {subagent.version && <span className="text-xs font-normal text-muted-foreground">v{subagent.version}</span>}
-                                            {state.changes.subagents?.[subagent.id] && <Badge variant="warning">{t.routingModified}</Badge>}
+                                            {row.label}
+                                            {row.version && <span className="text-xs font-normal text-muted-foreground">v{row.version}</span>}
+                                            {subagent && state.changes.subagents?.[subagent.id] && <Badge variant="warning">{t.routingModified}</Badge>}
                                         </div>
-                                        <div className="line-clamp-1 text-xs text-muted-foreground">{subagent.description}</div>
-                                        <Issues t={t} issues={problems} />
+                                        <div className="line-clamp-1 text-xs text-muted-foreground">{row.description}</div>
+                                        {subagent && <Issues t={t} issues={issues.filter((issue) => issue.where === 'subagent' && issue.key === subagent.id)} />}
                                     </div>
                                 </div>
                             );
+                            case 'owner': return !pkg || pkg.own ? <Badge variant="light">{t.packagesOwn}</Badge> : <span className="font-mono text-xs">{pkg.owner}</span>;
                             case 'model': {
                                 // CR-071: the card of the server, else what the app recommends in the manifest.
-                                const recommended = card?.defaults?.model ? card.defaults : subagent.defaults;
-                                return <span className="text-xs">{recommended?.model ? `${modelLabel(recommended.model)} · ${effortLabel(recommended.effort ?? DEFAULT_EFFORT)}` : '—'}</span>;
+                                const card = subagent && cards.find((item) => item.id === subagent.id);
+                                return <span className="text-xs">{recommendedText(card?.defaults?.model ? card.defaults : subagent ? subagent.defaults : pkg?.defaults, effortLabel)}</span>;
                             }
-                            case 'where': return <span className="text-xs">{whereOf(subagent)}</span>;
-                            case 'mcp': return <McpReachBadges t={t} access={mcp} what="subagents" id={subagent.id} />;
-                            case 'tools': return <span className="text-xs">{tools.length ? tools.map(toolLabel).join(', ') : <span className="text-muted-foreground">{t.routingNoTools}</span>}</span>;
+                            case 'where': return <span className="text-xs">{whereOf(row)}</span>;
+                            case 'mcp': return <McpReachBadges t={t} access={mcp} what="subagents" id={mcpId(row)} />;
+                            case 'tools': return <span className="text-xs">{toolCount(t, subagent ? new Set([...subagentToolsOf(state.routing, subagent), ...row.runnerTools.map((tool) => tool.name)]).size : pkg!.tools?.length ?? 0)}</span>;
+                            case 'installed': return pkg ? <InstalledOn t={t} on={installedOf(pkg)!} {...(onOpenRunner ? { onOpenRunner } : {})} /> : <span className="text-xs text-muted-foreground">—</span>;
+                            // One of the app is always on, unless it was switched off before CR-076.
+                            case 'active': return pkg && (!subagent || (pkg.status === 'ready' && !pkg.active)) ? <StateBadges t={t} pkg={pkg} /> : <Badge variant="success">{t.packagesActive}</Badge>;
                             case 'open': return <Icon name="chevron-right" size={16} className="text-muted-foreground" />;
                             default: return null;
                         }
                     }}
                 />
             )}
-            <AgenticoPackagesSection kind="agent" {...(onStack ? { onStack } : {})} {...(onOpenRunner ? { onOpenRunner } : {})} />
-            {editing && (
+            <PackagesNotices t={t} packages={packages} shown={rows.length > 0} />
+            {current?.subagent && (
                 <SubagentModal
                     t={t}
-                    subagent={editing}
-                    {...(cards.find((item) => item.id === editing.id) ? { card: cards.find((item) => item.id === editing.id)! } : {})}
+                    subagent={current.subagent}
+                    {...(cards.find((item) => item.id === current.key) ? { card: cards.find((item) => item.id === current.key)! } : {})}
+                    {...(current.pkg ? { twin: current.pkg } : {})}
+                    {...(installedOf(current.pkg) ? { installedOn: installedOf(current.pkg)! } : {})}
+                    packagesEditable={Boolean(packages.state?.editable)}
+                    runnerTools={current.runnerTools}
+                    onPackages={saved}
                     routing={state.routing}
                     defaults={state.defaults}
-                    modified={!!state.changes.subagents?.[editing.id] || rulesOfferingSubagent(state.routing, editing.id).join() !== rulesOfferingSubagent(state.defaults, editing.id).join()}
+                    modified={!!state.changes.subagents?.[current.key] || rulesOfferingSubagent(state.routing, current.key).join() !== rulesOfferingSubagent(state.defaults, current.key).join()}
                     known={known}
                     editable={Boolean(state.save)}
-                    {...(mcp ? { mcp } : {})}
+                    {...links}
                     onSave={persist}
+                    onClose={() => open(null)}
+                />
+            )}
+            {current && !current.subagent && packages.state && (
+                <PackageModal
+                    t={t}
+                    pkg={current.pkg!}
+                    packages={packages.state.packages}
+                    where={whereOf(current)}
+                    {...(installedOf(current.pkg) ? { installedOn: installedOf(current.pkg)! } : {})}
+                    {...links}
+                    editable={packages.state.editable && current.pkg!.status === 'ready'}
+                    onSaved={saved}
                     onClose={() => open(null)}
                 />
             )}
@@ -408,9 +503,15 @@ type KnownTool = Known['tools'][number];
  * as a CLI; then its setting — the subagents that use it (all of them, or one switch each) — saved with Save, on only
  * once something changed.
  */
-function ToolModal({ t, tool, routing, known, editable, mcp, onSave, onClose }: {
+function ToolModal({ t, tool, twin, packagesEditable, installedOn, onOpenRunner, onPackages, routing, known, editable, mcp, onSave, onClose }: {
     t: AgenticoDict;
     tool: KnownTool;
+    /** CR-076: the same tool as a package on the runner: its switch and its configuration are there. */
+    twin?: PackageView;
+    packagesEditable: boolean;
+    installedOn?: PackageInstalledOn[];
+    onOpenRunner?: (id: string) => void;
+    onPackages: (state?: PackagesState) => void;
     routing: AgenticoRouting;
     known: Known;
     editable: boolean;
@@ -421,7 +522,9 @@ function ToolModal({ t, tool, routing, known, editable, mcp, onSave, onClose }: 
     const usersNow = known.subagents.filter((s) => (routing.subagents?.[s.id]?.tools ?? s.crossAgentToolIds ?? []).includes(tool.name)).map((s) => s.id);
     const [everywhere, setEverywhere] = useState(!!routing.tools?.[tool.name]?.everywhere);
     const [users, setUsers] = useState<string[]>(usersNow);
-    const dirty = useDirty({ everywhere, users: [...users].sort() });
+    const routed = useDirty({ everywhere, users: [...users].sort() });
+    const editor = usePackageEditor(t, twin);
+    const dirty = routed || editor.dirty;
     const [errors, setErrors] = useState<string[]>([]);
     const formDefaults = useMemo(() => ({
         everywhere: everywhere ? 'true' : '',
@@ -430,7 +533,13 @@ function ToolModal({ t, tool, routing, known, editable, mcp, onSave, onClose }: 
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }), []);
 
-    const save = async () => {
+    const save = async (confirm = false) => {
+        if (editor.dirty) {
+            const saved = await editor.save(confirm);
+            if (!saved) return;
+            onPackages(saved.state);
+        }
+        if (!routed) { onClose(); return; }
         // The relation is kept on the subagent side: only the subagents whose use changes get an entry.
         const subagents = { ...routing.subagents };
         for (const s of known.subagents) {
@@ -449,30 +558,21 @@ function ToolModal({ t, tool, routing, known, editable, mcp, onSave, onClose }: 
         }
     };
 
-    const section = (title: React.ReactNode) => <h4 className="mt-2 text-sm font-semibold">{title}</h4>;
     return (
         <Modal
-            title={<span className="font-mono">{tool.name}</span>}
-            header={<span className="text-sm text-muted-foreground">{t.toolsTool}</span>}
+            title={toolLabel(tool.name)}
+            header={<span className="text-sm text-muted-foreground"><code>{tool.name}</code> · {t.packagesOwn}</span>}
             position="right"
             size="xl"
             onClose={onClose}
-            footer={editable ? <SaveFooter dirty={dirty} onSave={save} onCancel={onClose} /> : <ActionButton variant="link" label={t.settingsClose} onClick={onClose} />}
+            footer={editable || (twin && packagesEditable) ? <SaveFooter dirty={dirty} onSave={() => save()} onCancel={onClose} /> : <ActionButton variant="link" label={t.settingsClose} onClick={onClose} />}
         >
             <div className="flex flex-col gap-4">
                 <p className="whitespace-pre-line text-sm">{tool.description}</p>
                 <span><EffectBadge t={t} effect={tool.effect} /></span>
-                <section className="flex flex-col gap-2" data-section="params">
-                    {section(t.toolsParams)}
-                    <FieldTable t={t} fields={fieldsOf(toJsonSchema(tool.inputSchema))} />
-                </section>
-                <section className="flex flex-col gap-2" data-section="result">
-                    {section(t.toolsResult)}
-                    <FieldTable t={t} fields={fieldsOf(toJsonSchema(tool.outputSchema))} />
-                </section>
+                {twin?.status === 'ready' && <PackageSwitch t={t} editor={editor} active={twin.active} disabled={!packagesEditable} help={t.packagesActiveHelp} onConfirm={() => { void save(true); }} />}
                 <Form appearance="empty" showNotice={false} defaultValues={formDefaults} onSubmit={() => false}>
-                    <section className="flex flex-col gap-2" aria-label={t.toolsUsedBy}>
-                        {section(t.toolsUsedBy)}
+                    <SheetSection id="users" label={t.toolsUsedBy} title={t.toolsUsedBy}>
                         <Switch name="everywhere" label={t.routingFieldAllSubagents} valueChecked="true" disabled={!editable} onChange={({ value }) => setEverywhere(Boolean(value))} />
                         {!everywhere && (
                             <div className="divide-y divide-border rounded-lg border border-border bg-card">
@@ -493,13 +593,16 @@ function ToolModal({ t, tool, routing, known, editable, mcp, onSave, onClose }: 
                                 ))}
                             </div>
                         )}
-                    </section>
+                    </SheetSection>
                 </Form>
-                <section className="flex flex-col gap-2" data-section="cli">
-                    {section(t.toolsCli)}
-                    <pre className="whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-3 font-mono text-xs">{renderToolCli(tool)}</pre>
-                </section>
                 <McpReachSection t={t} access={mcp} what="tools" id={tool.name} />
+                {installedOn && <SheetSection id="installed" title={t.packagesInstalledOn}><InstalledOn t={t} on={installedOn} {...(onOpenRunner ? { onOpenRunner } : {})} /></SheetSection>}
+                {twin && <PackageConfig t={t} editor={editor} pkg={twin} editable={packagesEditable && twin.status === 'ready'} />}
+                <SheetSection id="params" title={t.toolsParams}><FieldTable t={t} fields={fieldsOf(toJsonSchema(tool.inputSchema))} /></SheetSection>
+                <SheetSection id="result" title={t.toolsResult}><FieldTable t={t} fields={fieldsOf(toJsonSchema(tool.outputSchema))} /></SheetSection>
+                <SheetSection id="cli" title={t.toolsCli}>
+                    <pre className="whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-3 font-mono text-xs">{renderToolCli(tool)}</pre>
+                </SheetSection>
                 {errors.map((error, i) => <p key={i} className="text-sm text-destructive">{error}</p>)}
             </div>
         </Modal>
@@ -510,23 +613,67 @@ function EffectBadge({ t, effect }: { t: AgenticoDict; effect: 'read' | 'write' 
     return <Badge variant={effect === 'write' ? 'warning' : 'light'}>{effect === 'write' ? t.toolsWrite : t.toolsRead}</Badge>;
 }
 
+/** A row of the page: a tool of the app, or a package on the runner; or both (`pkg`: its package). */
+interface ToolRow { key: string; label: string; description: string; effect: 'read' | 'write'; tool?: KnownTool; pkg?: PackageView }
+
+function toolRows(known: Known, state: PackagesState | null): ToolRow[] {
+    const packages = (state?.packages ?? []).filter((pkg) => pkg.kind === 'tool');
+    const twins = new Set<string>();
+    const own = known.tools.map((tool): ToolRow => {
+        const pkg = packages.find((item) => item.own && item.name.slice(item.name.indexOf('/') + 1) === packageName(tool.name));
+        if (pkg) twins.add(pkg.name);
+        return { key: tool.name, label: toolLabel(tool.name), description: tool.description, effect: tool.effect, tool, ...(pkg ? { pkg } : {}) };
+    });
+    return [...own, ...packages.filter((pkg) => !twins.has(pkg.name)).map((pkg): ToolRow => ({ key: pkg.name, label: pkg.label, description: pkg.description, effect: pkg.writes ? 'write' : 'read', pkg }))];
+}
+
 /**
- * The tools of the app (prototype `tools`): searched by name and description, filtered by effect; one row each — the
- * tool, its effect, the subagents that use it — and a click opens it.
+ * The tools (prototype `tools`; CR-076: one table, of the app and of the runner): searched by name and description,
+ * filtered by effect; one row each — the tool, its effect, the sub agents that use it — and a click opens its sheet.
  */
-export function AgenticoToolsSettings({ onStack, onOpenRunner }: RoutingTabProps) {
+export function AgenticoToolsSettings({ onStack, onOpenRunner, openTool, onToolOpened }: Omit<RoutingTabProps, 'onOpenTool'> & {
+    /** CR-076: a tool to open at once (by its id), from the sheet of an agent. */
+    openTool?: string;
+    onToolOpened?: () => void;
+}) {
     const { t, state, known, persist, notices } = useRoutingEditor();
     const { access: mcp } = useMcpAccess();
+    const packages = usePackages();
     const [query, setQuery] = useState('');
     const [effect, setEffect] = useState<'all' | 'read' | 'write'>('all');
-    const [editing, setEditing] = useState<KnownTool | null>(null);
-    const open = (tool: KnownTool | null) => { setEditing(tool); onStack?.(tool !== null); };
+    const [editing, setEditing] = useState<string | null>(null);
+    const open = (key: string | null) => { setEditing(key); onStack?.(key !== null); };
+    const rows = toolRows(known, packages.state);
     const words = query.trim().toLowerCase();
-    const shown = known.tools.filter((tool) => (effect === 'all' || tool.effect === effect) && (!words || `${tool.name} ${tool.description}`.toLowerCase().includes(words)));
+    const shown = rows.filter((row) => (effect === 'all' || row.effect === effect) && (!words || `${row.key} ${row.label} ${row.description}`.toLowerCase().includes(words)));
+    const wanted = openTool ? rows.find((row) => row.key === openTool || row.pkg?.name === openTool) : undefined;
+    useEffect(() => {
+        if (!wanted) return;
+        open(wanted.key);
+        onToolOpened?.();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [wanted?.key]);
+    const hidden = engineAgents(packages.state);
+    const usersOf = ({ tool, pkg }: ToolRow): string[] => {
+        const all = packages.state?.packages ?? [];
+        const using = pkg ? all.filter((item) => item.kind === 'agent' && item.tools?.includes(pkg.name)) : [];
+        // The agents of an engine are no agents a person knows: the workflows it runs are.
+        const workflows = (packages.state?.workflows ?? []).filter((workflow) => all.find((item) => item.kind === 'workflow' && item.name === workflow.engine)?.agents?.some((name) => using.some((item) => item.name === name)));
+        return [...new Set([
+            ...(tool ? known.subagents.filter((item) => subagentToolsOf(state.routing, item).includes(tool.name)).map((item) => item.label) : []),
+            ...using.filter((item) => !hidden.has(item.name)).map((item) => item.label),
+            ...workflows.map((item) => item.name),
+        ])];
+    };
+    const installedOf = (pkg?: PackageView) => (packages.installed && pkg ? packages.installed.installed[activationKey('tool', pkg.name)] ?? [] : undefined);
+    const current = rows.find((row) => row.key === editing);
+    const saved = (next?: PackagesState) => { if (next) packages.setState(next); else void packages.reload(); };
+    const links = { ...(onOpenRunner ? { onOpenRunner } : {}), ...(mcp ? { mcp } : {}) };
 
     return (
         <div className="space-y-4">
             {notices}
+            {packages.client && <p className="text-sm text-muted-foreground">{t.packagesIntroTools}</p>}
             <div className="flex flex-wrap items-center gap-2">
                 <div className="min-w-[14rem] flex-1">
                     <Form appearance="empty" showNotice={false} defaultValues={{ query: '' }} onSubmit={() => false}>
@@ -543,46 +690,81 @@ export function AgenticoToolsSettings({ onStack, onOpenRunner }: RoutingTabProps
                     />
                 ))}
             </div>
-            {known.tools.length === 0 && <Nothing text={t.toolsNone} />}
-            {known.tools.length > 0 && shown.length === 0 && <Nothing text={t.toolsNoMatch} />}
+            {rows.length === 0 && <Nothing text={t.toolsNone} />}
+            {rows.length > 0 && shown.length === 0 && <Nothing text={t.toolsNoMatch} />}
             {shown.length > 0 && (
                 <Table
                     columns={[
                         { key: 'tool', label: t.toolsTool },
+                        ...(packages.client ? [{ key: 'owner', label: t.packagesColApp }] : []),
                         { key: 'effect', label: t.toolsEffect },
                         { key: 'users', label: t.toolsUsedBy },
                         ...(mcp ? [{ key: 'mcp', label: t.mcpOnMcp }] : []),
+                        ...(packages.installed ? [{ key: 'installed', label: t.packagesInstalledOn }] : []),
+                        ...(packages.client ? [{ key: 'active', label: t.agentsColActive }] : []),
                         { key: 'open', label: '' },
                     ]}
-                    records={shown.map((tool) => ({ _key: tool.name }))}
-                    onRowClick={(record) => open(known.tools.find((tool) => tool.name === record._key) ?? null)}
+                    records={shown.map((row) => ({ _key: row.key }))}
+                    onRowClick={(record) => open(String(record._key))}
                     renderCell={(record, key) => {
-                        const tool = known.tools.find((item) => item.name === record._key)!;
-                        const everywhere = !!state.routing.tools?.[tool.name]?.everywhere;
-                        const users = known.subagents.filter((s) => subagentToolsOf(state.routing, s).includes(tool.name));
+                        const row = rows.find((item) => item.key === record._key)!;
+                        const { tool, pkg } = row;
                         switch (key) {
                             case 'tool': return (
-                                <div className="min-w-0" data-tool={tool.name}>
+                                <div className="min-w-0" {...(tool ? { 'data-tool': tool.name } : { 'data-package': pkg!.name })}>
                                     <div className="flex flex-wrap items-center gap-1.5">
-                                        <span className="font-mono text-sm font-medium">{tool.name}</span>
-                                        {state.changes.tools?.[tool.name] && <Badge variant="warning">{t.routingModified}</Badge>}
+                                        <span className="text-sm font-medium">{row.label}</span>
+                                        <code className="text-xs text-muted-foreground">{row.key}</code>
+                                        {tool && state.changes.tools?.[tool.name] && <Badge variant="warning">{t.routingModified}</Badge>}
                                     </div>
-                                    <div className="line-clamp-1 text-xs text-muted-foreground">{tool.description}</div>
+                                    <div className="line-clamp-1 text-xs text-muted-foreground">{row.description}</div>
                                 </div>
                             );
-                            case 'effect': return <EffectBadge t={t} effect={tool.effect} />;
-                            case 'mcp': return <McpReachBadges t={t} access={mcp} what="tools" id={tool.name} />;
-                            case 'users': return everywhere
-                                ? <span className="text-xs text-muted-foreground">{t.routingAllSubagents}</span>
-                                : <span className="text-xs">{users.length ? users.map((s) => s.label).join(', ') : <span className="text-muted-foreground">{t.routingNoSubagents}</span>}</span>;
+                            case 'owner': return !pkg || pkg.own ? <Badge variant="light">{t.packagesOwn}</Badge> : <span className="font-mono text-xs">{pkg.owner}</span>;
+                            case 'effect': return <EffectBadge t={t} effect={row.effect} />;
+                            case 'mcp': return <McpReachBadges t={t} access={mcp} what="tools" id={tool?.name ?? pkg!.name.replace('/', '.')} />;
+                            case 'users': {
+                                if (tool && state.routing.tools?.[tool.name]?.everywhere) return <span className="text-xs text-muted-foreground">{t.routingAllSubagents}</span>;
+                                const users = usersOf(row);
+                                return <span className="text-xs">{users.length ? users.join(', ') : <span className="text-muted-foreground">{t.routingNoSubagents}</span>}</span>;
+                            }
+                            case 'installed': return pkg ? <InstalledOn t={t} on={installedOf(pkg)!} {...(onOpenRunner ? { onOpenRunner } : {})} /> : <span className="text-xs text-muted-foreground">—</span>;
+                            case 'active': return pkg && (!tool || pkg.status !== 'not-registered') ? <StateBadges t={t} pkg={pkg} /> : <Badge variant="success">{t.packagesActive}</Badge>;
                             case 'open': return <Icon name="chevron-right" size={16} className="text-muted-foreground" />;
                             default: return null;
                         }
                     }}
                 />
             )}
-            <AgenticoPackagesSection kind="tool" {...(onStack ? { onStack } : {})} {...(onOpenRunner ? { onOpenRunner } : {})} />
-            {editing && <ToolModal t={t} tool={editing} routing={state.routing} known={known} editable={Boolean(state.save)} {...(mcp ? { mcp } : {})} onSave={persist} onClose={() => open(null)} />}
+            <PackagesNotices t={t} packages={packages} shown={shown.length > 0} />
+            {current?.tool && (
+                <ToolModal
+                    t={t}
+                    tool={current.tool}
+                    {...(current.pkg ? { twin: current.pkg } : {})}
+                    {...(installedOf(current.pkg) ? { installedOn: installedOf(current.pkg)! } : {})}
+                    packagesEditable={Boolean(packages.state?.editable)}
+                    onPackages={saved}
+                    routing={state.routing}
+                    known={known}
+                    editable={Boolean(state.save)}
+                    {...links}
+                    onSave={persist}
+                    onClose={() => open(null)}
+                />
+            )}
+            {current && !current.tool && packages.state && (
+                <PackageModal
+                    t={t}
+                    pkg={current.pkg!}
+                    packages={packages.state.packages}
+                    {...(installedOf(current.pkg) ? { installedOn: installedOf(current.pkg)! } : {})}
+                    {...links}
+                    editable={packages.state.editable && current.pkg!.status === 'ready'}
+                    onSaved={saved}
+                    onClose={() => open(null)}
+                />
+            )}
         </div>
     );
 }

@@ -7,7 +7,11 @@ import { Alert, Badge, Form, Input, LoadingButton, String as TextInput, Switch, 
 import type { PackageView, WorkflowRuleName, WorkflowRulesPatch, WorkflowRulesState, WorkflowState } from '../domain/runnerPackages';
 import type { AgenticoDict } from '../i18n';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
+import type { AppWorkflowView } from '../domain/appWorkflows';
+import { findSubagentManifest } from '../domain/subagentRegistry';
 import { CopyButton } from './AgenticoMcpSettings';
+import { useEffortLabel } from './ModelEffortPicker';
+import { recommendedText, SheetSection } from './agentSheet';
 
 const errorOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const RULES: WorkflowRuleName[] = ['runMinutes', 'failuresToError', 'maxPerGroup'];
@@ -38,8 +42,15 @@ const when = (at: string) => {
     return Number.isNaN(date.getTime()) ? at : date.toLocaleString();
 };
 
-export function AgenticoWorkflowDetails({ t, pkg, editable }: { t: AgenticoDict; pkg: PackageView; editable: boolean }) {
+export function AgenticoWorkflowDetails({ t, pkg, editable, workflow }: {
+    t: AgenticoDict;
+    pkg: PackageView;
+    editable: boolean;
+    /** CR-076: the one the app declares, when the package is its engine: its agents, its runs, its "Check now". */
+    workflow?: AppWorkflowView;
+}) {
     const { backend } = useAgenticoSettings();
+    const effortLabel = useEffortLabel();
     const client = backend?.packages;
     const [state, setState] = useState<WorkflowState | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -56,12 +67,14 @@ export function AgenticoWorkflowDetails({ t, pkg, editable }: { t: AgenticoDict;
     const reload = useCallback(async () => {
         if (!client?.workflow) return;
         try {
-            setState(await client.workflow(pkg.name));
+            setState(await (workflow ? client.workflow(pkg.name, workflow.id) : client.workflow(pkg.name)));
             setError(null);
         } catch (failure) {
             setError(errorOf(failure));
         }
-    }, [client, pkg.name]);
+    }, [client, pkg.name, workflow?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    // What a change of the engine answers has the runs of all its workflows: those of this one read again.
+    const settled = async (next: WorkflowState) => { if (workflow) await reload(); else setState(next); };
     useEffect(() => { void reload(); }, [reload]);
 
     const section = (title: React.ReactNode) => <h4 className="mt-2 text-sm font-semibold">{title}</h4>;
@@ -87,7 +100,7 @@ export function AgenticoWorkflowDetails({ t, pkg, editable }: { t: AgenticoDict;
                 else if (cron !== undefined) set[trigger.id] = cron.trim() ? cron.trim() : null;
                 else if (on === true && !trigger.enabled) set[trigger.id] = null;
             }
-            setState(await client.setWorkflowSchedules(pkg.name, { schedules: set, ...(timezone !== null ? { timezone: timezone.trim() || null } : {}) }));
+            await settled(await client.setWorkflowSchedules(pkg.name, { schedules: set, ...(timezone !== null ? { timezone: timezone.trim() || null } : {}) }));
             setCrons({});
             setEnabled({});
             setTimezone(null);
@@ -103,7 +116,7 @@ export function AgenticoWorkflowDetails({ t, pkg, editable }: { t: AgenticoDict;
         if (!client?.setWorkflowRules || !rulesPatch) return;
         setError(null);
         try {
-            setState(await client.setWorkflowRules(pkg.name, rulesPatch));
+            await settled(await client.setWorkflowRules(pkg.name, rulesPatch));
             setRuleDrafts({});
             setRulesKey((value) => value + 1);
             setNotice(t.workflowSaved);
@@ -120,7 +133,7 @@ export function AgenticoWorkflowDetails({ t, pkg, editable }: { t: AgenticoDict;
         setWarning(null);
         try {
             const { followed, ...next } = await client.rotateWebhook(pkg.name, trigger);
-            setState(next);
+            await settled(next);
             // CR-073: whether the source of the events (e.g. the GitHub App) follows it, when the app moves it.
             if (followed && !followed.ok) {
                 setNotice(null);
@@ -139,7 +152,7 @@ export function AgenticoWorkflowDetails({ t, pkg, editable }: { t: AgenticoDict;
         if (!client?.launchWorkflow || !runTrigger) return;
         setError(null);
         try {
-            const done = await client.launchWorkflow(pkg.name, {}, runTrigger.id);
+            const done = workflow && client.checkWorkflow ? await client.checkWorkflow(workflow.id) : await client.launchWorkflow(pkg.name, {}, runTrigger.id);
             setNotice(done.launched.length || done.skipped.length
                 ? interpolate(t.workflowChecked, { launched: String(done.launched.length), skipped: String(done.skipped.length) })
                     + (done.skipped.length ? ` (${done.skipped.map((item) => `${item.key}: ${item.reason}`).join(', ')})` : '')
@@ -152,7 +165,25 @@ export function AgenticoWorkflowDetails({ t, pkg, editable }: { t: AgenticoDict;
 
     return (
         <div className="flex flex-col gap-4" data-section="workflow">
-            {agents.length > 0 && (
+            {workflow && (
+                <SheetSection id="agents" title={t.workflowAgents}>
+                    {workflow.agents.length === 0 ? <p className="text-xs text-muted-foreground">{t.workflowNoAgents}</p> : (
+                        <div className="divide-y divide-border rounded-lg border border-border bg-card">
+                            {workflow.agents.map((agent) => {
+                                const model = findSubagentManifest(agent.id)?.defaults;
+                                return (
+                                    <div key={agent.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm" data-agent={agent.id}>
+                                        <span>{agent.label}</span>
+                                        {model?.model && <span className="text-xs text-muted-foreground">{`${t.subagentsColModel}: ${recommendedText(model, effortLabel)}`}</span>}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+                </SheetSection>
+            )}
+            {workflow && <SheetSection id="engine" title={t.workflowEngine} help={interpolate(t.workflowEngineHelp, { name: pkg.label, version: pkg.version })} />}
+            {!workflow && agents.length > 0 && (
                 <section className="flex flex-col gap-1" data-section="agents">
                     {section(t.workflowAgents)}
                     <p className="font-mono text-xs">{agents.join(', ')}</p>
@@ -262,7 +293,7 @@ export function AgenticoWorkflowDetails({ t, pkg, editable }: { t: AgenticoDict;
             {canEdit && pkg.active && runTrigger && (
                 <section className="flex flex-col gap-2" data-section="check">
                     {section(t.workflowCheckNow)}
-                    <p className="text-xs text-muted-foreground">{t.workflowCheckNowHelp}</p>
+                    <p className="text-xs text-muted-foreground">{workflow ? t.workflowCheckNowOwn : t.workflowCheckNowHelp}</p>
                     <span><LoadingButton variant="primary" icon="refresh-cw" label={t.workflowCheckNow} onClick={checkNow} /></span>
                 </section>
             )}

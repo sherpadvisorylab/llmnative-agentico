@@ -6,18 +6,22 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActionButton, Alert, Badge, Form, Icon, Modal, Password, String as TextInput, Switch, Table, interpolate } from '@llmnative/react';
 import { AgenticoBackendError } from '../backend/agenticoBackend';
 import type { PackageInstalledOn, PackagesInstalled } from '../domain/runnerInstalled';
-import { activationKey, type PackageKind, type PackagesState, type PackageView } from '../domain/runnerPackages';
+import { activationKey, toolLabel, type PackagesState, type PackageView } from '../domain/runnerPackages';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import { SaveFooter, useDirty } from './saveState';
 import { FieldTable, fieldsOf } from './schemaFieldTable';
 import { reloadChatPackages } from '../domain/chatPackages';
 import { AgenticoWorkflowDetails } from './AgenticoWorkflowDetails';
+import { CommandSections, RecommendedSection, SheetSection, ToolLines, type ToolLine } from './agentSheet';
+import type { AppWorkflowView } from '../domain/appWorkflows';
+import { McpReachSection } from './AgenticoMcpSettings';
+import type { McpAccessView } from '../domain/mcpAccess';
 
 const errorOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** The state of the packages of the organization, read once and again after a change. */
-function usePackages() {
+export function usePackages() {
     const { backend } = useAgenticoSettings();
     const client = backend?.packages;
     const [state, setState] = useState<PackagesState | null>(null);
@@ -42,7 +46,7 @@ function usePackages() {
     return { client, state, setState, error, reload, installed };
 }
 
-function StateBadges({ t, pkg }: { t: AgenticoDict; pkg: PackageView }) {
+export function StateBadges({ t, pkg }: { t: AgenticoDict; pkg: PackageView }) {
     return (
         <span className="flex flex-wrap items-center gap-1">
             {pkg.status === 'broken' && <Badge variant="danger">{t.packagesBroken}</Badge>}
@@ -53,8 +57,11 @@ function StateBadges({ t, pkg }: { t: AgenticoDict; pkg: PackageView }) {
     );
 }
 
+/** A row: a package, or a workflow the app declares with the package that runs it. */
+type Row = { key: string; label: string; description: string; pkg: PackageView; workflow?: AppWorkflowView };
+
 /** CR-075: the runners a package is installed on, with the version there; the sheet of those the person administers opens. */
-function InstalledOn({ t, on, onOpenRunner }: { t: AgenticoDict; on: PackageInstalledOn[]; onOpenRunner?: (id: string) => void }) {
+export function InstalledOn({ t, on, onOpenRunner }: { t: AgenticoDict; on: PackageInstalledOn[]; onOpenRunner?: (id: string) => void }) {
     if (!on.length) return <span className="text-xs text-muted-foreground">{t.packagesInstalledNowhere}</span>;
     return (
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
@@ -71,55 +78,69 @@ function InstalledOn({ t, on, onOpenRunner }: { t: AgenticoDict; on: PackageInst
     );
 }
 
-/** The packages of one kind on the runner; nothing when the backend has none (an app without runner 2.7). */
-export function AgenticoPackagesSection({ kind, onStack, onOpenRunner, showEmpty = false }: {
-    kind: PackageKind;
+/** CR-076: the tools named, as they are read: from the packages, else made from the id. */
+export const toolLines = (names: readonly string[], packages: readonly PackageView[]): ToolLine[] => names.map((name) => {
+    const pkg = packages.find((item) => item.kind === 'tool' && item.name === name);
+    return { name, label: pkg?.label ?? toolLabel(name), ...(pkg ? { description: pkg.description } : {}) };
+});
+
+/** The workflows: those the app declares, and those on the runner; nothing without packages (an app without runner 2.7). */
+export function AgenticoWorkflowsSettings({ onStack, onOpenRunner }: {
     onStack?: (open: boolean) => void;
     /** CR-075: opens the sheet of a runner. */
     onOpenRunner?: (id: string) => void;
-    showEmpty?: boolean;
 }) {
     const t = useAgenticoI18n();
     const { client, state, setState, error, reload, installed } = usePackages();
     const [editing, setEditing] = useState<string | null>(null);
     const open = (name: string | null) => { setEditing(name); onStack?.(name !== null); };
     if (!client) return null;
-    const packages = (state?.packages ?? []).filter((pkg) => pkg.kind === kind);
-    if (!error && !packages.length && state?.runner && !showEmpty) return null;
+    // CR-076: the workflows the app declares, in place of the package that runs them (its engine).
+    const declared = state?.workflows ?? [];
+    const packages = (state?.packages ?? []).filter((pkg) => pkg.kind === 'workflow' && !declared.some((item) => item.engine === pkg.name));
+    const rows: Row[] = [
+        ...declared.flatMap((workflow): Row[] => {
+            const pkg = state?.packages.find((item) => item.kind === 'workflow' && item.name === workflow.engine);
+            return pkg ? [{ key: `declared:${workflow.id}`, label: workflow.name, description: workflow.description ?? '', pkg: { ...pkg, active: workflow.active }, workflow }] : [];
+        }),
+        ...packages.map((pkg) => ({ key: pkg.name, label: pkg.label, description: pkg.description, pkg })),
+    ];
     if (!error && !state) return null;
     const onOf = (pkg: PackageView) => installed?.installed[activationKey(pkg.kind, pkg.name)] ?? [];
-    const current = packages.find((pkg) => pkg.name === editing);
+    const current = rows.find((row) => row.key === editing);
 
     return (
-        <section className="flex flex-col gap-2" data-section="packages" data-kind={kind}>
-            {kind !== 'workflow' && <h4 className="mt-2 text-sm font-semibold">{t.packagesTitle}</h4>}
-            <p className="text-xs text-muted-foreground">{kind === 'agent' ? t.packagesIntroAgents : kind === 'tool' ? t.packagesIntroTools : t.workflowsIntro}</p>
-            {kind === 'workflow' && state && !packages.length && <p className="text-xs text-muted-foreground">{t.workflowsEmpty}</p>}
+        <section className="flex flex-col gap-2" data-section="packages" data-kind="workflow">
+            <p className="text-xs text-muted-foreground">{t.workflowsIntro}</p>
+            {state && !rows.length && <p className="text-xs text-muted-foreground">{t.workflowsEmpty}</p>}
             {error && <Alert variant="danger">{interpolate(t.packagesLoadError, { error })}</Alert>}
             {state && !state.runner && <p className="text-xs text-muted-foreground">{t.packagesNoRunner}</p>}
-            {packages.length > 0 && (
+            {rows.length > 0 && (
                 <Table
                     columns={[
                         { key: 'package', label: t.packagesColPackage },
+                        ...(declared.length ? [{ key: 'projects', label: t.workflowColProjects }] : []),
                         { key: 'owner', label: t.packagesColApp },
                         { key: 'state', label: t.packagesColState },
                         ...(installed ? [{ key: 'installed', label: t.packagesInstalledOn }] : []),
                         { key: 'open', label: '' },
                     ]}
-                    records={packages.map((pkg) => ({ _key: pkg.name }))}
+                    records={rows.map((row) => ({ _key: row.key }))}
                     onRowClick={(record) => open(String(record._key))}
                     renderCell={(record, key) => {
-                        const pkg = packages.find((item) => item.name === record._key)!;
+                        const { pkg, label, description, workflow } = rows.find((item) => item.key === record._key)!;
                         switch (key) {
                             case 'package': return (
-                                <div className="min-w-0" data-package={pkg.name}>
+                                <div className="min-w-0" data-package={workflow ? workflow.id : pkg.name}>
                                     <div className="flex flex-wrap items-center gap-1.5 font-medium">
-                                        {pkg.label}
-                                        <span className="text-xs font-normal text-muted-foreground">v{pkg.version}</span>
+                                        {label}
+                                        {!workflow && <span className="text-xs font-normal text-muted-foreground">v{pkg.version}</span>}
                                     </div>
-                                    <div className="line-clamp-1 text-xs text-muted-foreground">{pkg.description}</div>
+                                    <div className="line-clamp-1 text-xs text-muted-foreground">{description}</div>
+                                    {workflow && <div className="line-clamp-1 text-xs">{workflow.agents.map((agent) => agent.label).join(', ') || t.workflowNoAgents}</div>}
                                 </div>
                             );
+                            case 'projects': return <span className="text-xs">{!workflow ? '—' : workflow.projects.map((project) => project.name).join(', ') || <span className="text-muted-foreground">{t.workflowNoProjects}</span>}</span>;
                             case 'owner': return pkg.own ? <Badge variant="light">{t.packagesOwn}</Badge> : <span className="font-mono text-xs">{pkg.owner}</span>;
                             case 'state': return <StateBadges t={t} pkg={pkg} />;
                             case 'installed': return <InstalledOn t={t} on={onOf(pkg)} {...(onOpenRunner ? { onOpenRunner } : {})} />;
@@ -129,14 +150,16 @@ export function AgenticoPackagesSection({ kind, onStack, onOpenRunner, showEmpty
                     }}
                 />
             )}
-            {installed && installed.unread.length > 0 && packages.length > 0 && <p className="text-xs text-muted-foreground">{interpolate(t.packagesInstalledUnread, { runners: installed.unread.join(', ') })}</p>}
+            {installed && installed.unread.length > 0 && rows.length > 0 && <p className="text-xs text-muted-foreground">{interpolate(t.packagesInstalledUnread, { runners: installed.unread.join(', ') })}</p>}
             {current && state && (
                 <PackageModal
                     t={t}
-                    pkg={current}
-                    {...(installed ? { installedOn: onOf(current) } : {})}
+                    pkg={current.pkg}
+                    {...(current.workflow ? { workflow: current.workflow } : {})}
+                    packages={state.packages}
+                    {...(installed ? { installedOn: onOf(current.pkg) } : {})}
                     {...(onOpenRunner ? { onOpenRunner } : {})}
-                    editable={state.editable && current.status === 'ready'}
+                    editable={state.editable && current.pkg.status === 'ready'}
                     onSaved={(next) => { if (next) setState(next); else void reload(); }}
                     onClose={() => open(null)}
                 />
@@ -145,35 +168,27 @@ export function AgenticoPackagesSection({ kind, onStack, onOpenRunner, showEmpty
     );
 }
 
-/** A package: what it does, its input and output, and — for the admin — on or off and its configuration. */
-function PackageModal({ t, pkg, installedOn, onOpenRunner, editable, onSaved, onClose }: {
-    t: AgenticoDict;
-    pkg: PackageView;
-    /** CR-075: the runners it is on (missing: not known). */
-    installedOn?: PackageInstalledOn[];
-    onOpenRunner?: (id: string) => void;
-    editable: boolean;
-    onSaved: (state?: PackagesState) => void;
-    onClose: () => void;
-}) {
+/** CR-076: what a sheet changes of a package: on or off for the organization, its configuration. Without one, nothing. */
+export function usePackageEditor(t: AgenticoDict, pkg?: PackageView, workflow?: AppWorkflowView) {
     const { backend } = useAgenticoSettings();
-    const client = backend!.packages!;
-    const [active, setActive] = useState(pkg.active);
+    const client = backend?.packages;
+    const [active, setActive] = useState(Boolean(pkg?.active));
     const [values, setValues] = useState<Record<string, string>>({});
     const [errors, setErrors] = useState<string[]>([]);
     const [confirming, setConfirming] = useState<{ text: string; on: boolean } | null>(null);
     const typed = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ''));
     const dirty = useDirty({ active, typed });
 
-    const save = async (confirm = false) => {
+    /** Saves what changed: the state it answers (none: only the configuration); null when refused or to confirm (said). */
+    const save = async (confirm = false): Promise<{ state?: PackagesState } | null> => {
         setErrors([]);
+        if (!pkg || !client || !dirty) return {};
         try {
             if (Object.keys(typed).length) await (pkg.kind === 'workflow' ? client.setToolConfig(pkg.name, typed, 'workflow') : client.setToolConfig(pkg.name, typed));
-            const next = active !== pkg.active ? await client.setActive(pkg.kind, pkg.name, active, confirm) : undefined;
-            onSaved(next);
+            const next = active === pkg.active ? undefined : workflow && client.setWorkflow ? await client.setWorkflow(workflow.id, active, confirm) : await client.setActive(pkg.kind, pkg.name, active, confirm);
             // CR-055: the chat offers what is on now.
             void reloadChatPackages();
-            onClose();
+            return next ? { state: next } : {};
         } catch (error) {
             if (error instanceof AgenticoBackendError && error.code === 'needs-confirmation') {
                 const list = (value: unknown) => (Array.isArray(value) ? value.map(String) : []);
@@ -186,128 +201,163 @@ function PackageModal({ t, pkg, installedOn, onOpenRunner, editable, onSaved, on
                 setConfirming(on.length || prepares
                     ? { on: true, text: [on.length ? interpolate(t.packagesNeedsConfirmationOn, { items: on.join(', ') }) : '', prepares ? t.workflowPrepares : ''].filter(Boolean).join(' ') }
                     : { on: false, text: [agents.length ? interpolate(t.packagesNeedsConfirmation, { agents: agents.join(', ') }) : '', workflows.length ? interpolate(t.packagesNeedsConfirmationWorkflows, { workflows: workflows.join(', ') }) : ''].filter(Boolean).join(' ') });
-                return;
+                return null;
             }
             if (error instanceof AgenticoBackendError && error.code === 'workflow-incomplete') {
                 const problems = Array.isArray(error.details.problems) ? error.details.problems.map(String) : [];
                 setErrors([interpolate(t.packagesWorkflowIncomplete, { problems: problems.join('; ') })]);
-                return;
+                return null;
             }
             if (error instanceof AgenticoBackendError && error.code === 'needs-config') {
                 const fields = Array.isArray(error.details.fields) ? error.details.fields.map(String) : [];
                 setErrors([interpolate(t.packagesNeedsConfig, { fields: fields.join(', ') })]);
-                return;
+                return null;
+            }
+            if (error instanceof AgenticoBackendError && (error.code === 'engine-too-old' || error.code === 'runner-unreachable')) {
+                setErrors([error.code === 'engine-too-old' ? t.workflowEngineTooOld : t.workflowNotSwitched]);
+                return null;
             }
             // CR-075: something it uses was taken off the runner.
             if (error instanceof AgenticoBackendError && error.code === 'not-installed') {
                 setErrors([interpolate(t.packagesNotInstalledNeeds, { packages: Array.isArray(error.details.packages) ? error.details.packages.map(String).join(', ') : '' })]);
-                return;
+                return null;
             }
             // #45: a workflow does not start on a runner without its default model.
             if (error instanceof AgenticoBackendError && error.code === 'runner-no-default') {
                 setErrors([t.packagesRunnerNoDefault]);
-                return;
+                return null;
             }
             setErrors([error instanceof AgenticoBackendError && error.code === 'no-runner' ? t.packagesNoRunner : interpolate(t.routingSaveError, { error: errorOf(error) })]);
+            return null;
         }
     };
+    return { dirty, save, errors, confirming, change: (value: boolean) => { setActive(value); setConfirming(null); }, type: (name: string, value: string) => setValues((all) => ({ ...all, [name]: value })) };
+}
+type PackageEditor = ReturnType<typeof usePackageEditor>;
 
-    const section = (title: React.ReactNode) => <h4 className="mt-2 text-sm font-semibold">{title}</h4>;
+/** The switch of a package, and next to it, where the person looks when saving, a confirmation to give or why it was refused. */
+export function PackageSwitch({ t, editor, active, disabled, help, onConfirm }: { t: AgenticoDict; editor: PackageEditor; active: boolean; disabled: boolean; help: string; onConfirm: () => void }) {
+    const { confirming, errors } = editor;
+    return (
+        <>
+            <Form appearance="empty" showNotice={false} defaultValues={{ active: active ? 'true' : '' }} onSubmit={() => false}>
+                <Switch name="active" label={t.packagesActive} valueChecked="true" disabled={disabled} onChange={({ value }) => editor.change(Boolean(value))} />
+                <p className="text-xs text-muted-foreground">{help}</p>
+            </Form>
+            {confirming && (
+                <Alert variant="warning">
+                    <div className="flex flex-col gap-2">
+                        <span>{confirming.text}</span>
+                        <span><ActionButton variant="outline-secondary" label={confirming.on ? t.packagesConfirmOn : t.packagesConfirm} onClick={onConfirm} /></span>
+                    </div>
+                </Alert>
+            )}
+            {errors.length > 0 && <Alert variant="danger">{errors.map((error, i) => <p key={i} className="text-sm">{error}</p>)}</Alert>}
+        </>
+    );
+}
+
+/** The configuration a package asks for: its values stay on the runner, here only which are given. */
+export function PackageConfig({ t, editor, pkg, editable }: { t: AgenticoDict; editor: PackageEditor; pkg: PackageView; editable: boolean }) {
+    if (!pkg.config?.length) return null;
+    return (
+        <SheetSection id="config" title={t.packagesConfig} help={t.packagesConfigHelp}>
+            <Form appearance="empty" showNotice={false} defaultValues={Object.fromEntries(pkg.config.map((field) => [field.name, '']))} onSubmit={() => false}>
+                {pkg.config.map((field) => {
+                    const label = (
+                        <span className="flex items-center gap-1.5">
+                            {field.label ?? field.name}
+                            <Badge variant={field.given ? 'success' : field.required === false ? 'light' : 'warning'}>{field.given ? t.packagesGiven : t.packagesMissing}</Badge>
+                        </span>
+                    );
+                    const props = {
+                        name: field.name,
+                        label,
+                        disabled: !editable,
+                        placeholder: field.given ? t.packagesKeep : '',
+                        onChange: ({ value }: { value: unknown }) => editor.type(field.name, String(value ?? '')),
+                    };
+                    return <div key={field.name} data-config={field.name}>{field.secret ? <Password {...props} /> : <TextInput {...props} />}</div>;
+                })}
+            </Form>
+        </SheetSection>
+    );
+}
+
+/** A package: what it does, its input and output, and — for the admin — on or off and its configuration. */
+export function PackageModal({ t, pkg, workflow, packages, mcp, where, onOpenTool, installedOn, onOpenRunner, editable, onSaved, onClose }: {
+    t: AgenticoDict;
+    pkg: PackageView;
+    /** CR-076: a workflow the app declares: `pkg` is the package that runs it (its engine). */
+    workflow?: AppWorkflowView;
+    /** The others, for the names of the tools it uses. */
+    packages: PackageView[];
+    /** CR-052: who reaches it through MCP. */
+    mcp?: McpAccessView;
+    /** An agent: where the chat offers it. */
+    where?: string;
+    onOpenTool?: (name: string) => void;
+    /** CR-075: the runners it is on (missing: not known). */
+    installedOn?: PackageInstalledOn[];
+    onOpenRunner?: (id: string) => void;
+    editable: boolean;
+    onSaved: (state?: PackagesState) => void;
+    onClose: () => void;
+}) {
+    const editor = usePackageEditor(t, pkg, workflow);
+    const dirty = editor.dirty;
+    const save = async (confirm = false) => {
+        const saved = await editor.save(confirm);
+        if (!saved) return;
+        onSaved(saved.state);
+        onClose();
+    };
+
+    // CR-076: the agents of the app are always on; one switched off before can only be switched on again.
+    const always = pkg.kind === 'agent' && pkg.own && pkg.active;
     return (
         <Modal
-            title={pkg.label}
-            header={<span className="font-mono text-sm text-muted-foreground">{pkg.name} · v{pkg.version}</span>}
+            title={workflow?.name ?? pkg.label}
+            header={<span className="text-sm text-muted-foreground">{workflow ? t.packagesOwn : <><code>{pkg.name}</code> · {pkg.own ? t.packagesOwn : interpolate(t.agentsGroupOther, { name: pkg.owner })} · v{pkg.version}</>}</span>}
             position="right"
             size="xl"
             onClose={onClose}
             footer={editable ? <SaveFooter dirty={dirty} onSave={() => save()} onCancel={onClose} /> : <ActionButton variant="link" label={t.settingsClose} onClick={onClose} />}
         >
-            <div className="flex flex-col gap-4" data-package-modal={pkg.name}>
-                <p className="whitespace-pre-line text-sm">{pkg.description}</p>
+            <div className="flex flex-col gap-4" data-package-modal={workflow?.id ?? pkg.name}>
+                {(workflow ? workflow.description : pkg.description) && <p className="whitespace-pre-line text-sm">{workflow ? workflow.description : pkg.description}</p>}
                 <span className="flex flex-wrap items-center gap-1.5">
-                    {pkg.own ? <Badge variant="light">{t.packagesOwn}</Badge> : <Badge variant="light">{pkg.owner}</Badge>}
                     {pkg.kind === 'tool' && <Badge variant={pkg.writes ? 'warning' : 'light'}>{pkg.writes ? t.toolsWrite : t.toolsRead}</Badge>}
-                    {pkg.runtime && <Badge variant="light">{pkg.runtime}</Badge>}
+                    {!workflow && pkg.runtime && <Badge variant="light">{pkg.runtime}</Badge>}
                     {pkg.kind === 'agent' && pkg.execution === 'harness' && <Badge variant="info">{t.packagesWithTools}</Badge>}
                     <StateBadges t={t} pkg={pkg} />
                 </span>
-                {installedOn && (
-                    <section className="flex flex-col gap-1" data-section="installed">
-                        {section(t.packagesInstalledOn)}
-                        <InstalledOn t={t} on={installedOn} {...(onOpenRunner ? { onOpenRunner } : {})} />
-                    </section>
-                )}
                 {pkg.problem && <Alert variant="warning">{pkg.problem}</Alert>}
-                {/* CR-056: the tools an agent works with (switched on with it). */}
-                {pkg.kind === 'agent' && (pkg.tools?.length ?? 0) > 0 && (
-                    <section className="flex flex-col gap-1" data-section="tools">
-                        {section(t.packagesAgentTools)}
-                        <p className="font-mono text-xs">{pkg.tools!.join(', ')}</p>
-                        <p className="text-xs text-muted-foreground">{t.packagesAgentToolsHelp}</p>
-                    </section>
+                {pkg.status === 'ready' && <PackageSwitch t={t} editor={editor} active={pkg.active} disabled={!editable || always} help={workflow ? t.workflowActiveHelp : always ? t.agentsAlwaysActive : t.packagesActiveHelp} onConfirm={() => { void save(true); }} />}
+                {pkg.kind === 'agent' && pkg.defaults && <RecommendedSection t={t} defaults={pkg.defaults} />}
+                {workflow && (
+                    <SheetSection id="projects" title={t.workflowColProjects}>
+                        <p className="text-sm">{workflow.projects.map((project) => project.name).join(', ') || <span className="text-muted-foreground">{t.workflowNoProjects}</span>}</p>
+                    </SheetSection>
                 )}
-                {pkg.kind === 'workflow' && <AgenticoWorkflowDetails t={t} pkg={pkg} editable={editable} />}
-                {pkg.status === 'ready' && (
-                    <Form appearance="empty" showNotice={false} defaultValues={{ active: pkg.active ? 'true' : '' }} onSubmit={() => false}>
-                        <Switch name="active" label={t.packagesActive} valueChecked="true" disabled={!editable} onChange={({ value }) => { setActive(Boolean(value)); setConfirming(null); }} />
-                        <p className="text-xs text-muted-foreground">{t.packagesActiveHelp}</p>
-                    </Form>
+                {/* CR-056: the tools an agent works with (switched on with it). CR-076: by name, each with its sheet. */}
+                {pkg.kind === 'agent' && (
+                    <SheetSection id="tools" title={t.subagentsToolsTitle} {...(pkg.tools?.length ? { help: t.packagesAgentToolsHelp } : {})}>
+                        <ToolLines t={t} tools={toolLines(pkg.tools ?? [], packages)} {...(onOpenTool ? { onOpenTool } : {})} />
+                    </SheetSection>
                 )}
-                {/* Next to the switch, where the person looks when saving: a confirmation to give, or why it was refused. */}
-                {confirming && (
-                    <Alert variant="warning">
-                        <div className="flex flex-col gap-2">
-                            <span>{confirming.text}</span>
-                            <span><ActionButton variant="outline-secondary" label={confirming.on ? t.packagesConfirmOn : t.packagesConfirm} onClick={() => { void save(true); }} /></span>
-                        </div>
-                    </Alert>
+                {pkg.kind === 'agent' && where && <SheetSection id="where" title={t.subagentsWhereTitle}><p className="text-sm">{where}</p></SheetSection>}
+                {pkg.kind !== 'workflow' && <McpReachSection t={t} access={mcp} what={pkg.kind === 'agent' ? 'subagents' : 'tools'} id={pkg.name.replace('/', '.')} />}
+                {pkg.kind === 'workflow' && <AgenticoWorkflowDetails t={t} pkg={pkg} editable={editable} {...(workflow ? { workflow } : {})} />}
+                {installedOn && (
+                    <SheetSection id="installed" title={t.packagesInstalledOn}>
+                        <InstalledOn t={t} on={installedOn} {...(onOpenRunner ? { onOpenRunner } : {})} />
+                    </SheetSection>
                 )}
-                {errors.length > 0 && <Alert variant="danger">{errors.map((error, i) => <p key={i} className="text-sm">{error}</p>)}</Alert>}
-                {pkg.config && pkg.config.length > 0 && (
-                    <section className="flex flex-col gap-2" data-section="config">
-                        {section(t.packagesConfig)}
-                        <p className="text-xs text-muted-foreground">{t.packagesConfigHelp}</p>
-                        <Form appearance="empty" showNotice={false} defaultValues={Object.fromEntries(pkg.config.map((field) => [field.name, '']))} onSubmit={() => false}>
-                            {pkg.config.map((field) => {
-                                const label = (
-                                    <span className="flex items-center gap-1.5">
-                                        {field.label ?? field.name}
-                                        <Badge variant={field.given ? 'success' : field.required === false ? 'light' : 'warning'}>{field.given ? t.packagesGiven : t.packagesMissing}</Badge>
-                                    </span>
-                                );
-                                const props = {
-                                    name: field.name,
-                                    label,
-                                    disabled: !editable,
-                                    placeholder: field.given ? t.packagesKeep : '',
-                                    onChange: ({ value }: { value: unknown }) => setValues((all) => ({ ...all, [field.name]: String(value ?? '') })),
-                                };
-                                return <div key={field.name} data-config={field.name}>{field.secret ? <Password {...props} /> : <TextInput {...props} />}</div>;
-                            })}
-                        </Form>
-                    </section>
-                )}
-                {pkg.commands?.map((command) => (
-                    <section key={command.name} className="flex flex-col gap-2" data-command={command.name}>
-                        {section(<><span className="font-mono">{command.name}</span> <span className="font-normal text-muted-foreground">· {command.summary}</span></>)}
-                        <p className="text-xs font-medium">{t.packagesInput}</p>
-                        <FieldTable t={t} fields={fieldsOf(command.inputSchema as Record<string, unknown>)} />
-                        <p className="text-xs font-medium">{t.packagesOutput}</p>
-                        <FieldTable t={t} fields={fieldsOf(command.outputSchema as Record<string, unknown>)} />
-                    </section>
-                ))}
-                {pkg.inputSchema && (
-                    <section className="flex flex-col gap-2" data-section="params">
-                        {section(t.toolsParams)}
-                        <FieldTable t={t} fields={fieldsOf(pkg.inputSchema as Record<string, unknown>)} />
-                    </section>
-                )}
-                {pkg.outputSchema && (
-                    <section className="flex flex-col gap-2" data-section="result">
-                        {section(t.toolsResult)}
-                        <FieldTable t={t} fields={fieldsOf(pkg.outputSchema as Record<string, unknown>)} />
-                    </section>
-                )}
+                <PackageConfig t={t} editor={editor} pkg={pkg} editable={editable} />
+                {pkg.commands && <CommandSections t={t} commands={pkg.commands as unknown as Parameters<typeof CommandSections>[0]['commands']} />}
+                {pkg.inputSchema && <SheetSection id="params" title={t.toolsParams}><FieldTable t={t} fields={fieldsOf(pkg.inputSchema as Record<string, unknown>)} /></SheetSection>}
+                {pkg.outputSchema && <SheetSection id="result" title={t.toolsResult}><FieldTable t={t} fields={fieldsOf(pkg.outputSchema as Record<string, unknown>)} /></SheetSection>}
             </div>
         </Modal>
     );

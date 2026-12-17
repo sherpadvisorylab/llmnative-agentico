@@ -149,7 +149,14 @@ export interface AgenticoPackagesClient {
     /** A value per field; null removes it, a missing field is kept. */
     setToolConfig(name: string, values: Record<string, string | null>, kind?: 'tool' | 'workflow'): Promise<AgenticoToolConfig>;
     /** CR-057: a workflow for the organization: its triggers (their addresses for its admin), its last runs. */
-    workflow?(name: string): Promise<WorkflowState>;
+    workflow?(name: string, declared?: string): Promise<WorkflowState>;
+    /**
+     * CR-076: switches on or off a workflow the app declares (`PackagesState.workflows`), refused as `setActive`, or with
+     * `engine-too-old` (the engine on the runner does not know of them) and `runner-unreachable`.
+     */
+    setWorkflow?(id: string, active: boolean, confirm?: boolean): Promise<PackagesState>;
+    /** CR-076: "Check now" on the projects of a workflow the app declares. */
+    checkWorkflow?(id: string): Promise<{ launched: Array<{ key: string; runId: string; agent: string }>; skipped: Array<{ key: string; reason: string }> }>;
     /** CR-057: its times: an expression of its own, off (`false`), the manifest's (`null`); its zone (`null`: the organization's). */
     setWorkflowSchedules?(name: string, set: { timezone?: string | null; schedules?: Record<string, string | false | null> }): Promise<WorkflowState>;
     /** #44 (runner 2.15): the rules of the workflow for the organization; null puts the manifest's back. */
@@ -553,7 +560,9 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
             setActive: (kind, name, active, confirm) => call<PackagesState>('PUT', '/packages/active', { kind, name, active, ...(confirm ? { confirm: true } : {}) }),
             toolConfig: (name, kind) => call<AgenticoToolConfig>('GET', `/packages/config/${packagePath(name)}${kind === 'workflow' ? '?kind=workflow' : ''}`),
             setToolConfig: (name, values, kind) => call<AgenticoToolConfig>('PUT', `/packages/config/${packagePath(name)}${kind === 'workflow' ? '?kind=workflow' : ''}`, { values }),
-            workflow: async (name) => (await call<{ workflow: WorkflowState }>('GET', `/packages/workflows/${packagePath(name)}`)).workflow,
+            workflow: async (name, declared) => (await call<{ workflow: WorkflowState }>('GET', `/packages/workflows/${packagePath(name)}${declared ? `?declared=${encodeURIComponent(declared)}` : ''}`)).workflow,
+            setWorkflow: (id, active, confirm) => call<PackagesState>('PUT', `/packages/declared/${encodeURIComponent(id)}`, { active, ...(confirm ? { confirm: true } : {}) }),
+            checkWorkflow: (id) => call('POST', `/packages/declared/${encodeURIComponent(id)}/check`, {}),
             setWorkflowSchedules: async (name, set) => (await call<{ workflow: WorkflowState }>('PUT', `/packages/workflows/${packagePath(name)}/schedules`, set)).workflow,
             setWorkflowRules: async (name, patch) => (await call<{ workflow: WorkflowState }>('PUT', `/packages/workflows/${packagePath(name)}/rules`, patch)).workflow,
             rotateWebhook: async (name, trigger) => {

@@ -4,6 +4,7 @@
 // data of an app: it gets them in its input, and its output is what the app applies.
 //
 // TypeScript only: the archive and its digest are made on the server (server/packing.ts).
+import type { AppWorkflowView } from './appWorkflows';
 import type { AgentSpec, AgentSpecCommand } from './agentSpec';
 import { DEFAULT_ENVELOPE } from './agentSpec';
 import type { AgentSchema } from './agentSchema';
@@ -26,6 +27,8 @@ export interface ToolPackage {
     /** `[a-z][a-z0-9_-]*`: the runner names it `<app>/<name>`. */
     name: string;
     version: string;
+    /** CR-076: its name for people (`Read the sitemap`); absent, made from `name`. */
+    label?: string;
     description: string;
     runtime: ToolRuntime;
     /** What runs, in the folder of the package (e.g. `['node', 'bin/tool.mjs']`). */
@@ -339,6 +342,8 @@ export interface PackageView {
     execution?: 'model' | 'harness';
     /** CR-060: an agent of a workflow only: no chat offers it. */
     chat?: false;
+    /** CR-076: what an agent recommends. */
+    defaults?: { effort?: string; threshold?: number };
     /** CR-056: the tools of an agent, `<owner>/<name>`. CR-057: those a workflow needs besides its agents'. */
     tools?: string[];
     /** CR-057: the agents of a workflow, `<owner>/<name>`. */
@@ -405,6 +410,8 @@ export interface PackagesState {
     editable: boolean;
     /** The last time the packages of the app went to the runners. */
     sync?: PackageSyncReport;
+    /** CR-076: the workflows the app makes its engines run for the organization (absent: the app declares none). */
+    workflows?: AppWorkflowView[];
 }
 
 export interface PackageSyncReport {
@@ -419,6 +426,12 @@ export interface PackageSyncReport {
     /** CR-075: left out of the runner, as whoever administers it chose. */
     uninstalled?: string[];
     error?: string;
+}
+
+/** The name of a tool made readable: `read_sitemap` → "Read sitemap" (its app, `cms/…`, left out). */
+export function toolLabel(name: string): string {
+    const words = name.slice(name.lastIndexOf('/') + 1).replace(/[_-]+/g, ' ').trim();
+    return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** The key of a package in the choices of an organization. */

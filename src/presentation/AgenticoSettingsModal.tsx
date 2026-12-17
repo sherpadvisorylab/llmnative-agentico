@@ -9,7 +9,7 @@ import React, { useEffect, useState } from 'react';
 import { AIConnections, Badge, Icon, LoadingButton, ActionButton, Modal, Tab, TabGroup, TabItem, interpolate, useI18n } from '@llmnative/react';
 import { AgenticoPagesSettings, AgenticoSubagentsSettings, AgenticoToolsSettings } from './AgenticoRoutingSettings';
 import { AgenticoMcpSettings } from './AgenticoMcpSettings';
-import { AgenticoPackagesSection } from './AgenticoPackagesSection';
+import { AgenticoWorkflowsSettings } from './AgenticoPackagesSection';
 import { getSubagentRegistry } from '../domain/subagentRegistry';
 import { useAgenticoI18n } from '../i18n';
 import { useAgenticoSettings, type AgenticoPanelTab } from './AgenticoSettingsContext';
@@ -74,6 +74,7 @@ export function AgenticoSettingsModal() {
     // CR-066: the updates available (the runners the person administers), in the header; the runner a row opens.
     const { updates, reload: reloadUpdates } = useAgenticoUpdates(isOpen ? backend : undefined, me);
     const [runnerToOpen, setRunnerToOpen] = useState<string | undefined>(undefined);
+    const [toolToOpen, setToolToOpen] = useState<string | undefined>(undefined);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -109,6 +110,13 @@ export function AgenticoSettingsModal() {
         setStacked(false);
         setRunnerToOpen(id);
         goTo('connections');
+    };
+
+    // CR-076: the sheet of a tool, from the agent that uses it.
+    const openTool = (name: string) => {
+        setStacked(false);
+        setToolToOpen(name);
+        goTo('tools');
     };
 
     const chats = <AgenticoChatsTab me={me} onState={setChatsState} />;
@@ -162,10 +170,10 @@ export function AgenticoSettingsModal() {
         ...(connections && !backend ? [{ id: 'connections' as const, label: t.settingsConnectors, node: <AIConnections {...connections} /> }] : []),
     ];
     const app: Entry[] = hasAgents ? [
-        { id: 'subagents', label: t.settingsSubagents, node: <AgenticoSubagentsSettings onStack={setStacked} onOpenRunner={openRunner} /> },
-        { id: 'tools', label: t.settingsTools, node: <AgenticoToolsSettings onStack={setStacked} onOpenRunner={openRunner} /> },
+        { id: 'subagents', label: t.settingsSubagents, node: <AgenticoSubagentsSettings onStack={setStacked} onOpenRunner={openRunner} onOpenTool={openTool} /> },
+        { id: 'tools', label: t.settingsTools, node: <AgenticoToolsSettings onStack={setStacked} onOpenRunner={openRunner} {...(toolToOpen ? { openTool: toolToOpen } : {})} onToolOpened={() => setToolToOpen(undefined)} /> },
         // CR-057: the workflows of the app and of the runner (when the server of Agentico has the packages).
-        ...(backend?.packages ? [{ id: 'workflows' as const, label: t.settingsWorkflows, node: <AgenticoPackagesSection kind="workflow" showEmpty onStack={setStacked} onOpenRunner={openRunner} /> }] : []),
+        ...(backend?.packages ? [{ id: 'workflows' as const, label: t.settingsWorkflows, node: <AgenticoWorkflowsSettings onStack={setStacked} onOpenRunner={openRunner} /> }] : []),
         { id: 'pages', label: t.settingsPages, node: <AgenticoPagesSettings onStack={setStacked} /> },
         // CR-052: the MCP server of the app and who reaches it.
         ...(backend?.mcpAccess ? [{ id: 'mcp' as const, label: t.settingsMcp, node: <AgenticoMcpSettings onStack={setStacked} /> }] : []),

@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CR-076 (#66): the workflows an app makes one package run (its engine) have each its name, its sub agents, its projects and
+  its own switch. `createAgenticoServer({ agents: { workflows: { list, offField } } })` declares them (`AppWorkflow`); the
+  engine gets those switched off as JSON (`WorkflowOff[]`) in its configuration field `offField` and skips them.
+  `PackagesState.workflows`, `PUT packages/declared/:id`, `POST packages/declared/:id/check`, `?declared=` on
+  `GET packages/workflows/:owner/:name`; `packages.setWorkflow()`, `packages.checkWorkflow()`. An app that declares none
+  sees the page Workflows as before.
+- `ToolPackage.label`: the name of a tool for people (without it, made from its id).
+
+### Changed
+
+- Sub agents: one table, grouped by workflow, app and other apps, and one sheet with the same sections for all. The agents
+  of the app are always active; the agent of an engine is not listed.
+- Tools: one table for those of the app and of the runner; a tool that is both is one row, its configuration in its sheet.
+  Tools are shown by name, in the tables of the agents by number, and open from the sheet of an agent.
+
 ## [0.92.0] - 2026-12-17
 
 ### Added

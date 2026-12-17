@@ -3,10 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DataProvider, I18nProvider, MockDataProvider } from '@llmnative/react';
 import { MemoryRouter } from 'react-router-dom';
-import { AgenticoBackendError, AgenticoProvider, createAgenticoBackend, type AgenticoBackend, type AgenticoRouting } from '../../src';
+import { z } from 'zod';
+import { AgenticoBackendError, AgenticoProvider, createAgenticoBackend, registerCrossAgentTools, registerSubagents, type AgenticoBackend, type AgenticoRouting, type SubagentManifest } from '../../src';
 import { AgenticoPagesSettings, AgenticoSubagentsSettings, AgenticoToolsSettings } from '../../src/presentation/AgenticoRoutingSettings';
 import type { PackagesState, PackageView, WorkflowState } from '../../src/domain/runnerPackages';
-import { AgenticoPackagesSection } from '../../src/presentation/AgenticoPackagesSection';
+import { AgenticoWorkflowsSettings } from '../../src/presentation/AgenticoPackagesSection';
 import type { AgentSchema } from '../../src/domain/agentSchema';
 
 // CR-054: the packages on the runner under the Sub agents and the Tools — on and off for the organization, the
@@ -60,7 +61,7 @@ describe('the packages on the runner', () => {
         const { backend, client } = fakeBackend();
         Object.assign(client, { installed: async () => ({ installed: { 'tool:crm/fetch': [{ runner: { id: 'r1', name: 'Runner A' }, version: '2.0.0', manage: true }, { runner: { id: 'r2', name: 'Runner B' }, version: '1.9.0', manage: false }] }, unread: ['Runner C'] }) });
         const onOpenRunner = vi.fn();
-        render(<AgenticoPackagesSection kind="tool" onOpenRunner={onOpenRunner} />, { wrapper: wrap(backend) });
+        render(<AgenticoToolsSettings onOpenRunner={onOpenRunner} />, { wrapper: wrap(backend) });
         const row = (await screen.findByText('fetch')).closest('tr')!;
         await waitFor(() => expect(row.textContent).toContain('Runner Bv1.9.0'));
         expect(within(row).queryByRole('button', { name: /Runner B/ })).toBeNull();
@@ -186,7 +187,7 @@ describe('the workflows (CR-057)', () => {
 
     it('switched on with what it uses, once confirmed; its runs, the address of its webhook, launched by hand', async () => {
         const { backend, client } = workflowBackend();
-        render(<AgenticoPackagesSection kind="workflow" showEmpty />, { wrapper: wrap(backend) });
+        render(<AgenticoWorkflowsSettings />, { wrapper: wrap(backend) });
         fireEvent.click(await screen.findByText('Triage'));
         const dialog = await screen.findByRole('dialog', { name: 'Triage' });
         expect(await within(dialog).findByText('https://runner.test/hooks/wh_1')).toBeTruthy();
@@ -222,7 +223,7 @@ describe('the workflows (CR-057)', () => {
 
     it('a member sees it and its runs, without addresses or changes', async () => {
         const { backend } = workflowBackend(false);
-        render(<AgenticoPackagesSection kind="workflow" showEmpty />, { wrapper: wrap(backend) });
+        render(<AgenticoWorkflowsSettings />, { wrapper: wrap(backend) });
         fireEvent.click(await screen.findByText('Triage'));
         const dialog = await screen.findByRole('dialog', { name: 'Triage' });
         expect(await within(dialog).findByText('issue-7')).toBeTruthy();
@@ -244,7 +245,7 @@ describe('the workflows (CR-057)', () => {
             name: 'cms/triage', active: false, editable: true, capable: true, runner: { id: 'r1', name: 'Runner A' }, pendingApplies: [], triggers: [],
             runs: [{ runId: 'run_1', status: 'error', agent: 'cms/classifier', object: 'issue-7', at: '2026-12-12T10:00:00.000Z', failures: { count: 1, of: 3 } }],
         });
-        render(<AgenticoPackagesSection kind="workflow" showEmpty />, { wrapper: wrap(backend) });
+        render(<AgenticoWorkflowsSettings />, { wrapper: wrap(backend) });
         fireEvent.click(await screen.findByText('Triage'));
         const dialog = await screen.findByRole('dialog', { name: 'Triage' });
         expect(dialog.querySelector('[data-section="prepare"]')!.textContent).toContain('It prepares the container of the agent');
@@ -272,7 +273,7 @@ describe('the workflows (CR-057)', () => {
         client.workflow.mockResolvedValue({ ...base, rules: rules({}) });
         const setWorkflowRules = vi.fn(async (_name: string, patch: Record<string, number | null>) => ({ ...base, rules: rules({ runMinutes: patch.runMinutes ?? undefined, failuresToError: patch.failuresToError ?? undefined }) }));
         Object.assign(client, { setWorkflowRules });
-        render(<AgenticoPackagesSection kind="workflow" showEmpty />, { wrapper: wrap(backend) });
+        render(<AgenticoWorkflowsSettings />, { wrapper: wrap(backend) });
         fireEvent.click(await screen.findByText('Triage'));
         const dialog = await screen.findByRole('dialog', { name: 'Triage' });
         const section = await waitFor(() => dialog.querySelector('[data-section="rules"] input[name="runMinutes"]')!.closest('[data-section="rules"]') as HTMLElement);
@@ -292,7 +293,7 @@ describe('the workflows (CR-057)', () => {
 
         const member = workflowBackend(false);
         member.client.workflow.mockResolvedValue({ ...base, editable: false, rules: rules({ runMinutes: 45 }) });
-        render(<AgenticoPackagesSection kind="workflow" showEmpty />, { wrapper: wrap(member.backend) });
+        render(<AgenticoWorkflowsSettings />, { wrapper: wrap(member.backend) });
         fireEvent.click(await screen.findByText('Triage'));
         const read = await screen.findByRole('dialog', { name: 'Triage' });
         await waitFor(() => expect(read.querySelector('[data-section="rules"]')!.textContent).toContain('A run lasts at most 45 minutes'));
@@ -302,7 +303,113 @@ describe('the workflows (CR-057)', () => {
     it('none: said so', async () => {
         const { backend, client } = workflowBackend();
         client.get.mockResolvedValue({ packages: [], runner: { id: 'r1', name: 'Runner A' }, editable: true });
-        render(<AgenticoPackagesSection kind="workflow" showEmpty />, { wrapper: wrap(backend) });
+        render(<AgenticoWorkflowsSettings />, { wrapper: wrap(backend) });
         expect(await screen.findByText(/No workflows/)).toBeTruthy();
+    });
+});
+
+describe('CR-076: one table and one sheet, the workflows of the app', () => {
+    const triggers: PackageView['triggers'] = [{ id: 'manual', type: 'run' }];
+    const engine: PackageView = { kind: 'workflow', name: 'cms/engine', owner: 'cms', own: true, version: '1.2.0', label: 'Engine on GitHub', description: '', status: 'ready', active: true, writes: false, agents: ['cms/engine-agent'], triggers };
+    const engineAgent: PackageView = { kind: 'agent', name: 'cms/engine-agent', owner: 'cms', own: true, version: '1.0.0', label: 'Engine agent', description: '', status: 'ready', active: true, writes: false, chat: false, tools: ['cms/search_memory'], commands: [] };
+    const memory: PackageView = { ...tool, name: 'cms/search_memory', owner: 'cms', own: true, label: 'Search the memory', description: 'Searches.', config: [] };
+    const sitemap: PackageView = { ...tool, name: 'cms/read_sitemap', owner: 'cms', own: true, label: 'Read sitemap', description: 'Reads it.' };
+    const manifest = (id: string, label: string, crossAgentToolIds: string[] = []): SubagentManifest => ({
+        id, label, icon: 'bot', description: `${label} does things.`, indexPath: `/${id}`, destinationIds: [], crossAgentToolIds, defaults: { model: 'claude-code::opus', effort: 'high' },
+        commands: [{ name: 'run', summary: 'Runs it', inputSchema: z.object({}), outputSchema: z.object({}), describeOutput: () => id }],
+        definition: { buildContext: () => ({}), buildPrompt: () => '', buildFollowUpPrompt: () => '', parseResponse: () => null, fallback: () => ({}) },
+        toParams: (input) => input,
+    });
+    function declared() {
+        registerSubagents([manifest('delivery__analyst', 'Analyst'), manifest('seo', 'SEO writer', ['read_sitemap'])]);
+        registerCrossAgentTools(() => [{ name: 'read_sitemap', description: 'Reads a sitemap.', inputSchema: z.object({}), outputSchema: z.object({}), effect: 'read', execute: async () => ({}) }]);
+        const made = fakeBackend();
+        let state: PackagesState = {
+            packages: [engine, engineAgent, memory, sitemap, agent, tool], runner: { id: 'r1', name: 'Runner A' }, editable: true,
+            workflows: [
+                { id: 'delivery', name: 'Software delivery', engine: 'cms/engine', agents: [{ id: 'delivery__analyst', label: 'Analyst' }], projects: [{ id: 'shop', name: 'Shop' }], active: true },
+                { id: 'content', name: 'Content', engine: 'cms/engine', agents: [], projects: [], active: false },
+            ],
+        };
+        const extra = {
+            get: vi.fn(async () => state),
+            setWorkflow: vi.fn(async (id: string, active: boolean) => { state = { ...state, workflows: state.workflows!.map((item) => (item.id === id ? { ...item, active } : item)) }; return state; }),
+            workflow: vi.fn(async (): Promise<WorkflowState> => ({ name: 'cms/engine', active: true, editable: true, capable: true, runner: { id: 'r1', name: 'Runner A' }, pendingApplies: [], triggers: [{ id: 'manual', type: 'run', enabled: true }], runs: [] })),
+            launchWorkflow: vi.fn(),
+            checkWorkflow: vi.fn(async () => ({ launched: [], skipped: [] })),
+        };
+        Object.assign(made.client, extra);
+        return { backend: made.backend, client: made.client as typeof made.client & typeof extra };
+    }
+    afterEach(() => { registerSubagents([]); registerCrossAgentTools(); });
+    const rowsOf = () => [...document.querySelectorAll('tbody tr')].map((row) => row.textContent ?? '');
+
+    it('Sub agents: those of each workflow, then the others of the app, then those of other apps; not the agent of the engine', async () => {
+        const { backend } = declared();
+        render(<AgenticoSubagentsSettings />, { wrapper: wrap(backend) });
+        await screen.findByText('Classifier');
+        const rows = rowsOf();
+        expect(rows.filter((_, i) => i % 2 === 0)).toEqual(['Software delivery', 'This app', 'App crm']);
+        expect(rows[1]).toContain('Analyst');
+        expect(rows[1]).toContain('opus');
+        // The tools its workflow gives it on the runner.
+        expect(rows[1]).toContain('1 tool');
+        expect(rows[3]).toContain('SEO writer');
+        expect(rows[5]).toContain('Not active');
+        expect(screen.queryByText('Engine agent')).toBeNull();
+    });
+
+    it('the sheet of an agent of the app and of one of another app: the same sections, the same order', async () => {
+        const { backend } = declared();
+        const onOpenTool = vi.fn();
+        render(<AgenticoSubagentsSettings onOpenTool={onOpenTool} />, { wrapper: wrap(backend) });
+        fireEvent.click(await screen.findByText('Classifier'));
+        const titles = (dialog: HTMLElement) => [...dialog.querySelectorAll('h4')].map((item) => item.textContent);
+        const other = await screen.findByRole('dialog', { name: 'Classifier' });
+        expect(titles(other)).toEqual(['Tools', 'Where the chat offers it', 'Command classify']);
+        fireEvent.click(within(other).getByRole('button', { name: 'Cancel' }));
+        fireEvent.click(screen.getByText('Analyst'));
+        const own = await screen.findByRole('dialog', { name: 'Analyst' });
+        expect(titles(own)).toEqual(['Recommended by the agent', 'Tools', 'Where the chat offers it', 'Command /delivery__analyst run']);
+        expect((within(own).getByLabelText('Active') as HTMLInputElement).disabled).toBe(true);
+        expect((within(own).getByLabelText('Active') as HTMLInputElement).checked).toBe(true);
+        fireEvent.click(within(own).getByRole('button', { name: /Search the memory/ }));
+        expect(onOpenTool).toHaveBeenCalledWith('cms/search_memory');
+    });
+
+    it('Tools: one row for a tool of the app that is a package too, its configuration in the same sheet; opened from an agent', async () => {
+        const { backend, client } = declared();
+        const onToolOpened = vi.fn();
+        render(<AgenticoToolsSettings openTool="cms/read_sitemap" onToolOpened={onToolOpened} />, { wrapper: wrap(backend) });
+        const dialog = await screen.findByRole('dialog', { name: 'Read sitemap' });
+        await waitFor(() => expect(dialog.querySelector('[data-config="host"] input')).toBeTruthy());
+        expect(onToolOpened).toHaveBeenCalled();
+        expect(screen.getAllByText('read_sitemap', { selector: 'td code' })).toHaveLength(1);
+        expect(document.querySelector('[data-package="cms/read_sitemap"]')).toBeNull();
+        // Used by the workflow, not by the agent of its engine.
+        expect(document.querySelector('[data-package="cms/search_memory"]')!.closest('tr')!.textContent).toContain('Software delivery, Content');
+        fireEvent.change(dialog.querySelector('[data-config="host"] input')!, { target: { value: 'x.test' } });
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(client.setToolConfig).toHaveBeenCalledWith('cms/read_sitemap', { host: 'x.test' }));
+    });
+
+    it('Workflows: one row each with its projects; its own switch and its own "Check now"; the engine only named', async () => {
+        const { backend, client } = declared();
+        render(<AgenticoWorkflowsSettings />, { wrapper: wrap(backend) });
+        const row = (await screen.findByText('Software delivery')).closest('tr')!;
+        expect(row.textContent).toContain('Analyst');
+        expect(row.textContent).toContain('Shop');
+        expect(screen.getByText('Content').closest('tr')!.textContent).toContain('No project uses it');
+        expect(screen.queryByText('Engine on GitHub')).toBeNull();
+        fireEvent.click(row);
+        const dialog = await screen.findByRole('dialog', { name: 'Software delivery' });
+        expect(dialog.textContent).toContain('Engine on GitHub v1.2.0');
+        fireEvent.click(await within(dialog).findByRole('button', { name: 'Check now' }));
+        await waitFor(() => expect(client.checkWorkflow).toHaveBeenCalledWith('delivery'));
+        expect(client.workflow).toHaveBeenCalledWith('cms/engine', 'delivery');
+        fireEvent.click(within(dialog).getByLabelText('Active'));
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(client.setWorkflow).toHaveBeenCalledWith('delivery', false, false));
+        expect(client.setActive).not.toHaveBeenCalled();
     });
 });
