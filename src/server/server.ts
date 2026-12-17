@@ -24,7 +24,7 @@ import { AgentActivityError, createActivity, MODELS, REVIEWER_AGENT, type AgentA
 import { createFleet, FleetError, NAMESPACES, type NamespaceRecord, type RunnerConnection, type RunnerDefault, type RunnerEntry, type RunnerViewer } from './runners';
 import { CLOUD_PLACE, cleanProjectSettings, type MemoryPlace, type ProjectSettings } from '../domain/projectSettings';
 import { resolveAgentModel, runnerDefaultModel, type AgentEffort, type AgentProjectModels } from '../domain/projectModels';
-import { agentPackageOf, packageName, type AppPackage, type PackageKind } from '../domain/runnerPackages';
+import { agentPackageOf, packageName, type AppPackage, type PackageKind , type WebhookFollowed } from '../domain/runnerPackages';
 import { createPackages, PACKAGE_RUNS, PackagesError, type AgenticoPackages, type PackageLaunch, type PackageRunStreamItem } from './packages';
 import { latestImageRelease } from './imageReleases';
 
@@ -117,6 +117,11 @@ export type AgenticoServerOptions = {
          * once per start of the server.
          */
         packages?: AppPackage[];
+        /**
+         * CR-073: after a new address of a webhook of a workflow, the app moves its source there (e.g. the webhook of a
+         * GitHub App): `{ ok: true }`, or `{ ok: false, detail }` when it could not. Absent: the source is the person's.
+         */
+        onWebhookRotated?: (input: { namespace: string; workflow: string; trigger: string; url: string; by?: string }) => Promise<WebhookFollowed | undefined>;
         hooks?: AgentRunHooks;
         /**
          * CR-036: the activity log of the agents (on by default, in the records of Agentico): the price list of the app,
@@ -1426,7 +1431,14 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 }
                 if (what === 'webhooks' && trigger && action === 'rotate' && !parts[7] && method === 'POST') {
                     need(identity, 'admin');
-                    return json(200, { workflow: await service.rotateWebhook(own, name, trigger, identity.user.id) });
+                    const workflow = await service.rotateWebhook(own, name, trigger, identity.user.id);
+                    // CR-073: the source of the events follows the new address, when the app moves it.
+                    const url = workflow.triggers.find((item) => item.id === trigger)?.url;
+                    const follow = options.agents?.onWebhookRotated;
+                    const followed = follow && url
+                        ? await follow({ namespace: own, workflow: name, trigger, url, by: identity.user.id }).catch((failure: unknown): WebhookFollowed => ({ ok: false, detail: failure instanceof Error ? failure.message : String(failure) }))
+                        : undefined;
+                    return json(200, { workflow, ...(followed ? { followed } : {}) });
                 }
                 if (what === 'launch' && !trigger && method === 'POST') {
                     need(identity, 'admin');

@@ -787,6 +787,13 @@ export interface AgenticoDict {
     workflowWebhookHelp: string;
     workflowRotate: string;
     workflowRotated: string;
+    /** CR-073 */
+    workflowCheckNow: string;
+    workflowCheckNowHelp: string;
+    workflowChecked: string;
+    workflowCheckedNothing: string;
+    workflowRotatedFollowed: string;
+    workflowRotatedNotFollowed: string;
     workflowCron: string;
     workflowCronHelp: string;
     workflowScheduleOn: string;

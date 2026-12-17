@@ -43,4 +43,4 @@ export { PACKAGE_ACTIVATION, PACKAGE_SYNC, PackagesError, WORKFLOW_SYNC, choiceC
 export { digestOf, packPackage, tarOf } from './packing';
 export { mcpPackageId, type McpRemotePackages } from './mcpEndpoint';
 export { activationKey, agentPackageOf, checkPackage, defineAgentPackage, defineToolPackage, defineWorkflowPackage, envelopeOf, isActive, isCron, packageFiles, packageName, packageVersion } from '../domain/runnerPackages';
-export type { AgentPackage, AppPackage, PackageKind, PackageSyncReport, PackageView, PackagesState, ToolConfigField, ToolPackage, ToolRuntime, WorkflowPackage, WorkflowState, WorkflowTrigger } from '../domain/runnerPackages';
+export type { AgentPackage, AppPackage, PackageKind, PackageSyncReport, PackageView, PackagesState, ToolConfigField, ToolPackage, ToolRuntime, WorkflowPackage, WorkflowState, WorkflowTrigger, WebhookFollowed } from '../domain/runnerPackages';

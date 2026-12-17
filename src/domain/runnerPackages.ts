@@ -131,6 +131,9 @@ export interface WorkflowPackage {
 
 export type AppPackage = ToolPackage | AgentPackage | WorkflowPackage;
 
+/** CR-073: whether the source of the events of a webhook (e.g. a GitHub App) follows its new address. */
+export type WebhookFollowed = { ok: true } | { ok: false; detail?: string };
+
 const NAME = /^[a-z][a-z0-9_-]{0,62}$/;
 const SEMVER = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 
