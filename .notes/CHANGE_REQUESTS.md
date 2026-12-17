@@ -78,13 +78,13 @@
 | [CR-070](https://github.com/sherpadvisorylab/llmnative-agentico/issues/54) | Lo sforzo risolto al posto di "Default" nel selettore modello e sforzo | Media | CR-042, CR-047, CR-065 | ✅ rilasciata (0.87.0) |
 | [CR-071](https://github.com/sherpadvisorylab/llmnative-agentico/issues/56) | Il modello consigliato di un sotto agente dell'app | Media | CR-047, CR-060, CR-070 | ✅ rilasciata (0.88.0) |
 | [CR-072](https://github.com/sherpadvisorylab/llmnative-agentico/issues/58) | Le linee guida come pulsante di Da rivedere | Media | CR-036, CR-037, CR-063 | ✅ rilasciata (0.89.0) |
-| [CR-073](https://github.com/sherpadvisorylab/llmnative-agentico/issues/60) | La scheda del workflow: Controlla ora, eccezione come informazione, nuovo indirizzo seguito dall'app | Media | CR-057, CR-059 | 🚧 in corso |
+| [CR-073](https://github.com/sherpadvisorylab/llmnative-agentico/issues/60) | La scheda del workflow: Controlla ora, eccezione come informazione, nuovo indirizzo seguito dall'app | Media | CR-057, CR-059 | ✅ rilasciata (0.90.0) |
 
 ---
 
 ## CR-073 — La scheda del workflow: Controlla ora, eccezione come informazione, nuovo indirizzo seguito dall'app
 
-**Stato:** 🚧 in corso · Issue #60
+**Stato:** ✅ rilasciata il 17/12/2026 (0.90.0) · Issue #60
 **Priorità:** Media
 **Dipende da:** CR-057, CR-059
 **Piano:** Playbook #33, step 5
@@ -108,8 +108,8 @@ eventi (la GitHub App di Playbook) restava su quello vecchio, e gli eventi si pe
 ### Checklist
 - [x] Server, client, scheda, i18n (en, it, de), `llms.txt`, CHANGELOG
 - [x] Test (460 verdi in Agentico; in Playbook il gancio sulla GitHub App, 789 verdi)
-- [ ] Prova nello studio (Playbook, build locale)
-- [ ] Rilascio
+- [x] Prova nello studio (Playbook, build locale)
+- [x] Rilascio 0.90.0
 
 ## CR-072 — Le linee guida come pulsante di Da rivedere
 
