@@ -77,13 +77,13 @@
 | [CR-065](#cr-065--la-select-dei-modelli-raggruppata-esportata-per-le-app) | La select dei modelli raggruppata, esportata per le app | Media | CR-042 | ✅ |
 | [CR-070](https://github.com/sherpadvisorylab/llmnative-agentico/issues/54) | Lo sforzo risolto al posto di "Default" nel selettore modello e sforzo | Media | CR-042, CR-047, CR-065 | ✅ rilasciata (0.87.0) |
 | [CR-071](https://github.com/sherpadvisorylab/llmnative-agentico/issues/56) | Il modello consigliato di un sotto agente dell'app | Media | CR-047, CR-060, CR-070 | ✅ rilasciata (0.88.0) |
-| [CR-072](https://github.com/sherpadvisorylab/llmnative-agentico/issues/58) | Le linee guida come pulsante di Da rivedere | Media | CR-036, CR-037, CR-063 | 🔄 |
+| [CR-072](https://github.com/sherpadvisorylab/llmnative-agentico/issues/58) | Le linee guida come pulsante di Da rivedere | Media | CR-036, CR-037, CR-063 | ✅ rilasciata (0.89.0) |
 
 ---
 
 ## CR-072 — Le linee guida come pulsante di Da rivedere
 
-**Stato:** 🔄 in corso · Issue #58
+**Stato:** ✅ rilasciata il 17/12/2026 (0.89.0) · Issue #58
 **Priorità:** Media
 **Dipende da:** CR-036, CR-037, CR-063
 **Piano:** Playbook #33, step 4
@@ -105,7 +105,8 @@ voce di menu a parte non serviva e in un'app senza agenti del server (Playbook) 
 ### Checklist
 - [x] Pannello, coda, i18n (en, it, de), `llms.txt`, CHANGELOG
 - [x] Test (459 verdi)
-- [ ] Prova nello studio (Playbook), rilascio
+- [x] Prova nello studio (Playbook, build locale)
+- [x] Rilascio 0.89.0
 
 ## CR-071 — Il modello consigliato di un sotto agente dell'app
 

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.89.0] - 2026-12-17
+
 ### Changed
 
 - CR-072 (#58): the guidelines are a button on top of To review, with the number of the proposals to decide, no tab of
