@@ -80,13 +80,13 @@
 | [CR-072](https://github.com/sherpadvisorylab/llmnative-agentico/issues/58) | Le linee guida come pulsante di Da rivedere | Media | CR-036, CR-037, CR-063 | ✅ rilasciata (0.89.0) |
 | [CR-073](https://github.com/sherpadvisorylab/llmnative-agentico/issues/60) | La scheda del workflow: Controlla ora, eccezione come informazione, nuovo indirizzo seguito dall'app | Media | CR-057, CR-059 | ✅ rilasciata (0.90.0) |
 | [CR-074](https://github.com/sherpadvisorylab/llmnative-agentico/issues/62) | L'organizzazione sceglie dove si lavora: runner del background e della chat, modello e sforzo di default | Alta | CR-047, CR-057, CR-070 | ✅ rilasciata (0.91.0) |
-| [CR-075](https://github.com/sherpadvisorylab/llmnative-agentico/issues/64) | Il runner come contenitore: cosa è installato, installa e disinstalla, "installato su" | Alta | CR-054, CR-057, CR-074 | 🚧 in corso |
+| [CR-075](https://github.com/sherpadvisorylab/llmnative-agentico/issues/64) | Il runner come contenitore: cosa è installato, installa e disinstalla, "installato su" | Alta | CR-054, CR-057, CR-074 | ✅ rilasciata (0.92.0) |
 
 ---
 
 ## CR-075 — Il runner come contenitore: cosa è installato, installa e disinstalla con le dipendenze, "installato su"
 
-**Stato:** 🚧 in corso · Issue #64
+**Stato:** ✅ rilasciata il 17/12/2026 (0.92.0) · Issue #64
 **Priorità:** Alta
 **Dipende da:** CR-054, CR-056, CR-057, CR-074
 **Piano:** Playbook #33, step 9
@@ -109,7 +109,7 @@ Da Agentico non si vedeva cosa c'è su un runner, né si poteva togliere: a ogni
 - [x] Dominio, server, client, pagine, i18n (en, it, de), `llms.txt`, CHANGELOG
 - [x] Test
 - [ ] Prova nello studio
-- [ ] Rilascio
+- [x] Rilascio 0.92.0
 
 ---
 

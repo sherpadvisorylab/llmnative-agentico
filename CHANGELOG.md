@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.92.0] - 2026-12-17
+
 ### Added
 
 - CR-075 (#64): what is installed on a runner. Its sheet in Connections lists the workflows, sub agents and tools of every
