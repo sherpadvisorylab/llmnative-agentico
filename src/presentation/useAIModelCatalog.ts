@@ -4,7 +4,7 @@
 // prima che l'orchestratore parta, non solo nei turni di follow-up.
 import { useEffect, useState } from 'react';
 import { readStoredModel, writeStoredModel } from './modelMemory';
-import { useAgenticoHarness } from './harnessContext';
+import { useAgenticoHarness, useCloudChat } from './harnessContext';
 import { getAIModelCatalog, useAIProviderRegistry } from '@llmnative/react';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import type { AIModelDescriptor, AIProviderAdapter } from '@llmnative/react';
@@ -37,6 +37,9 @@ export function useAIModelCatalog({ unfiltered = false }: { unfiltered?: boolean
     const [selectedModel, setSelectedModelState] = useState(readStoredModel);
     // CR-024: the models of the harness (a runner) are not in the catalog: one picked last is kept, never thrown away.
     const harness = useAgenticoHarness();
+    // What a chat starts with: the person's choice, else (CR-074) the organization's, when its chats are on the Cloud.
+    const cloudChat = useCloudChat();
+    const start = settings.defaultModel || cloudChat?.model;
     const harnessModels = harness?.models() ?? [];
     const harnessOffers = (id: string) => !!id && harnessModels.some((model) => model.value === id);
 
@@ -70,10 +73,10 @@ export function useAIModelCatalog({ unfiltered = false }: { unfiltered?: boolean
                 if (flat.some((m) => m.id === prev)) return prev;
                 // A model of the harness: kept; while the harness has not answered yet, remembered for when it does.
                 if (harnessOffers(prev)) return prev;
-                if (prev && !harness) return settings.defaultModel && flat.some((m) => m.id === settings.defaultModel) ? settings.defaultModel : '';
+                if (prev && !harness) return start && flat.some((m) => m.id === start) ? start : '';
                 if (prev) writeStoredModel('');
                 // CR-022: the model the settings start with, when it is in the catalog.
-                return settings.defaultModel && flat.some((m) => m.id === settings.defaultModel) ? settings.defaultModel : '';
+                return start && flat.some((m) => m.id === start) ? start : '';
             });
         }).catch((error) => {
             // BUG FISSATO: questo catch azzerava modelsByProvider SENZA loggare nulla — un
@@ -88,13 +91,13 @@ export function useAIModelCatalog({ unfiltered = false }: { unfiltered?: boolean
             .finally(() => { if (!cancelled) setModelsLoading(false); });
         return () => { cancelled = true; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [hasProviders, JSON.stringify(Object.keys(registry).sort()), settings.defaultModel]);
+    }, [hasProviders, JSON.stringify(Object.keys(registry).sort()), start]);
 
     // The harness answered: the model picked last comes back if it offers it and nothing else was picked meanwhile.
     const harnessKey = harnessModels.map((model) => model.value).join('|');
     useEffect(() => {
         const remembered = readStoredModel();
-        if (harnessOffers(remembered)) setSelectedModelState((prev) => (prev === remembered || !prev || prev === settings.defaultModel ? remembered : prev));
+        if (harnessOffers(remembered)) setSelectedModelState((prev) => (prev === remembered || !prev || prev === start ? remembered : prev));
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [harnessKey]);
 

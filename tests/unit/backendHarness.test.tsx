@@ -7,6 +7,7 @@ import { AgenticoProvider, agenticoTranslations, createAgenticoBackend, type Age
 import { BackendHarness, cachedHarnessModels } from '../../src/presentation/BackendHarness';
 import { AgenticoSettingsProvider, useAgenticoSettings } from '../../src/presentation/AgenticoSettingsContext';
 import type { AgenticoHarness } from '../../src/domain/harness';
+import type { CloudChat } from '../../src/presentation/harnessContext';
 import { defaultHarnessModel, projectChoice, withReasoning } from '../../src/backend/runnerHarness';
 
 // CR-026: the harness of the runner of the namespace reads its models once per backend, however often the host
@@ -128,6 +129,30 @@ describe('the models of the runner in the composer', () => {
         accounts = 1;
         act(() => settingsPanel!.close());
         await waitFor(() => expect(last()).toEqual(['runner:claude-code/sonnet']));
+    });
+
+    it('CR-074: with the chats of the organization on the Cloud none is offered, and the chat starts on its default; back on the runner they show', async () => {
+        let where: 'cloud' | undefined = 'cloud';
+        const backend = {
+            id: 'cloudy',
+            runner: () => ({ models: async () => providers(1) }),
+            runnerDefaults: { get: async () => ({}) },
+            me: async () => ({ ...(where ? { chat: { where, default: { model: 'openai/gpt-5', effort: 'high' } } } : {}), models: { chat: { effort: 'low' } } }),
+        } as unknown as AgenticoBackend;
+        const offered: Array<AgenticoHarness | null> = [];
+        const cloud: Array<CloudChat | null> = [];
+        // For the subagents of a project of the app, which have no model of the catalog.
+        const project: Array<AgenticoHarness | null> = [];
+        render(<I18nProvider><AgenticoSettingsProvider config={{ backend }}><BackendHarness backend={backend} onChange={(harness) => offered.push(harness)} onCloudChat={(chat) => cloud.push(chat)} onProjectHarness={(harness) => project.push(harness)} /></AgenticoSettingsProvider></I18nProvider>);
+        await waitFor(() => expect(cloud.at(-1)).toEqual({ model: 'openai/gpt-5', reasoning: 'low' }));
+        expect(offered.at(-1) ?? null).toBeNull();
+        expect(project.at(-1)?.models().map((model) => model.value)).toEqual(['runner:claude-code/sonnet']);
+        expect(cachedHarnessModels('cloudy')).toEqual([]);
+        where = undefined;
+        act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+        await waitFor(() => expect(offered.at(-1)?.models().map((model) => model.value)).toEqual(['runner:claude-code/sonnet']));
+        expect(cloud.at(-1)).toBeNull();
+        expect(project.at(-1)).toBeNull();
     });
 
     it('are read again when the person comes back to the tab', async () => {

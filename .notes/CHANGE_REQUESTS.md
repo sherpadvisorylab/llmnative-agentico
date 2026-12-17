@@ -79,8 +79,44 @@
 | [CR-071](https://github.com/sherpadvisorylab/llmnative-agentico/issues/56) | Il modello consigliato di un sotto agente dell'app | Media | CR-047, CR-060, CR-070 | ✅ rilasciata (0.88.0) |
 | [CR-072](https://github.com/sherpadvisorylab/llmnative-agentico/issues/58) | Le linee guida come pulsante di Da rivedere | Media | CR-036, CR-037, CR-063 | ✅ rilasciata (0.89.0) |
 | [CR-073](https://github.com/sherpadvisorylab/llmnative-agentico/issues/60) | La scheda del workflow: Controlla ora, eccezione come informazione, nuovo indirizzo seguito dall'app | Media | CR-057, CR-059 | ✅ rilasciata (0.90.0) |
+| [CR-074](https://github.com/sherpadvisorylab/llmnative-agentico/issues/62) | L'organizzazione sceglie dove si lavora: runner del background e della chat, modello e sforzo di default | Alta | CR-047, CR-057, CR-070 | 🔧 in corso |
 
 ---
+
+## CR-074 — L'organizzazione sceglie dove si lavora: runner del background e della chat, modello e sforzo di default
+
+**Stato:** 🔧 in corso · Issue #62
+**Priorità:** Alta
+**Dipende da:** CR-047, CR-057, CR-070
+**Piano:** Playbook #33, step 7
+
+### Motivazione
+Il runner si sceglieva progetto per progetto, mentre workflow, chiavi e abbonamenti sono dell'organizzazione: la
+pagina poteva mostrare un modello e il workflow usarne un altro.
+
+### Scope
+- Progetti raccolti nella scheda dell'organizzazione; il titolo apre le impostazioni con i due posti e i due default.
+- Background: un runner, mai il Cloud. Chat: come il background, un altro runner o il Cloud.
+- Via il `where` del progetto, con migrazione dei valori salvati.
+
+### Decisioni
+- Il default del background non ha un campo suo: è quello dell'organizzazione sul runner (`/v1/defaults`), l'unico che
+  un workflow legge quando parte. Impostarlo toglie il modello agli altri abbonamenti, perché vale il primo che ne ha uno.
+- Cambiare il runner del background con un workflow acceso è rifiutato: configurazione e indirizzi sono sul runner di
+  partenza. La chiave sul vecchio runner resta per le chat già iniziate.
+- Un progetto sul Cloud non porta la chat dell'organizzazione sul Cloud: la sua chat girava comunque sul runner, e
+  spostarla avrebbe speso chiavi API. Finisce tra le scelte da confermare.
+- La migrazione parte alla prima richiesta di un admin, che vede tutti i progetti; è ripetibile.
+- I workflow vanno solo sul runner del background. Sul runner delle chat vanno agenti e strumenti, ma la
+  configurazione degli strumenti (chiavi) va data lì a parte.
+- Un sotto agente con `modelProject` ha il modello del background. Gira sul runner delle chat, o su quello del
+  background se le chat sono sul Cloud; un modello che il runner delle chat non offre lascia il posto al default di lì.
+
+### Checklist
+- [x] Dominio, server, client, pagina, chat, i18n (en, it, de), `llms.txt`, CHANGELOG
+- [x] Test (Agentico e Playbook con la build locale)
+- [ ] Prova nello studio
+- [ ] Rilascio
 
 ## CR-073 — La scheda del workflow: Controlla ora, eccezione come informazione, nuovo indirizzo seguito dall'app
 

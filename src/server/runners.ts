@@ -69,6 +69,12 @@ export interface NamespaceRecord {
     chatAgentsOff?: string[];
     /** CR-042: the model and effort of the Cloud of the organization, for the chat and the agents whose model is not there. */
     cloudDefault?: RunnerDefault;
+    /** CR-074: where the chats go — a runner, or `cloud`; none: the runner of the background work (`runnerId`). */
+    chatWhere?: string;
+    /** CR-074: the model (`<provider>::<model>` on a runner, the id of the catalog on the Cloud) and effort of the chats. */
+    chatDefault?: RunnerDefault;
+    /** CR-074: the projects that had chosen another place (CR-047), said to the admin until they save. */
+    placesLeft?: Array<{ project: string; where: string }>;
 }
 
 /** How the chats of a namespace use a subscription of its runner (CR-030). */
@@ -421,7 +427,10 @@ export function createFleet(deps: FleetDeps) {
                 const keyId = namespace.runnerId === id ? namespace.runnerKeyId : namespace.keys?.[id];
                 if (keyId) await connectTo(record).then((runner) => runner.platform.revokeKey(namespace.id, keyId)).catch(() => false);
                 await secrets.delete(namespaceSecret(namespace.id, id));
-                const { runnerId, runnerKeyId, keys, ...rest } = namespace;
+                const { runnerId, runnerKeyId, keys, ...kept } = namespace;
+                // CR-074: the chats that went there follow the background work again.
+                const { chatWhere, chatDefault, ...others } = kept;
+                const rest = chatWhere === id ? others : kept;
                 // CR-047: a key made for a project put on this runner goes too.
                 const { [id]: _gone, ...otherKeys } = keys ?? {};
                 await records.put<NamespaceRecord>(NAMESPACES, {
@@ -430,7 +439,7 @@ export function createFleet(deps: FleetDeps) {
                     ...(Object.keys(otherKeys).length ? { keys: otherKeys } : {}),
                 });
             };
-            const uses = (namespace: NamespaceRecord) => namespace.runnerId === id || !!namespace.keys?.[id];
+            const uses = (namespace: NamespaceRecord) => namespace.runnerId === id || namespace.chatWhere === id || !!namespace.keys?.[id];
             if (viewer && !viewer.platform && (record.owners?.length ?? 0) > 1) {
                 const own = await namespaceRecord(viewer.namespace);
                 if (uses(own)) await release(own);
@@ -571,6 +580,8 @@ export function createFleet(deps: FleetDeps) {
             }
             const { [runnerId]: _now, ...keys } = current.keys ?? {};
             const { keys: _keys, ...rest } = current;
+            // CR-074: kept, the key on the runner before is known among the others (revoked when that runner goes).
+            if (options.keepBefore && current.runnerId && current.runnerId !== runnerId && current.runnerKeyId) keys[current.runnerId] = current.runnerKeyId;
             await records.put<NamespaceRecord>(NAMESPACES, { ...rest, runnerId, runnerKeyId: made.keyId, ...(Object.keys(keys).length ? { keys } : {}) });
         },
 

@@ -14,10 +14,10 @@
 // "riprova con questo markup") e il modello può invocare i tool dell'agente (getTools) con i
 // parametri che l'utente ha suggerito, invece di dover essere ririchiamato da zero dal
 // chiamante. Il loop tool_use → execute → continua è interamente interno a questo hook.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { parseAIModelRef, PromptUtils, useAIProviderRegistry } from '@llmnative/react';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
-import { useAgenticoHarness } from './harnessContext';
+import { AgenticoProjectHarnessContext, useAgenticoHarness, useCloudChat } from './harnessContext';
 import { createHarnessExecutor } from '../domain/harness';
 import { DEFAULT_EFFORT } from '../domain/projectModels';
 import type { AIAttachment, AIConversationTurn, AIModelDescriptor, AIProviderAdapter, AIToolResult } from '@llmnative/react';
@@ -375,7 +375,11 @@ export function useAgent<TParams, TContext, TResult>(
     const provider = ref ? registry[ref.provider] : null;
     // CR-024: an agent without an executor of its own runs on the harness of the host when the person picks one of
     // its models, next to the AI catalog: its brief, its tools (approvals, steps, cards) and its parsing.
-    const harness = useAgenticoHarness();
+    const chatHarness = useAgenticoHarness();
+    const projectHarness = useContext(AgenticoProjectHarnessContext);
+    // CR-074: with the chats on the Cloud, a subagent of a project of the app stays on the runner of the background.
+    const harness = chatHarness ?? (definition.modelProject ? projectHarness : null);
+    const cloudChat = useCloudChat();
     const harnessExecutor = useMemo(() => (harness && (!definition.executor || definition.executor.alongside) ? createHarnessExecutor(definition, harness, {
         labels: {
             approveQuestion: labelsRef.current.approveQuestion,
@@ -708,7 +712,7 @@ export function useAgent<TParams, TContext, TResult>(
         const turnRef = overrideModel ? parseAIModelRef(overrideModel) : ref;
         // CR-022: else how much the settings of Agentico say.
         // CR-065: the effort chosen for this chat comes first.
-        const level = chatReasoningRef.current ?? (turnRef && sessionRef.current ? executor?.catalogReasoning?.(sessionRef.current.params, turnRef.provider) : undefined) ?? settingsRef.current.reasoning;
+        const level = chatReasoningRef.current ?? (turnRef && sessionRef.current ? executor?.catalogReasoning?.(sessionRef.current.params, turnRef.provider) : undefined) ?? settingsRef.current.reasoning ?? cloudChat?.reasoning;
         // CR-070: else the end of the chain, as the settings show it (the framework sends it only to models that take it).
         const reasoning = { reasoning: level ?? DEFAULT_EFFORT };
         const session = sessionRef.current;

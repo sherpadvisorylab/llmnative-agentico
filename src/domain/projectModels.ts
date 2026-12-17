@@ -132,12 +132,14 @@ export const DEFAULT_EFFORT: AgentEffort = 'medium';
 
 /** #45: where the model (or the effort) of an agent of a project comes from; CR-070: `default`, the effort no level said. */
 export type AgentModelSource = 'project' | 'agent' | 'place' | 'default';
+/** CR-074: those of a chat: also `organization`, the default the organization gave its chats. */
+export type ChatModelSource = AgentModelSource | 'organization';
 
 /** #45: the model and the effort an agent of a project will use, and where each comes from (none: no model at all). */
-export interface ResolvedAgentModel {
+export interface ResolvedAgentModel<TSource = AgentModelSource> {
     model?: string;
     effort?: AgentEffort;
-    from: { model?: AgentModelSource; effort?: AgentModelSource };
+    from: { model?: TSource; effort?: TSource };
 }
 
 type ModelAndEffort = { model?: string; effort?: AgentEffort };
@@ -147,13 +149,16 @@ type ModelAndEffort = { model?: string; effort?: AgentEffort };
  * of where the project runs (its runner, or the Cloud). The effort follows the model: the project's when it set one,
  * else the one of the source that gave the model, else the first source that has one, else (CR-070) `DEFAULT_EFFORT`.
  */
-export function resolveAgentModel(sources: { project?: ModelAndEffort | null; agent?: ModelAndEffort | null; place?: ModelAndEffort | null }): ResolvedAgentModel {
-    const order: Array<[AgentModelSource, ModelAndEffort | null | undefined]> = [['project', sources.project], ['agent', sources.agent], ['place', sources.place]];
+export function resolveAgentModel(sources: { project?: ModelAndEffort | null; agent?: ModelAndEffort | null; place?: ModelAndEffort | null }): ResolvedAgentModel;
+/** CR-074: a chat has one more, before the place: the default the organization gave its chats. */
+export function resolveAgentModel(sources: { project?: ModelAndEffort | null; agent?: ModelAndEffort | null; organization?: ModelAndEffort | null; place?: ModelAndEffort | null }): ResolvedAgentModel<ChatModelSource>;
+export function resolveAgentModel(sources: { project?: ModelAndEffort | null; agent?: ModelAndEffort | null; organization?: ModelAndEffort | null; place?: ModelAndEffort | null }): ResolvedAgentModel<ChatModelSource> {
+    const order: Array<[ChatModelSource, ModelAndEffort | null | undefined]> = [['project', sources.project], ['agent', sources.agent], ['organization', sources.organization], ['place', sources.place]];
     const withModel = order.find(([, source]) => source?.model);
     const byProject = sources.project?.effort ? (['project', sources.project] as const) : undefined;
     const withEffort = byProject ?? (withModel?.[1]?.effort ? withModel : order.find(([, source]) => source?.effort));
     // CR-070: a model always runs with an effort — the end of the chain when no level says one.
-    const effort: [AgentModelSource, AgentEffort] | undefined = withEffort ? [withEffort[0], withEffort[1]!.effort!] : withModel ? ['default', DEFAULT_EFFORT] : undefined;
+    const effort: [ChatModelSource, AgentEffort] | undefined = withEffort ? [withEffort[0], withEffort[1]!.effort!] : withModel ? ['default', DEFAULT_EFFORT] : undefined;
     return {
         ...(withModel ? { model: withModel[1]!.model } : {}),
         ...(effort ? { effort: effort[1] } : {}),

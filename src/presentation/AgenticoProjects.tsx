@@ -1,14 +1,14 @@
-// CR-047 (prototype `projects` and `projectModal`): the projects of the organization in one table — where each runs,
-// the memory it writes and those it reads, its budget of the month, its activity of the last 30 days — and a click
-// opens the project: where it runs (a runner or the Cloud), the model and effort of its chat and of each agent, its
-// memories, its monthly budget with the thresholds of its alerts, and "Reset". The currency of the organization sits
-// above the table (the Budgets page is gone: the budgets are of the projects, the key limits in Connections).
+// CR-047 (prototype `projects` and `projectModal`): the projects of the organization — the memory each writes and those
+// it reads, its budget of the month, its activity of the last 30 days — and a click opens the project: the model and
+// effort of its chat and of each agent, its memories, its monthly budget with the thresholds of its alerts, "Reset".
+// CR-074: they are on the card of their organization, whose title opens where it works (`AgenticoOrganization.tsx`).
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActionButton,
     Alert,
     Autocomplete,
     Badge,
+    Card,
     DangerZone,
     DropdownSelect,
     Form,
@@ -21,7 +21,7 @@ import {
     interpolate,
 } from '@llmnative/react';
 import type { AgentBudgets } from '../domain/agentActivity';
-import { DEFAULT_EFFORT, resolveAgentModel, runnerDefaultModel, type AgentEffort, type AgentModelChoice, type AgentModelSource, type AgentProjectModels } from '../domain/projectModels';
+import { DEFAULT_EFFORT, resolveAgentModel, runnerDefaultModel, type AgentEffort, type AgentModelChoice, type AgentProjectModels, type ChatModelSource } from '../domain/projectModels';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import { CLOUD_PLACE, type MemoryPlace, type ProjectSettings } from '../domain/projectSettings';
 import type {
@@ -44,21 +44,12 @@ import { SaveFooter, useDirty } from './saveState';
 import { ModelEffortPicker, cloudModelName, cloudProviderLabel, useEffortLabel, type ModelEffortGroup, type ModelEffortValue } from './ModelEffortPicker';
 import { runnerProvider } from './AgenticoConnectionsSettings';
 import { getSubagentRegistry } from '../domain/subagentRegistry';
+import type { OrganizationPlace } from '../domain/organizationPlace';
+import { OrganizationModal, OrganizationSummary, placeModelName, type AgenticoPlace } from './AgenticoOrganization';
 
-/** Where a project may run: a runner of the organization, or the Cloud. */
-export type AgenticoPlace = {
-    id: string;
-    label: string;
-    icon: 'server' | 'cloud';
-    /** The providers there (with an account the organization may use). */
-    providers: string[];
-    /** Its default model and effort, with the name of the model. */
-    default: (ModelEffortValue & { label?: string }) | null;
-    /** The models there, for the chat. */
-    groups: ModelEffortGroup[];
-    /** #45: a runner that answered (its default is known, so a missing one is said). */
-    read?: boolean;
-};
+export type { AgenticoPlace } from './AgenticoOrganization';
+/** CR-074: the target of a link that opens the settings of the organization (`#agentico/projects/@organization`). */
+export const ORGANIZATION_TARGET = '@organization';
 
 const CHAT = 'chat';
 const READS_SPLIT = '|';
@@ -77,6 +68,20 @@ function runnerDefault(defaults: Record<string, AgenticoRunnerDefault>): Agentic
     return found ? { model: found.model!, label: found.label, ...(found.effort ? { reasoning: found.effort } : {}) } : null;
 }
 
+/** The models of the Cloud of the organization, as its chats name them. */
+async function readCloudModels(backend: AgenticoBackend, label: string): Promise<ModelEffortGroup[]> {
+    const store = backend.connections();
+    const snapshot = await store.load();
+    const groups = await Promise.all(snapshot.providers.map(async (provider) => ({
+        id: provider.id,
+        label: cloudLabel(provider.id),
+        icon: 'cloud',
+        where: { id: CLOUD_PLACE, label, icon: 'cloud' },
+        models: (await (store.models ? store.models(provider.id) : Promise.resolve([])).catch(() => [])).map((model) => ({ value: model.id, label: cloudModelName(model.label ?? model.id) })),
+    })));
+    return groups.filter((group) => group.models.length);
+}
+
 /** The projects of the organization, and the window of each. */
 export function AgenticoProjects({ backend, me, locale, onStack }: { backend: AgenticoBackend; me: AgenticoMe; locale?: string; onStack?: (open: boolean) => void }) {
     const t = useAgenticoI18n();
@@ -85,7 +90,9 @@ export function AgenticoProjects({ backend, me, locale, onStack }: { backend: Ag
     const [places, setPlaces] = useState<AgenticoProjectPlace[] | null>(null);
     const [projects, setProjects] = useState<AgenticoProject[]>([]);
     const [usable, setUsable] = useState<AgenticoUsable>({ runners: [], memories: [] });
-    const [organizationRunner, setOrganizationRunner] = useState<string | undefined>(undefined);
+    const [organization, setOrganization] = useState<OrganizationPlace | null>(null);
+    const [organizationOpen, setOrganizationOpen] = useState(false);
+    const [organizationName, setOrganizationName] = useState<string | undefined>(undefined);
     const [view, setView] = useState<AgenticoBudgetsView | null>(null);
     const [overview, setOverview] = useState<AgenticoActivityOverview | null>(null);
     const [where, setWhere] = useState<Record<string, AgenticoPlace>>({});
@@ -98,24 +105,33 @@ export function AgenticoProjects({ backend, me, locale, onStack }: { backend: Ag
     useEffect(() => {
         if (!target || target === followed || !places) return;
         setFollowed(target);
+        if (target === ORGANIZATION_TARGET) {
+            setOrganizationOpen(true);
+            return;
+        }
         const found = places.find((place) => place.project === target || place.key === target);
         if (found) setEditing(found.key);
     }, [target, followed, places]);
 
     const load = useCallback(async () => {
         try {
-            const [list, budgets, totals, cloudDefault, snapshot] = await Promise.all([
+            const [list, budgets, totals, cloudDefault, snapshot, at] = await Promise.all([
                 backend.projects.list(),
                 client ? client.budgets.get().catch(() => null) : Promise.resolve(null),
                 client ? client.overview().catch(() => null) : Promise.resolve(null),
                 backend.cloudDefault.get().catch(() => null),
                 backend.connections().load().catch(() => null),
+                backend.organization ? backend.organization.get() : Promise.resolve(null),
             ]);
             setPlaces(list.places ?? []);
             setProjects(list.projects ?? []);
             const reach = list.usable ?? { runners: [], memories: [] };
             setUsable(reach);
-            setOrganizationRunner(list.namespaces.find((row) => row.namespace === me.namespace)?.runner?.id);
+            const row = list.namespaces.find((item) => item.namespace === me.namespace);
+            setOrganizationName(row?.name);
+            // A backend written before CR-074 says only the runner of the organization.
+            const runnerId = row?.runner?.id;
+            setOrganization(at ?? { background: { ...(runnerId ? { runnerId } : {}), default: null }, chat: { ...(runnerId ? { where: runnerId } : {}), chosen: false, default: null, ownDefault: false } });
             setView(budgets);
             setOverview(totals);
             setError(null);
@@ -155,16 +171,80 @@ export function AgenticoProjects({ backend, me, locale, onStack }: { backend: Ag
         }
     }, [backend, client, me.namespace, t]);
     useEffect(() => { void load(); }, [load]);
-    useEffect(() => { onStack?.(editing !== null || currencyOpen); }, [editing, currencyOpen, onStack]);
+    useEffect(() => { onStack?.(editing !== null || currencyOpen || organizationOpen); }, [editing, currencyOpen, organizationOpen, onStack]);
 
     const currency = view?.budgets.currency;
-    // CR-047: a project that chose nowhere follows the runner the organization was put on before, if any; else it has none.
-    const defaultWhere = organizationRunner && usable.runners.some((runner) => runner.id === organizationRunner) ? organizationRunner : '';
-    const whereOf = (place: AgenticoProjectPlace) => (place.settings.where && (place.settings.where === CLOUD_PLACE || usable.runners.some((runner) => runner.id === place.settings.where)) ? place.settings.where : defaultWhere);
     const nameOf = (id: string) => projects.find((project) => project.id === id)?.name ?? id;
     const writeOf = (place: AgenticoProjectPlace) => place.settings.memory ?? place.memory;
     const rows = places ?? [];
     const open = rows.find((place) => place.key === editing) ?? null;
+    // CR-074: the runners the organization may use, then the Cloud.
+    const reach = [...usable.runners.map((runner) => where[runner.id]).filter((item): item is AgenticoPlace => Boolean(item)), ...(where[CLOUD_PLACE] ? [where[CLOUD_PLACE]] : [])];
+    const background = organization?.background.runnerId ? where[organization.background.runnerId] : undefined;
+    const chat = organization?.chat.where ? where[organization.chat.where] : undefined;
+    const title = organizationName ?? me.organization ?? me.app;
+    const onCloudModels = (groups: ModelEffortGroup[]) => setWhere((before) => (before[CLOUD_PLACE] ? { ...before, [CLOUD_PLACE]: { ...before[CLOUD_PLACE], groups } } : before));
+    const editable = Boolean(backend.organization);
+
+    const table = (
+        <Table
+            columns={[
+                { key: 'project', label: t.projectsColProject },
+                { key: 'memory', label: t.projectsColMemory },
+                { key: 'budget', label: t.projectsBudget },
+                { key: 'days', label: t.projectsCol30, className: 'text-right' },
+                { key: 'open', label: '' },
+            ]}
+            records={rows.map((place) => ({ _key: place.key }))}
+            onRowClick={(record) => setEditing(String(record._key))}
+            renderCell={(record, key) => {
+                const place = rows.find((item) => item.key === record._key)!;
+                const spent = view?.spend.projects[place.key] ?? 0;
+                const limit = view?.budgets.projects?.[place.key];
+                const pct = pctOf(spent, limit);
+                const runs = overview?.activity.byProject?.[place.project] ?? 0;
+                const review = overview?.review.byProject?.[place.project] ?? 0;
+                switch (key) {
+                    case 'project': return (
+                        <div>
+                            <div className="font-medium">{nameOf(place.project)}</div>
+                            <div className="font-mono text-xs text-muted-foreground">{place.key}</div>
+                        </div>
+                    );
+                    case 'memory': return (
+                        <div>
+                            <div className="font-mono text-xs">{writeOf(place).namespace}</div>
+                            <div className="text-xs text-muted-foreground">
+                                {place.settings.reads?.length ? <>{t.projectsReadsLine} <span className="font-mono">{place.settings.reads.map((item) => item.namespace).join(', ')}</span></> : t.projectsReadsNone}
+                            </div>
+                        </div>
+                    );
+                    case 'budget': return (
+                        <div className="w-40">
+                            <div className="flex items-baseline justify-between gap-2 text-xs">
+                                <b className="text-sm font-medium">{money(spent, locale, currency)}</b>
+                                <span className="text-muted-foreground">{limit === undefined ? t.projectsBudgetNone : interpolate(t.projectsBudgetOf, { limit: money(limit, locale, currency) })}</span>
+                            </div>
+                            {pct !== undefined && <Percentage value={Math.min(pct, 100)} appearance="bar" showText={false} variant={barVariant(pct)} />}
+                            {pct !== undefined && pct >= 100 && <div className="mt-1"><Badge variant="danger">{t.projectsBudgetAtLimit}</Badge></div>}
+                            {/* CR-069: its runs on a subscription at their cost of use, out of the budget. */}
+                            {view?.spend.subscription?.projects[place.key] ? (
+                                <div className="mt-1 text-xs text-muted-foreground" title={t.activitySubscriptionCost}>{interpolate(t.activityNotReal, { amount: money(view.spend.subscription.projects[place.key], locale, currency) })}</div>
+                            ) : null}
+                        </div>
+                    );
+                    case 'days': return (
+                        <div className="text-right text-xs text-muted-foreground">
+                            <div>{interpolate(t.projectsRuns, { count: String(runs) })}</div>
+                            <div>{review ? interpolate(t.projectsToReview, { count: String(review) }) : t.projectsNothingToReview}</div>
+                        </div>
+                    );
+                    case 'open': return <Icon name="chevron-right" size={16} className="text-muted-foreground" />;
+                    default: return null;
+                }
+            }}
+        />
+    );
 
     return (
         <div className="flex flex-col gap-4">
@@ -175,91 +255,58 @@ export function AgenticoProjects({ backend, me, locale, onStack }: { backend: Ag
                     <ActionButton variant="link" icon="coins" label={t.currencyTitle} onClick={() => setCurrencyOpen(true)} />
                 </div>
             )}
-            {places && rows.length === 0 && <p className="text-sm text-muted-foreground">{t.projectsNone}</p>}
-            {rows.length > 0 && (
-                <Table
-                    columns={[
-                        { key: 'project', label: t.projectsColProject },
-                        { key: 'where', label: t.projectsColWhere },
-                        { key: 'memory', label: t.projectsColMemory },
-                        { key: 'budget', label: t.projectsBudget },
-                        { key: 'days', label: t.projectsCol30, className: 'text-right' },
-                        { key: 'open', label: '' },
-                    ]}
-                    records={rows.map((place) => ({ _key: place.key }))}
-                    onRowClick={(record) => setEditing(String(record._key))}
-                    renderCell={(record, key) => {
-                        const place = rows.find((item) => item.key === record._key)!;
-                        const runsAt = where[whereOf(place)];
-                        const spent = view?.spend.projects[place.key] ?? 0;
-                        const limit = view?.budgets.projects?.[place.key];
-                        const pct = pctOf(spent, limit);
-                        const runs = overview?.activity.byProject?.[place.project] ?? 0;
-                        const review = overview?.review.byProject?.[place.project] ?? 0;
-                        switch (key) {
-                            case 'project': return (
-                                <div>
-                                    <div className="font-medium">{nameOf(place.project)}</div>
-                                    <div className="font-mono text-xs text-muted-foreground">{place.key}</div>
-                                </div>
-                            );
-                            case 'where': return (
-                                <div>
-                                    {!runsAt && !whereOf(place) ? <div className="flex items-center gap-1.5 text-warning"><Icon name="circle-alert" size={14} />{t.projectsWhereNone}</div> : (
-                                        <div className="flex items-center gap-1.5"><Icon name={runsAt?.icon ?? 'server'} size={14} className="text-primary" />{runsAt?.label ?? '…'}</div>
-                                    )}
-                                    {runsAt?.default && <div className="text-xs text-muted-foreground">{interpolate(t.projectsDefaultLine, { model: runsAt.default.label ?? runsAt.default.model ?? '', effort: effortLabel(runsAt.default.reasoning ?? DEFAULT_EFFORT) })}</div>}
-                                </div>
-                            );
-                            case 'memory': return (
-                                <div>
-                                    <div className="font-mono text-xs">{writeOf(place).namespace}</div>
-                                    <div className="text-xs text-muted-foreground">
-                                        {place.settings.reads?.length ? <>{t.projectsReadsLine} <span className="font-mono">{place.settings.reads.map((item) => item.namespace).join(', ')}</span></> : t.projectsReadsNone}
-                                    </div>
-                                </div>
-                            );
-                            case 'budget': return (
-                                <div className="w-40">
-                                    <div className="flex items-baseline justify-between gap-2 text-xs">
-                                        <b className="text-sm font-medium">{money(spent, locale, currency)}</b>
-                                        <span className="text-muted-foreground">{limit === undefined ? t.projectsBudgetNone : interpolate(t.projectsBudgetOf, { limit: money(limit, locale, currency) })}</span>
-                                    </div>
-                                    {pct !== undefined && <Percentage value={Math.min(pct, 100)} appearance="bar" showText={false} variant={barVariant(pct)} />}
-                                    {pct !== undefined && pct >= 100 && <div className="mt-1"><Badge variant="danger">{t.projectsBudgetAtLimit}</Badge></div>}
-                                    {/* CR-069: its runs on a subscription at their cost of use, out of the budget. */}
-                                    {view?.spend.subscription?.projects[place.key] ? (
-                                        <div className="mt-1 text-xs text-muted-foreground" title={t.activitySubscriptionCost}>{interpolate(t.activityNotReal, { amount: money(view.spend.subscription.projects[place.key], locale, currency) })}</div>
-                                    ) : null}
-                                </div>
-                            );
-                            case 'days': return (
-                                <div className="text-right text-xs text-muted-foreground">
-                                    <div>{interpolate(t.projectsRuns, { count: String(runs) })}</div>
-                                    <div>{review ? interpolate(t.projectsToReview, { count: String(review) }) : t.projectsNothingToReview}</div>
-                                </div>
-                            );
-                            case 'open': return <Icon name="chevron-right" size={16} className="text-muted-foreground" />;
-                            default: return null;
-                        }
-                    }}
-                />
+            {places && organization && (
+                <Card
+                    header={(
+                        <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                            {editable
+                                ? <ActionButton variant="link" icon="building-2" label={title} title={t.organizationTitle} onClick={() => setOrganizationOpen(true)} />
+                                : <span className="font-medium">{title}</span>}
+                        </span>
+                    )}
+                >
+                    <div className="flex flex-col gap-4">
+                        <OrganizationSummary place={organization} places={where} />
+                        {organization.left && organization.left.length > 0 && (
+                            <Alert variant="warning">
+                                <span className="flex flex-wrap items-center justify-between gap-2">
+                                    <span>{t.organizationLeft}</span>
+                                    <ActionButton variant="link" icon="settings" label={t.organizationTitle} onClick={() => setOrganizationOpen(true)} />
+                                </span>
+                            </Alert>
+                        )}
+                        {rows.length > 0 ? table : <p className="text-sm text-muted-foreground">{t.projectsNone}</p>}
+                    </div>
+                </Card>
             )}
 
+            {organizationOpen && organization && editable && (
+                <OrganizationModal
+                    backend={backend}
+                    name={title}
+                    place={organization}
+                    places={reach}
+                    projectName={(key) => nameOf(key.slice(key.lastIndexOf('/') + 1))}
+                    onOpen={() => { void readCloudModels(backend, t.cloudTitle).then(onCloudModels, () => undefined); }}
+                    onClose={(saved) => { setOrganizationOpen(false); if (saved) void load(); }}
+                />
+            )}
             {open && (
                 <AgenticoProjectModal
                     backend={backend}
                     client={client}
                     place={open}
                     name={nameOf(open.project)}
-                    places={[...usable.runners.map((runner) => where[runner.id]).filter((item): item is AgenticoPlace => Boolean(item)), ...(where[CLOUD_PLACE] ? [where[CLOUD_PLACE]] : [])]}
-                    current={whereOf(open)}
-                    defaultWhere={defaultWhere}
+                    {...(where[CLOUD_PLACE] ? { cloud: where[CLOUD_PLACE] } : {})}
+                    {...(background ? { background } : {})}
+                    {...(chat ? { chat } : {})}
+                    chatDefault={organization?.chat.ownDefault ? organization.chat.default : null}
+                    {...(editable ? { onOrganization: () => { setEditing(null); setOrganizationOpen(true); } } : {})}
                     memories={usable.memories}
                     view={view}
                     runs={overview?.activity.byProject?.[open.project] ?? 0}
                     {...(locale ? { locale } : {})}
-                    onCloudModels={(groups) => setWhere((before) => (before[CLOUD_PLACE] ? { ...before, [CLOUD_PLACE]: { ...before[CLOUD_PLACE], groups } } : before))}
+                    onCloudModels={onCloudModels}
                     onClose={(saved) => { setEditing(null); if (saved) void load(); }}
                 />
             )}
@@ -276,30 +323,31 @@ export function AgenticoProjects({ backend, me, locale, onStack }: { backend: Ag
 
 /** One row of the models: the chat, or an agent. */
 /** CR-070: the levels under the project that give a row its model and effort (the agent's default, where it runs). */
-type RowSources = { agent?: { model?: string; effort?: AgentEffort }; place?: { model?: string; effort?: AgentEffort }; where: string };
+type RowSources = { agent?: { model?: string; effort?: AgentEffort }; organization?: { model?: string; effort?: AgentEffort }; place?: { model?: string; effort?: AgentEffort }; where: string };
 type ModelRow = { id: string; label: string; icon: string; groups: ModelEffortGroup[]; fallback: { value: ModelEffortValue & { label?: string }; origin: string } | null; sources: RowSources };
 
 /** The window of a project (prototype `projectModal`). Save writes what changed; Reset goes back to the defaults. */
-function AgenticoProjectModal({ backend, client, place, name, places, current, defaultWhere, memories, view, runs, locale, onCloudModels, onClose }: {
+function AgenticoProjectModal({ backend, client, place, name, cloud, background, chat, chatDefault, memories, view, runs, locale, onOrganization, onCloudModels, onClose }: {
     backend: AgenticoBackend;
     client: AgenticoActivityClient | null;
     place: AgenticoProjectPlace;
     name: string;
-    places: AgenticoPlace[];
-    current: string;
-    defaultWhere: string;
+    cloud?: AgenticoPlace;
+    /** CR-074: the runner of the background work, and where the chats go, with the default the organization gave them. */
+    background?: AgenticoPlace;
+    chat?: AgenticoPlace;
+    chatDefault: OrganizationPlace['chat']['default'];
     memories: AgenticoMemory[];
     view: AgenticoBudgetsView | null;
     runs: number;
     locale?: string;
+    onOrganization?: () => void;
     onCloudModels: (groups: ModelEffortGroup[]) => void;
     onClose: (saved: boolean) => void;
 }) {
     const t = useAgenticoI18n();
     const effortLabel = useEffortLabel();
-    const panel = useAgenticoSettings();
     const currency = view?.budgets.currency;
-    const [chosen, setChosen] = useState(current);
     const [models, setModels] = useState<AgentProjectModels | null>(client?.models ? null : {});
     const [cards, setCards] = useState<AgenticoAgentCard[]>([]);
     const [namespaces, setNamespaces] = useState<Array<{ memory: AgenticoMemory; namespace: string }>>([]);
@@ -313,8 +361,7 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
     const ownThresholds = view?.budgets.projectThresholds?.[place.key] ?? [];
     const [thresholds, setThresholds] = useState<string[]>(ownThresholds.map(String));
     // Save only once something changed (the models are read first).
-    const projectDirty = useDirty({ chosen, models, writeKey, reads, limitText, thresholds }, models !== null);
-    const cloud = places.find((item) => item.id === CLOUD_PLACE);
+    const projectDirty = useDirty({ models, writeKey, reads, limitText, thresholds }, models !== null);
 
     useEffect(() => {
         let live = true;
@@ -328,43 +375,44 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
         // The namespaces of each memory, for the memory it writes and those it reads.
         Promise.all(memories.map((memory) => backend.memories.namespaces(memory.id).then((list) => list.map((item) => ({ memory, namespace: item.namespace })), () => [])))
             .then((read) => { if (live) setNamespaces(read.flat()); });
-        // The models of the Cloud (for the agents, and for the chat of a project on the Cloud).
-        const store = backend.connections();
-        store.load().then(async (snapshot) => {
-            const groups = await Promise.all(snapshot.providers.map(async (provider) => ({
-                id: provider.id,
-                label: cloudLabel(provider.id),
-                icon: 'cloud',
-                where: { id: CLOUD_PLACE, label: t.cloudTitle, icon: 'cloud' },
-                models: (await (store.models ? store.models(provider.id) : Promise.resolve([])).catch(() => [])).map((model) => ({ value: model.id, label: cloudModelName(model.label ?? model.id) })),
-            })));
-            if (live) onCloudModels(groups.filter((group) => group.models.length));
-        }, () => undefined);
+        // The models of the Cloud (for the agents, and for the chats on the Cloud).
+        void readCloudModels(backend, t.cloudTitle).then((groups) => { if (live) onCloudModels(groups); }, () => undefined);
         return () => { live = false; };
         // Read once, when the window opens.
     }, []);
 
-    const at = places.find((item) => item.id === chosen);
-    const whereLabel = at?.label ?? chosen;
     // The agents run with the keys of the Cloud: their models are `provider/model`.
     const agentGroups: ModelEffortGroup[] = (cloud?.groups ?? []).map((group) => ({ ...group, models: group.models.map((model) => ({ value: `${group.id}/${cloudModelName(model.value)}`, label: model.label ?? cloudModelName(model.value) })) }));
-    const placeFallback = at?.default ? { value: at.default, origin: interpolate(t.projectsOriginPlace, { where: whereLabel }) } : null;
     const levelOf = (value: ModelEffortValue | undefined) => (value ? { ...(value.model ? { model: value.model } : {}), ...(value.reasoning ? { effort: value.reasoning } : {}) } : undefined);
-    const placeSources: RowSources = { ...(at?.default ? { place: levelOf(at.default)! } : {}), where: whereLabel };
-    // The subagents of the app run where the chat runs (the harness of the runner); the agents on the server of
-    // Agentico run with the keys of the Cloud.
+    type Under = Pick<ModelRow, 'groups' | 'fallback' | 'sources'>;
+    const under = (at: AgenticoPlace | undefined): Under => ({
+        groups: at?.groups ?? [],
+        fallback: at?.default ? { value: at.default, origin: interpolate(t.projectsOriginPlace, { where: at.label }) } : null,
+        sources: { ...(at?.default ? { place: levelOf(at.default)! } : {}), where: at?.label ?? '' },
+    });
+    const inBackground = under(background);
+    // CR-074: the chats start with the default the organization gave them, else with the one of where they go.
+    const there = under(chat);
+    const inChat: Under = {
+        ...there,
+        fallback: chatDefault?.model ? { value: { model: chatDefault.model, label: placeModelName(chatDefault.model), ...(chatDefault.effort ? { reasoning: chatDefault.effort } : {}) }, origin: t.projectsOriginOrganization } : there.fallback,
+        sources: { ...there.sources, ...(chatDefault ? { organization: chatDefault } : {}) },
+    };
+    // A subagent of a project of the app works in the background too (CR-061: it is resolved there); another runs in the
+    // chat. The agents on the server of Agentico run with the keys of the Cloud.
     const subagents = getSubagentRegistry().filter((manifest) => !cards.some((card) => card.id === manifest.id));
     const rows: ModelRow[] = [
-        { id: CHAT, label: t.projectsChatRow, icon: 'message-square', groups: at?.groups ?? [], fallback: placeFallback, sources: placeSources },
+        { id: CHAT, label: t.projectsChatRow, icon: 'message-square', ...inChat },
         // CR-071: a subagent the app recommends a model for has it as the default of the agent, before where it runs.
         ...subagents.map((manifest): ModelRow => {
             const own = manifest.defaults;
+            const runs = manifest.definition.modelProject ? inBackground : inChat;
             return {
-                id: manifest.id, label: manifest.label, icon: manifest.icon || 'bot', groups: at?.groups ?? [],
+                id: manifest.id, label: manifest.label, icon: manifest.icon || 'bot', groups: runs.groups,
                 fallback: own?.model
                     ? { value: { model: own.model, label: own.model.split('::')[1] ?? own.model, ...(own.effort ? { reasoning: own.effort } : {}) }, origin: t.projectsOriginAgent }
-                    : placeFallback,
-                sources: { ...placeSources, ...(own ? { agent: { ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}) } } : {}) },
+                    : runs.fallback,
+                sources: { ...runs.sources, ...(own ? { agent: { ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}) } } : {}) },
             };
         }),
         ...cards.map((card): ModelRow => ({
@@ -439,8 +487,6 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
         }
         const defaultWrite = place.memory.memoryId ? placeKey(place.memory as MemoryPlace) : '';
         const settings: ProjectSettings = {
-            // A place chosen is kept; one only followed (the organization's, untouched) is not written.
-            ...(chosen && (place.settings.where || chosen !== current) ? { where: chosen } : {}),
             ...(writeKey && writeKey !== defaultWrite ? { memory: placeOfKey(writeKey) } : {}),
             ...(reads.length ? { reads: reads.filter((key) => key !== writeKey).map(placeOfKey) } : {}),
         };
@@ -493,41 +539,15 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
         >
             <div className="flex flex-col gap-6">
                 {error && <Alert variant="danger">{error}</Alert>}
-                <section className="flex flex-col gap-2" aria-label={t.projectsColWhere}>
-                    <span className="flex items-center gap-1.5 text-sm font-medium"><Icon name="server" size={16} className="text-primary" />{t.projectsColWhere}</span>
-                    <div className="grid gap-2 sm:grid-cols-3">
-                        {places.map((item) => {
-                            const on = item.id === chosen;
-                            return (
-                                <button
-                                    key={item.id}
-                                    type="button"
-                                    aria-pressed={on}
-                                    onClick={() => setChosen(item.id)}
-                                    className={`flex flex-col gap-1 rounded-lg border p-3 text-left ${on ? 'border-primary bg-primary/5 ring-1 ring-primary' : 'border-border bg-card hover:bg-muted/40'}`}
-                                >
-                                    <span className="flex items-center gap-1.5 text-sm font-semibold">
-                                        <Icon name={item.icon} size={16} className="text-primary" />
-                                        <span className="truncate">{item.label}</span>
-                                        {item.id === current && <span className="ml-auto text-xs font-normal text-muted-foreground">{t.projectsCurrent}</span>}
-                                    </span>
-                                    <span className="text-xs text-muted-foreground">{item.providers.join(' · ') || t.projectsNoProviders}</span>
-                                    {item.default && <span className="text-xs">{interpolate(t.projectsDefaultLine, { model: item.default.label ?? item.default.model ?? '', effort: effortLabel(item.default.reasoning ?? DEFAULT_EFFORT) })}</span>}
-                                </button>
-                            );
-                        })}
-                    </div>
-                    {chosen === CLOUD_PLACE && <p className="text-xs text-muted-foreground">{t.projectsCloudHelp}</p>}
-                    {/* #45: a runner without a default leaves the agents without a model of their own with none. */}
-                    {chosen && chosen !== CLOUD_PLACE && at?.read && !at.default && (
-                        <Alert variant="warning">
-                            <span className="flex flex-wrap items-center justify-between gap-2">
-                                <span>{interpolate(t.projectsPlaceNoDefault, { where: whereLabel })}</span>
-                                <ActionButton variant="link" icon="settings" label={t.projectsSetPlaceDefault} onClick={() => panel.open('connections')} />
-                            </span>
-                        </Alert>
-                    )}
-                </section>
+                {/* #45: a runner without a default leaves the agents without a model of their own with none. */}
+                {background?.read && !background.default && (
+                    <Alert variant="warning">
+                        <span className="flex flex-wrap items-center justify-between gap-2">
+                            <span>{interpolate(t.projectsPlaceNoDefault, { where: background.label })}</span>
+                            {onOrganization && <ActionButton variant="link" icon="settings" label={t.projectsSetPlaceDefault} onClick={onOrganization} />}
+                        </span>
+                    </Alert>
+                )}
 
                 {models && (
                     <section className="flex flex-col gap-2" aria-label={t.projectsModelsTitle}>
@@ -539,10 +559,10 @@ function AgenticoProjectModal({ backend, client, place, name, places, current, d
                                 const picked = Boolean(own.model || own.effort);
                                 // #45: what the agent will use when the project chose no model — the model of the default; CR-070:
                                 // with the effort resolved along the chain (the project, the agent, where it runs, else medium).
-                                const resolved = resolveAgentModel({ project: { ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}) }, ...(row.sources.agent ? { agent: row.sources.agent } : {}), ...(row.sources.place ? { place: row.sources.place } : {}) });
+                                const resolved = resolveAgentModel({ project: { ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}) }, ...(row.sources.agent ? { agent: row.sources.agent } : {}), ...(row.sources.organization ? { organization: row.sources.organization } : {}), ...(row.sources.place ? { place: row.sources.place } : {}) });
                                 const fallbackLabel = row.fallback ? `${row.fallback.value.label ?? row.fallback.value.model} · ${effortLabel(resolved.effort ?? DEFAULT_EFFORT)}` : t.projectsNoModel;
                                 const noModel = !own.model && !row.fallback;
-                                const sourceLabel = (source: AgentModelSource | undefined) => (source === 'project' ? t.projectsOriginProject : source === 'agent' ? t.projectsOriginAgent : source === 'place' ? interpolate(t.projectsOriginPlace, { where: row.sources.where }) : t.projectsEffortEnd);
+                                const sourceLabel = (source: ChatModelSource | undefined) => (source === 'project' ? t.projectsOriginProject : source === 'agent' ? t.projectsOriginAgent : source === 'organization' ? t.projectsOriginOrganization : source === 'place' ? interpolate(t.projectsOriginPlace, { where: row.sources.where }) : t.projectsEffortEnd);
                                 // CR-070: where the effort comes from, when not from where the model does.
                                 const effortFrom = resolved.from.effort && resolved.from.effort !== resolved.from.model ? ` · ${interpolate(t.projectsEffortFrom, { source: sourceLabel(resolved.from.effort) })}` : '';
                                 return (

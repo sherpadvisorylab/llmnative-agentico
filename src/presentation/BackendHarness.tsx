@@ -5,12 +5,13 @@
 // comes back to the tab; with `backend.id` the ones read last are shown at once, before the runner answers.
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { interpolate } from '@llmnative/react';
-import type { AgenticoBackend } from '../backend/agenticoBackend';
+import type { AgenticoBackend, AgenticoMe } from '../backend/agenticoBackend';
 import { createRunnerHarness } from '../backend/runnerHarness';
 import type { AgentExecutorModel } from '../domain/agentDefinition';
 import type { AgenticoHarness } from '../domain/harness';
 import { useAgenticoI18n } from '../i18n';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
+import type { CloudChat } from './harnessContext';
 
 const storageKey = (id: string) => `agentico.harness.models.${id}`;
 
@@ -35,31 +36,51 @@ function keepHarnessModels(id: string | undefined, models: AgentExecutorModel[])
     }
 }
 
-export function BackendHarness({ backend, onChange }: { backend: AgenticoBackend; onChange: (harness: AgenticoHarness | null) => void }) {
+/** CR-074: what the chats on the Cloud start with: the project's choice, else the organization's; null on a runner. */
+function cloudChatOf(me: AgenticoMe | null): CloudChat | null {
+    if (me?.chat?.where !== 'cloud') return null;
+    const project = me.models?.chat;
+    const model = project?.model ?? me.chat.default?.model;
+    const reasoning = project?.effort ?? me.chat.default?.effort;
+    return { ...(model ? { model } : {}), ...(reasoning ? { reasoning } : {}) };
+}
+
+export function BackendHarness({ backend, onChange, onCloudChat, onProjectHarness }: { backend: AgenticoBackend; onChange: (harness: AgenticoHarness | null) => void; onCloudChat?: (chat: CloudChat | null) => void; onProjectHarness?: (harness: AgenticoHarness | null) => void }) {
     const t = useAgenticoI18n();
     const { isOpen } = useAgenticoSettings();
     // The texts are read when used: the harness follows the backend only, never a new render of the host.
     const texts = useRef(t);
     texts.current = t;
+    // Who the person is, read once with the models of the runner.
+    const mine = useRef<Promise<AgenticoMe> | null>(null);
     const harness = useMemo(() => createRunnerHarness(backend.runner(), {
         group: (provider) => interpolate(texts.current.harnessGroup, { provider }),
         noCredit: (at) => interpolate(texts.current.harnessNoCredit, { at }),
         get noProvider() { return texts.current.harnessNoProvider; },
         get noRunner() { return texts.current.harnessNoRunner; },
         failed: (code) => interpolate(texts.current.harnessFailed, { code }),
-    }, cachedHarnessModels(backend.id), () => backend.runnerDefaults.get(), () => backend.runnerAccountNames(), () => backend.me().then((me) => me.models),
+    }, cachedHarnessModels(backend.id), () => backend.runnerDefaults.get('chat'), () => backend.runnerAccountNames(), () => (mine.current ?? backend.me()).then((me) => me.models),
     // CR-061: an agent of a project of the app follows what Agentico resolves for that project.
     backend.projects?.resolve ? (project, agent) => backend.projects!.resolve!(project, [{ id: agent }]).then((read) => read.agents[agent]) : undefined), [backend]);
-    const offer = useCallback((models: AgentExecutorModel[]) => {
-        onChange(models.length ? { ...harness, models: () => models, defaultModel: harness.defaultModel, choiceFor: harness.choiceFor, ...(harness.resolveFor ? { resolveFor: harness.resolveFor } : {}) } : null);
-    }, [harness, onChange]);
-    const read = useCallback(() => harness.refresh().then(
-        (models) => {
-            keepHarnessModels(backend.id, models);
-            return models;
-        },
-        () => [] as AgentExecutorModel[],
-    ), [harness, backend.id]);
+    const given = useCallback((models: AgentExecutorModel[]): AgenticoHarness | null => (
+        models.length ? { ...harness, models: () => models, defaultModel: harness.defaultModel, choiceFor: harness.choiceFor, ...(harness.resolveFor ? { resolveFor: harness.resolveFor } : {}) } : null
+    ), [harness]);
+    const offer = useCallback((models: AgentExecutorModel[]) => onChange(given(models)), [given, onChange]);
+    const read = useCallback(async () => {
+        const asked = Promise.resolve().then(() => backend.me());
+        mine.current = asked;
+        const [models, me] = await Promise.all([harness.refresh().catch(() => null), asked.catch(() => null)]);
+        // CR-074: the organization has its chats on the Cloud: no model of the runner is offered to them.
+        const cloud = cloudChatOf(me);
+        onCloudChat?.(cloud);
+        onProjectHarness?.(cloud ? given(models ?? []) : null);
+        if (cloud) {
+            keepHarnessModels(backend.id, []);
+            return [] as AgentExecutorModel[];
+        }
+        if (models) keepHarnessModels(backend.id, models);
+        return models ?? [];
+    }, [harness, backend, given, onCloudChat, onProjectHarness]);
 
     useEffect(() => {
         let current = true;

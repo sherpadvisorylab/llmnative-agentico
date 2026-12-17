@@ -165,8 +165,9 @@ describe('the panel in groups (CR-037)', () => {
         const dialog = await screen.findByRole('dialog');
         const row = (await within(dialog).findByText('acme/crm')).closest('tr')!;
         expect(within(row).getByText('CRM')).toBeInTheDocument();
-        // No runner given to the organization nor chosen by the project: it has to choose one.
-        expect(within(row).getByText('To choose')).toBeInTheDocument();
+        // CR-074: where it works is of the organization, on its card: no runner given yet.
+        expect(within(row).queryByText('To choose')).toBeNull();
+        expect(within(dialog).getAllByText('To choose')).toHaveLength(2);
         expect(within(row).getByText('acme:crm')).toBeInTheDocument();
         expect(within(row).getByText('none read-only')).toBeInTheDocument();
         expect(within(row).getByText('€0.002')).toBeInTheDocument();
@@ -176,14 +177,33 @@ describe('the panel in groups (CR-037)', () => {
 
         fireEvent.click(within(row).getByText('CRM'));
         const editor = await screen.findByRole('dialog', { name: 'CRM' });
-        expect(within(editor).getByRole('button', { name: /Cloud/, pressed: false })).toBeInTheDocument();
-        expect(within(editor).queryByText('current')).toBeNull();
+        expect(within(editor).queryByRole('button', { name: /Cloud/, pressed: false })).toBeNull();
         fireEvent.change(within(editor).getByLabelText(/Monthly budget \(EUR\)/), { target: { value: '10' } });
         expect(within(editor).getByText('This month €0.002 of €10.00')).toBeInTheDocument();
         await act(async () => { fireEvent.click(within(editor).getByRole('button', { name: 'Save' })); });
 
         await waitFor(async () => expect((await backend.activity!.budgets.get()).budgets).toMatchObject({ projects: { 'acme/crm': 20 }, currency: { code: 'EUR', perUsd: 0.5 } }));
         expect(await within(dialog).findByText('of €10.00')).toBeInTheDocument();
+    });
+
+    it('CR-074: the card of the organization opens where it works; the Cloud is offered to the chats only', async () => {
+        const { backend, as } = await setup(ADMIN);
+        renderPanel(backend, 'projects');
+        fireEvent.click(screen.getByText('open'));
+        const dialog = await screen.findByRole('dialog');
+        fireEvent.click(await within(dialog).findByRole('button', { name: 'acme' }));
+        const editor = await screen.findByRole('dialog', { name: 'acme' });
+        const background = within(editor).getByRole('region', { name: 'Background work' });
+        const chats = within(editor).getByRole('region', { name: 'Chats' });
+        expect(within(background).queryByRole('button', { name: /Cloud/ })).toBeNull();
+        expect(within(chats).getByRole('button', { name: /Same as the background/, pressed: true })).toBeInTheDocument();
+        fireEvent.click(within(chats).getByRole('button', { name: /^Cloud/ }));
+        expect(within(chats).getByText(/paid by use/)).toBeInTheDocument();
+        await act(async () => { fireEvent.click(within(editor).getByRole('button', { name: 'Save' })); });
+        await waitFor(async () => expect((await backend.organization!.get()).chat).toMatchObject({ where: 'cloud', chosen: true }));
+        await waitFor(() => expect(within(dialog).getAllByText('To choose')).toHaveLength(1));
+        as(MEMBER);
+        await expect(backend.organization!.set({ chat: { where: null } })).rejects.toMatchObject({ status: 403 });
     });
 
     it('Projects (CR-047): each model row says where its model comes from; "Back to the default" keeps the rest of the row', async () => {

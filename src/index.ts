@@ -47,7 +47,7 @@ export type { AgentAttempt, AgentCaller, AgentPaidBy, AgentRun, AgentRunContext,
 export { isRunSettled } from './domain/agentRun';
 export { dayOf, fallbackRates, inputSimilarity, learningScope, monthOf, monthlySpend, paidByKey, pickExamples, priceOf, projectBudgetKey, runCost, withSubscriptionCost, type SubscriptionSpend } from './domain/agentActivity';
 export { DEFAULT_EFFORT, checkModelChoice, cleanProjectModels, resolveAgentModel, resolveModelChoice, runnerDefaultModel } from './domain/projectModels';
-export type { AgentEffort, AgentModelChoice, AgentModelField, AgentModelOrigin, AgentProjectModels, ResolvedAgentModel, AgentModelSource, ResolvedModelChoice } from './domain/projectModels';
+export type { AgentEffort, AgentModelChoice, AgentModelField, AgentModelOrigin, AgentProjectModels, ResolvedAgentModel, AgentModelSource, ChatModelSource, ResolvedModelChoice } from './domain/projectModels';
 export { cleanProjectSettings, CLOUD_PLACE } from './domain/projectSettings';
 export type { MemoryPlace, ProjectSettings } from './domain/projectSettings';
 export type { AgentActivity, AgentAlert, AgentAlertKind, AgentBudgets, AgentCorrection, AgentGuidelines, AgentModelPrice, AgentPricing, AgentProposal, AgentProposalStatus, AgentReview, AgentReviewStatus } from './domain/agentActivity';
@@ -176,7 +176,8 @@ export {
 export { useAgenticoHarness } from './presentation/harnessContext';
 // CR-036: the views of the activity log, the review queue and the overview
 export { AgenticoActivityView, AgenticoReviewQueue, AgenticoOverview } from './presentation/AgenticoActivity';
-export { AgenticoProjects, type AgenticoPlace } from './presentation/AgenticoProjects';
+export { AgenticoProjects, ORGANIZATION_TARGET, type AgenticoPlace } from './presentation/AgenticoProjects';
+export type { OrganizationPlace, OrganizationPlacePatch, PlaceDefault } from './domain/organizationPlace';
 // CR-065: the grouped model picker, for the apps (a pill, a form field, the groups of the Cloud).
 export { ModelEffortPicker, ModelEffortPill, ModelEffortField, ModelEffortFormField, SEARCH_FROM, useEffortLabel, cloudModelGroups, useCloudModelGroups, cloudProviderLabel, cloudModelName, type ModelEffortPickerProps, type ModelEffortGroup, type ModelEffortModel, type ModelEffortWhere, type ModelEffortValue, type AgenticoEffort, type CloudModelGroupsOptions } from './presentation/ModelEffortPicker';
 export { ChatModelPicker, chatModelGroups } from './presentation/ChatModelPicker';

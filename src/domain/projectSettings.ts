@@ -1,4 +1,4 @@
-// CR-047: where a project works — the runner its chat goes to (or the Cloud), the memory it reads and writes, and the
+// CR-047: the memory a project reads and writes, and the
 // memories it only reads. Kept by Agentico under the key of the project (`organization/project`, as its budget and
 // its models). What a project does not say comes from its organization: its runner, its memory and its namespace.
 
@@ -10,7 +10,7 @@ export interface MemoryPlace {
 
 /** The settings of a project; every field is optional (absent: the organization decides). */
 export interface ProjectSettings {
-    /** The runner the chat of the project goes to, or `cloud` (no runner of its own: the one of the organization). */
+    /** @deprecated CR-074: the organization chooses where its work runs; read and ignored, never saved. */
     where?: string;
     /** The namespace the project reads and writes. */
     memory?: MemoryPlace;
@@ -34,10 +34,7 @@ const placeOf = (value: unknown, where: string): MemoryPlace => {
 export function cleanProjectSettings(value: unknown): ProjectSettings {
     if (!isRecord(value)) throw new Error('settings: an object');
     const out: ProjectSettings = {};
-    if (value.where !== undefined && value.where !== null && value.where !== '') {
-        if (typeof value.where !== 'string' || !(value.where === CLOUD_PLACE || ID.test(value.where))) throw new Error('where: the id of a runner, or cloud');
-        out.where = value.where;
-    }
+    // CR-074: `where` of an app written before is ignored.
     if (value.memory !== undefined && value.memory !== null) out.memory = placeOf(value.memory, 'memory');
     if (value.reads !== undefined && value.reads !== null) {
         if (!Array.isArray(value.reads) || value.reads.length > 50) throw new Error('reads: a list of at most 50 namespaces');
