@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.87.0] - 2026-12-17
+
 ### Changed
 
 - CR-070 (#54): the effort is always shown resolved, never "Default". `DEFAULT_EFFORT` (`medium`) ends the chain:

@@ -75,13 +75,13 @@
 | [CR-069](https://github.com/sherpadvisorylab/llmnative-agentico/issues/53) | Costi reali e costi non reali (abbonamenti) separati | Media | CR-036, CR-068 | ✅ |
 | [CR-066](#cr-066--gli-aggiornamenti-disponibili-nellintestazione-delle-impostazioni) | Gli aggiornamenti disponibili nell'intestazione delle impostazioni | Media | runner 2.5 (aggiornamento da sé) | ✅ |
 | [CR-065](#cr-065--la-select-dei-modelli-raggruppata-esportata-per-le-app) | La select dei modelli raggruppata, esportata per le app | Media | CR-042 | ✅ |
-| [CR-070](https://github.com/sherpadvisorylab/llmnative-agentico/issues/54) | Lo sforzo risolto al posto di "Default" nel selettore modello e sforzo | Media | CR-042, CR-047, CR-065 | 🔄 |
+| [CR-070](https://github.com/sherpadvisorylab/llmnative-agentico/issues/54) | Lo sforzo risolto al posto di "Default" nel selettore modello e sforzo | Media | CR-042, CR-047, CR-065 | ✅ rilasciata (0.87.0) |
 
 ---
 
 ## CR-070 — Lo sforzo risolto al posto di "Default" nel selettore modello e sforzo
 
-**Stato:** 🔄 in corso · Issue #54
+**Stato:** ✅ rilasciata il 17/12/2026 (0.87.0) · Issue #54
 **Priorità:** Media
 **Dipende da:** CR-042, CR-047, CR-065
 **Piano:** Playbook #33, step 2
@@ -107,7 +107,8 @@ provider).
 - [x] Dominio, harness, picker, Progetti, Chat
 - [x] i18n (en, it, de), `llms.txt`, CHANGELOG
 - [x] Test (458 verdi)
-- [ ] Prova nello studio (Playbook), rilascio
+- [x] Prova nello studio (Playbook, build locale)
+- [x] Rilascio 0.87.0
 
 ## CR-069 — Costi reali e costi non reali (abbonamenti) separati
 
