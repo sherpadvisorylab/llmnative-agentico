@@ -6,7 +6,7 @@ import { noCreditUntil, RunnerError, type RunnerChatModel, type RunnerClient, ty
 import type { AgentExecutorModel, AgentRunOutcome } from '../domain/agentDefinition';
 import { HarnessChatGone, type AgenticoHarness, type AgenticoHarnessTurn } from '../domain/harness';
 import type { AgenticoRunnerDefault } from './agenticoBackend';
-import type { AgentProjectModels } from '../domain/projectModels';
+import { DEFAULT_EFFORT, type AgentProjectModels } from '../domain/projectModels';
 
 export type RunnerHarnessTexts = {
     /** The group of the models in the composer, e.g. "Claude Code · your subscription". */
@@ -146,6 +146,11 @@ export function createRunnerHarness(
     return {
         models: () => models,
         defaultModel: () => defaultHarnessModel(models, defaults),
+        // CR-070: the effort of the subscription of a model, for the settings and the composer to show it.
+        effortOf: (value: string) => {
+            const picked = modelOf(value);
+            return picked ? defaults[picked.provider]?.reasoning : undefined;
+        },
         choiceFor: (agent: string) => projectChoice(project, agent, models),
         ...(resolveProjectModel ? {
             async resolveFor(projectId: string, agent: string) {
@@ -172,8 +177,9 @@ export function createRunnerHarness(
         async turn(turn: AgenticoHarnessTurn) {
             const picked = modelOf(turn.model);
             if (!picked) throw new Error(texts.noProvider);
-            // CR-047: the effort the project chose for the agent, else the default of the subscription.
-            const model = withReasoning(picked, turn.reasoning ?? defaults[picked.provider]?.reasoning);
+            // CR-047: the effort the project chose for the agent, else the default of the subscription; CR-070: else the
+            // end of the chain, as the settings show it (never the model's own).
+            const model = withReasoning(picked, turn.reasoning ?? defaults[picked.provider]?.reasoning ?? DEFAULT_EFFORT);
             let text = '';
             let reasoning = '';
             let outcome: RunnerOutcome | undefined;

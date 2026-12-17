@@ -26,6 +26,7 @@ import {
 } from '@llmnative/react';
 import { SaveFooter, useDirty } from './saveState';
 import { useEffortLabel } from './ModelEffortPicker';
+import { DEFAULT_EFFORT } from '../domain/projectModels';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import type { AgenticoAgentCard } from '../backend/agenticoBackend';
 import { toJsonSchema } from '../domain/mcpTool';
@@ -196,7 +197,7 @@ function SubagentModal({ t, subagent, card, routing, defaults: hostDefaults, mod
                     <section className="flex flex-col gap-2">
                         {section(t.subagentsRecommended)}
                         <dl className="grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[6rem_minmax(0,1fr)]">
-                            {recommended.model && <><dt className="text-muted-foreground">{t.subagentsModel}</dt><dd>{`${recommended.model} · ${effortLabel(recommended.effort)}`}</dd></>}
+                            {recommended.model && <><dt className="text-muted-foreground">{t.subagentsModel}</dt><dd>{`${recommended.model} · ${effortLabel(recommended.effort ?? DEFAULT_EFFORT)}`}</dd></>}
                             {recommended.threshold !== undefined && <><dt className="text-muted-foreground">{t.subagentsThreshold}</dt><dd>{String(recommended.threshold)} <span className="text-muted-foreground">· {t.subagentsThresholdHelp}</span></dd></>}
                         </dl>
                     </section>
@@ -358,7 +359,7 @@ export function AgenticoSubagentsSettings({ onStack }: RoutingTabProps) {
                                     </div>
                                 </div>
                             );
-                            case 'model': return <span className="text-xs">{card?.defaults?.model ? `${card.defaults.model} · ${effortLabel(card.defaults.effort)}` : '—'}</span>;
+                            case 'model': return <span className="text-xs">{card?.defaults?.model ? `${card.defaults.model} · ${effortLabel(card.defaults.effort ?? DEFAULT_EFFORT)}` : '—'}</span>;
                             case 'where': return <span className="text-xs">{whereOf(subagent)}</span>;
                             case 'mcp': return <McpReachBadges t={t} access={mcp} what="subagents" id={subagent.id} />;
                             case 'tools': return <span className="text-xs">{tools.length ? tools.map(toolLabel).join(', ') : <span className="text-muted-foreground">{t.routingNoTools}</span>}</span>;

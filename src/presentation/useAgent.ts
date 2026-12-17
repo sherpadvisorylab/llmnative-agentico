@@ -19,6 +19,7 @@ import { parseAIModelRef, PromptUtils, useAIProviderRegistry } from '@llmnative/
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import { useAgenticoHarness } from './harnessContext';
 import { createHarnessExecutor } from '../domain/harness';
+import { DEFAULT_EFFORT } from '../domain/projectModels';
 import type { AIAttachment, AIConversationTurn, AIModelDescriptor, AIProviderAdapter, AIToolResult } from '@llmnative/react';
 import { toolOutputError, type AgentDefinition, type AgentExecutorModel, type AgentExecutorPartOptions, type AgentExecutorStep, type AgentModelGroupBadge, type AgentTool, type LatestAttachmentsRef, type AgentRunOutcome } from '../domain/agentDefinition';
 import {
@@ -708,7 +709,8 @@ export function useAgent<TParams, TContext, TResult>(
         // CR-022: else how much the settings of Agentico say.
         // CR-065: the effort chosen for this chat comes first.
         const level = chatReasoningRef.current ?? (turnRef && sessionRef.current ? executor?.catalogReasoning?.(sessionRef.current.params, turnRef.provider) : undefined) ?? settingsRef.current.reasoning;
-        const reasoning = level ? { reasoning: level } : {};
+        // CR-070: else the end of the chain, as the settings show it (the framework sends it only to models that take it).
+        const reasoning = { reasoning: level ?? DEFAULT_EFFORT };
         const session = sessionRef.current;
         if (!session) { setError(labelsRef.current.noActiveSession); return null; }
         const effectiveRef = overrideModel ? parseAIModelRef(overrideModel) : ref;

@@ -199,7 +199,9 @@ describe('the panel in groups (CR-037)', () => {
         expect(within(agent).getByText('Lead classifier')).toBeInTheDocument();
         expect(within(agent).getByText('chosen by the project')).toBeInTheDocument();
         fireEvent.click(within(agent).getByRole('button', { name: 'Back to the default' }));
-        expect(within(agent).getByText("the agent's default")).toBeInTheDocument();
+        // CR-070: the agent's default has no effort: the end of the chain, said under the row.
+        expect(within(agent).getByText("the agent's default · effort: medium, when no one says")).toBeInTheDocument();
+        expect(within(agent).queryByText(/Default/)).toBeNull();
         await act(async () => { fireEvent.click(within(editor).getByRole('button', { name: 'Save' })); });
         await waitFor(async () => expect(await backend.activity!.models!.get('acme/crm')).toEqual({ agents: { leadClassifier: { threshold: 0.9 } } }));
         // The budget, untouched, is not written.

@@ -12,6 +12,7 @@ import { useAgentico } from './AgenticoContext';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import { useAgenticoHarness } from './harnessContext';
 import { ModelEffortPicker, useEffortLabel, type AgenticoEffort, type ModelEffortGroup, type ModelEffortValue } from './ModelEffortPicker';
+import { DEFAULT_EFFORT } from '../domain/projectModels';
 import { useDirty } from './saveState';
 import { useAIModelCatalog } from './useAIModelCatalog';
 
@@ -73,7 +74,9 @@ function ChatsBody({ me, onState, onSaved }: { me: AgenticoMe | null; onState: (
     // What a chat opens with when you choose nothing: the project's choice, else the default of the runner.
     const projectChat = me?.models?.chat;
     const fallbackModel = projectChat?.model ?? harness?.defaultModel?.();
-    const fallback = fallbackModel ? `${nameOf(fallbackModel)} · ${effortLabel(projectChat?.effort)}` : t.connDefaultNone;
+    // CR-070: the effort as a chat will use it when you choose none: the project's, else the subscription's, else medium.
+    const effortFor = (model: string | undefined): AgenticoEffort => projectChat?.effort ?? (model ? harness?.effortOf?.(model) : undefined) ?? DEFAULT_EFFORT;
+    const fallback = fallbackModel ? `${nameOf(fallbackModel)} · ${effortLabel(effortFor(fallbackModel))}` : t.connDefaultNone;
     const picked = Boolean(mine.model || mine.reasoning);
 
     const saveAll = async () => {
@@ -129,7 +132,7 @@ function ChatsBody({ me, onState, onSaved }: { me: AgenticoMe | null; onState: (
                             {showModel && item(t.chatsModel, t.chatsModelHelp, (
                                 <span className="flex items-center gap-1.5" data-chat-model>
                                     {!picked && <Badge variant="secondary">{t.projectsDefaultBadge}</Badge>}
-                                    <ModelEffortPicker groups={groups} value={mine} onChange={setMine} placeholder={fallback} ariaLabel={t.chatsModel} position="end" labelOf={nameOf} />
+                                    <ModelEffortPicker groups={groups} value={mine} onChange={setMine} placeholder={fallback} effortResolved={effortFor(mine.model ?? fallbackModel)} ariaLabel={t.chatsModel} position="end" labelOf={nameOf} />
                                     {picked && <ActionButton variant="link" icon="rotate-ccw" ariaLabel={t.projectsUseDefault} title={t.projectsUseDefault} onClick={() => setMine({})} />}
                                 </span>
                             ))}
