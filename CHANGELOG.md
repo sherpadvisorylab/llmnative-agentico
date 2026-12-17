@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.91.0] - 2026-12-17
+
 ### Added
 
 - CR-074 (#62): the organization decides where it works. `GET|PUT organization` and `backend.organization.get()/set()`

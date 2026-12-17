@@ -79,13 +79,13 @@
 | [CR-071](https://github.com/sherpadvisorylab/llmnative-agentico/issues/56) | Il modello consigliato di un sotto agente dell'app | Media | CR-047, CR-060, CR-070 | ✅ rilasciata (0.88.0) |
 | [CR-072](https://github.com/sherpadvisorylab/llmnative-agentico/issues/58) | Le linee guida come pulsante di Da rivedere | Media | CR-036, CR-037, CR-063 | ✅ rilasciata (0.89.0) |
 | [CR-073](https://github.com/sherpadvisorylab/llmnative-agentico/issues/60) | La scheda del workflow: Controlla ora, eccezione come informazione, nuovo indirizzo seguito dall'app | Media | CR-057, CR-059 | ✅ rilasciata (0.90.0) |
-| [CR-074](https://github.com/sherpadvisorylab/llmnative-agentico/issues/62) | L'organizzazione sceglie dove si lavora: runner del background e della chat, modello e sforzo di default | Alta | CR-047, CR-057, CR-070 | 🔧 in corso |
+| [CR-074](https://github.com/sherpadvisorylab/llmnative-agentico/issues/62) | L'organizzazione sceglie dove si lavora: runner del background e della chat, modello e sforzo di default | Alta | CR-047, CR-057, CR-070 | ✅ rilasciata (0.91.0) |
 
 ---
 
 ## CR-074 — L'organizzazione sceglie dove si lavora: runner del background e della chat, modello e sforzo di default
 
-**Stato:** 🔧 in corso · Issue #62
+**Stato:** ✅ rilasciata il 17/12/2026 (0.91.0) · Issue #62
 **Priorità:** Alta
 **Dipende da:** CR-047, CR-057, CR-070
 **Piano:** Playbook #33, step 7
@@ -116,7 +116,7 @@ pagina poteva mostrare un modello e il workflow usarne un altro.
 - [x] Dominio, server, client, pagina, chat, i18n (en, it, de), `llms.txt`, CHANGELOG
 - [x] Test (Agentico e Playbook con la build locale)
 - [ ] Prova nello studio
-- [ ] Rilascio
+- [x] Rilascio 0.91.0
 
 ## CR-073 — La scheda del workflow: Controlla ora, eccezione come informazione, nuovo indirizzo seguito dall'app
 
