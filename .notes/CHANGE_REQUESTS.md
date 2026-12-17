@@ -77,8 +77,35 @@
 | [CR-065](#cr-065--la-select-dei-modelli-raggruppata-esportata-per-le-app) | La select dei modelli raggruppata, esportata per le app | Media | CR-042 | ✅ |
 | [CR-070](https://github.com/sherpadvisorylab/llmnative-agentico/issues/54) | Lo sforzo risolto al posto di "Default" nel selettore modello e sforzo | Media | CR-042, CR-047, CR-065 | ✅ rilasciata (0.87.0) |
 | [CR-071](https://github.com/sherpadvisorylab/llmnative-agentico/issues/56) | Il modello consigliato di un sotto agente dell'app | Media | CR-047, CR-060, CR-070 | ✅ rilasciata (0.88.0) |
+| [CR-072](https://github.com/sherpadvisorylab/llmnative-agentico/issues/58) | Le linee guida come pulsante di Da rivedere | Media | CR-036, CR-037, CR-063 | 🔄 |
 
 ---
+
+## CR-072 — Le linee guida come pulsante di Da rivedere
+
+**Stato:** 🔄 in corso · Issue #58
+**Priorità:** Media
+**Dipende da:** CR-036, CR-037, CR-063
+**Piano:** Playbook #33, step 4
+
+### Motivazione
+Le linee guida sono il ciclo di apprendimento degli agenti del server (nascono dalle correzioni in Da rivedere): una
+voce di menu a parte non serviva e in un'app senza agenti del server (Playbook) mostrava solo "Nessun agente".
+
+### Scope
+- Via la voce Linee guida; pulsante in alto in Da rivedere con il numero delle proposte, solo con agenti del server.
+- `open('guidelines')`, `#agentico/guidelines` e la proposta della Panoramica aprono Da rivedere sulle linee guida.
+- Da rivedere solo con agenti del server, pacchetti sul runner o revisioni aperte.
+
+### Criteri di accettazione
+- Menu senza Linee guida; il pulsante le apre, con il ritorno alla coda.
+- Senza agenti del server niente pulsante; Da rivedere resta con i pacchetti.
+- `#agentico/guidelines` apre Da rivedere sulle linee guida.
+
+### Checklist
+- [x] Pannello, coda, i18n (en, it, de), `llms.txt`, CHANGELOG
+- [x] Test (459 verdi)
+- [ ] Prova nello studio (Playbook), rilascio
 
 ## CR-071 — Il modello consigliato di un sotto agente dell'app
 

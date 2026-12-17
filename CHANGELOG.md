@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- CR-072 (#58): the guidelines are a button on top of To review, with the number of the proposals to decide, no tab of
+  their own: only with agents of the server (the Reviewer aside); `open('guidelines')`, `#agentico/guidelines` and a
+  proposal of the Overview open To review on them, with the way back to the queue. To review is there only when
+  something may fill it (agents of the server, packages on the runner, open reviews). `AgenticoReviewQueue.actions`.
+
 ## [0.88.0] - 2026-12-17
 
 ### Added

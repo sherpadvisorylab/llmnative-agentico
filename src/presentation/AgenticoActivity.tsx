@@ -333,7 +333,8 @@ export function AgenticoActivityView({ backend, locale, projects, currency }: { 
 }
 
 /** To review: one box per run of a trigger below the threshold or waiting for approval, with what to decide. */
-export function AgenticoReviewQueue({ backend, locale, project, onCount }: { backend: AgenticoBackend; locale?: string; project?: string; onCount?: (open: number) => void }) {
+/** CR-072: `actions`, on top of the queue next to its refresh (the button of the guidelines). */
+export function AgenticoReviewQueue({ backend, locale, project, onCount, actions }: { backend: AgenticoBackend; locale?: string; project?: string; onCount?: (open: number) => void; actions?: React.ReactNode }) {
     const t = useAgenticoI18n();
     const client = useClient(backend);
     const [items, setItems] = useState<Array<{ review: AgentReview; row: AgentActivity | null }> | null>(null);
@@ -365,7 +366,7 @@ export function AgenticoReviewQueue({ backend, locale, project, onCount }: { bac
         }
     };
     return (
-        <Card title={t.reviewsTitle} header={<ActionButton variant="link" icon="refresh-cw" ariaLabel={t.reviewsTitle} onClick={() => void load()} />}>
+        <Card title={t.reviewsTitle} header={<span className="flex items-center gap-1">{actions}<ActionButton variant="link" icon="refresh-cw" ariaLabel={t.reviewsTitle} onClick={() => void load()} /></span>}>
             {error && <Alert variant="danger">{error}</Alert>}
             {items && items.length === 0 && <p className="text-sm text-muted-foreground">{t.reviewsEmpty}</p>}
             <div className="space-y-3">

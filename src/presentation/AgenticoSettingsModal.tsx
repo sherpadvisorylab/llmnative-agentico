@@ -15,7 +15,7 @@ import { useAgenticoI18n } from '../i18n';
 import { useAgenticoSettings, type AgenticoPanelTab } from './AgenticoSettingsContext';
 import { AgenticoConnectionsTab, AgenticoMemoryTab, useAgenticoMe } from './AgenticoConnectionsSettings';
 import { AgenticoActivityView, AgenticoOverview, AgenticoReviewQueue } from './AgenticoActivity';
-import { AgenticoGuidelinesTab } from './AgenticoGuidelines';
+import { AgenticoGuidelinesTab, REVIEWER } from './AgenticoGuidelines';
 import { AgenticoProjects } from './AgenticoProjects';
 import { AgenticoChatsTab, type AgenticoChatsState } from './AgenticoChats';
 import { AgenticoUpdatesMenu, useAgenticoUpdates } from './AgenticoUpdates';
@@ -34,7 +34,6 @@ const TAB_ICONS: Record<string, string> = {
     overview: 'layout-dashboard',
     activity: 'activity',
     reviews: 'inbox',
-    guidelines: 'lightbulb',
     connections: 'plug',
     memory: 'database',
     projects: 'folders',
@@ -62,6 +61,11 @@ export function AgenticoSettingsModal() {
     // CR-037: the currency of the organization and the number to review, from the overview.
     const [currency, setCurrency] = useState<AgenticoCurrency | undefined>(undefined);
     const [toReview, setToReview] = useState(0);
+    // CR-072: the guidelines are a view of To review (they grow from the corrections made there), with the number of the
+    // proposals to decide; only with agents of the server (the Reviewer aside), which they are for.
+    const [guidelinesShown, setGuidelinesShown] = useState(false);
+    const [proposals, setProposals] = useState(0);
+    const [serverAgents, setServerAgents] = useState(0);
     // An editor open on top: this modal is dimmed behind it (CR-023).
     const [stacked, setStacked] = useState(false);
     // The Chat tab says whether something changed and how to save it (the Save of the foot).
@@ -73,7 +77,9 @@ export function AgenticoSettingsModal() {
 
     useEffect(() => {
         if (!isOpen) return;
-        setActive(wanted);
+        // CR-072: `guidelines` (a link, `open('guidelines')`) is To review on its guidelines.
+        setGuidelinesShown(wanted === 'guidelines');
+        setActive(wanted === 'guidelines' ? 'reviews' : wanted);
         setTurn((value) => value + 1);
     }, [isOpen, wanted]);
     useEffect(() => {
@@ -83,7 +89,9 @@ export function AgenticoSettingsModal() {
             if (!live) return;
             setCurrency(overview.currency);
             setToReview(overview.review.open);
+            setProposals(overview.todo.filter((item) => item.kind === 'proposal').length);
         }, () => undefined);
+        client.cards?.().then((cards) => { if (live) setServerAgents(cards.filter((card) => card.id !== REVIEWER).length); }, () => undefined);
         return () => { live = false; };
     }, [isOpen, client, me]);
     if (!isOpen) return null;
@@ -101,19 +109,34 @@ export function AgenticoSettingsModal() {
         {
             id: 'overview',
             label: t.overviewTitle,
-            node: <AgenticoOverview backend={backend} me={me} locale={locale} {...(currency ? { currency } : {})} onOpenReviews={(project) => { setReviewProject(project === '-' ? undefined : project); goTo('reviews'); }} {...(member ? {} : { onOpenProjects: () => goTo('projects'), onOpenGuidelines: (agent: string) => { setGuidelinesAgent(agent); goTo('guidelines'); } })} />,
+            node: <AgenticoOverview backend={backend} me={me} locale={locale} {...(currency ? { currency } : {})} onOpenReviews={(project) => { setReviewProject(project === '-' ? undefined : project); goTo('reviews'); }} {...(member ? {} : { onOpenProjects: () => goTo('projects'), onOpenGuidelines: (agent: string) => { setGuidelinesAgent(agent); setGuidelinesShown(true); goTo('reviews'); } })} />,
         },
         { id: 'activity', label: member ? t.panelMyActivity : t.activityTitle, node: <AgenticoActivityView backend={backend} locale={locale} {...(me.projects ? { projects: me.projects } : {})} {...(currency ? { currency } : {})} /> },
-        ...(member ? [] : [{
+        // CR-072: To review only when something may fill it — the agents of the server, the runs on the runner that wait
+        // for a person (the packages), or reviews already open.
+        ...(member || !(serverAgents > 0 || backend.packages || toReview > 0) ? [] : [{
             id: 'reviews' as const,
             label: t.reviewsTitle,
             count: toReview,
-            node: <AgenticoReviewQueue backend={backend} locale={locale} {...(reviewProject ? { project: reviewProject } : {})} onCount={(count) => { if (!reviewProject) setToReview(count); }} />,
-        }, {
-            // CR-063: the guidelines of each agent and the proposals of the Reviewer to decide.
-            id: 'guidelines' as const,
-            label: t.guidelinesTitle,
-            node: <AgenticoGuidelinesTab backend={backend} {...(guidelinesAgent ? { agent: guidelinesAgent } : {})} {...(locale ? { locale } : {})} />,
+            node: guidelinesShown && serverAgents > 0 ? (
+                // CR-063: the guidelines of each agent and the proposals of the Reviewer to decide, back to the queue.
+                <div className="space-y-3">
+                    <ActionButton variant="link" icon="arrow-left" label={t.reviewsTitle} onClick={() => setGuidelinesShown(false)} />
+                    <AgenticoGuidelinesTab backend={backend} {...(guidelinesAgent ? { agent: guidelinesAgent } : {})} {...(locale ? { locale } : {})} />
+                </div>
+            ) : (
+                <AgenticoReviewQueue
+                    backend={backend}
+                    locale={locale}
+                    {...(reviewProject ? { project: reviewProject } : {})}
+                    onCount={(count) => { if (!reviewProject) setToReview(count); }}
+                    {...(serverAgents > 0 ? {
+                        actions: (
+                            <ActionButton variant="secondary" icon="lightbulb" label={proposals ? interpolate(t.reviewsGuidelinesCount, { count: String(proposals) }) : t.guidelinesTitle} onClick={() => { setGuidelinesAgent(undefined); setGuidelinesShown(true); }} />
+                        ),
+                    } : {})}
+                />
+            ),
         }]),
     ] : [];
     const workspace: Entry[] = [
@@ -202,7 +225,11 @@ export function AgenticoSettingsModal() {
                 key={`${turn}:${all.map((entry) => entry.id).join(',')}`}
                 layout="left"
                 defaultIndex={index}
-                onChange={(next) => setActive(all[next]?.id)}
+                onChange={(next) => {
+                    setActive(all[next]?.id);
+                    // CR-072: back on To review, its queue again.
+                    setGuidelinesShown(false);
+                }}
                 // CR-039: a narrow menu with a line on its right, the content without a box around it; on a wide screen
                 // each scrolls on its own, as tall as the body (the menu stays where it is while the tab scrolls). The
                 // tab scrolls in the pane of the framework (side layouts): its box does not, or there are two scrollbars. The
