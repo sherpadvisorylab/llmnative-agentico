@@ -3,8 +3,8 @@
 // round of a trigger `run` at once, no event to write), and its last runs. Every member sees it; only its admin changes it. The runs themselves are on the activity
 // log, where every member of the organization sees them.
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Badge, Form, Input, LoadingButton, String as TextInput, Switch, Table, interpolate } from '@llmnative/react';
-import type { PackageView, WorkflowRuleName, WorkflowRulesPatch, WorkflowRulesState, WorkflowState } from '../domain/runnerPackages';
+import { Alert, Badge, Form, LoadingButton, String as TextInput, Table, interpolate } from '@llmnative/react';
+import type { PackageView, WorkflowRuleName, WorkflowState } from '../domain/runnerPackages';
 import type { AgenticoDict } from '../i18n';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import type { AppWorkflowView } from '../domain/appWorkflows';
@@ -14,28 +14,7 @@ import { useEffortLabel } from './ModelEffortPicker';
 import { recommendedText, SheetSection } from './agentSheet';
 
 const errorOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const RULES: WorkflowRuleName[] = ['runMinutes', 'failuresToError', 'maxPerGroup'];
-
-/** #44: the bounds of a rule on the runner (runMinutes never past a claim). */
-const boundsOf = (rule: WorkflowRuleName, rules: WorkflowRulesState): [number, number] => (rule === 'runMinutes' ? [1, rules.claimMinutes] : rule === 'failuresToError' ? [1, 20] : [1, 100]);
-
-/** #44: what the fields changed say: a whole number, or null (empty: the manifest's again); invalid: null overall. */
-export function rulesPatchOf(drafts: Partial<Record<WorkflowRuleName, string>>, rules: WorkflowRulesState): WorkflowRulesPatch | null {
-    const patch: WorkflowRulesPatch = {};
-    for (const rule of RULES) {
-        const text = drafts[rule];
-        if (text === undefined) continue;
-        if (text.trim() === '') {
-            patch[rule] = null;
-            continue;
-        }
-        const value = Number(text);
-        const [min, max] = boundsOf(rule, rules);
-        if (!Number.isInteger(value) || value < min || value > max) return null;
-        patch[rule] = value;
-    }
-    return patch;
-}
+const RULES: WorkflowRuleName[] = ['maxPerGroup', 'failuresToError', 'runMinutes'];
 
 const when = (at: string) => {
     const date = new Date(at);
@@ -57,12 +36,8 @@ export function AgenticoWorkflowDetails({ t, pkg, editable, workflow }: {
     const [notice, setNotice] = useState<string | null>(null);
     // CR-073: the new address of a webhook its source does not follow (the app could not move it).
     const [warning, setWarning] = useState<string | null>(null);
-    const [crons, setCrons] = useState<Record<string, string>>({});
-    const [enabled, setEnabled] = useState<Record<string, boolean>>({});
+    // CR-077: of the times, the organization chooses only its time zone.
     const [timezone, setTimezone] = useState<string | null>(null);
-    // #44: the rules changed in their fields (by rule, as typed), and the key that rebuilds them once saved.
-    const [ruleDrafts, setRuleDrafts] = useState<Partial<Record<WorkflowRuleName, string>>>({});
-    const [rulesKey, setRulesKey] = useState(0);
 
     const reload = useCallback(async () => {
         if (!client?.workflow) return;
@@ -88,21 +63,11 @@ export function AgenticoWorkflowDetails({ t, pkg, editable, workflow }: {
     }));
     const canEdit = editable && Boolean(state?.editable) && Boolean(state?.capable);
 
-    const saveSchedules = async () => {
-        if (!client?.setWorkflowSchedules) return;
+    const saveTimezone = async () => {
+        if (!client?.setWorkflowSchedules || timezone === null) return;
         setError(null);
         try {
-            const set: Record<string, string | false | null> = {};
-            for (const trigger of schedules) {
-                const cron = crons[trigger.id];
-                const on = enabled[trigger.id];
-                if (on === false) set[trigger.id] = false;
-                else if (cron !== undefined) set[trigger.id] = cron.trim() ? cron.trim() : null;
-                else if (on === true && !trigger.enabled) set[trigger.id] = null;
-            }
-            await settled(await client.setWorkflowSchedules(pkg.name, { schedules: set, ...(timezone !== null ? { timezone: timezone.trim() || null } : {}) }));
-            setCrons({});
-            setEnabled({});
+            await settled(await client.setWorkflowSchedules(pkg.name, { timezone: timezone.trim() || null }));
             setTimezone(null);
             setNotice(t.workflowSaved);
         } catch (failure) {
@@ -110,22 +75,9 @@ export function AgenticoWorkflowDetails({ t, pkg, editable, workflow }: {
         }
     };
 
-    const rules = state?.rules;
-    const rulesPatch = rules ? rulesPatchOf(ruleDrafts, rules) : null;
-    const saveRules = async () => {
-        if (!client?.setWorkflowRules || !rulesPatch) return;
-        setError(null);
-        try {
-            await settled(await client.setWorkflowRules(pkg.name, rulesPatch));
-            setRuleDrafts({});
-            setRulesKey((value) => value + 1);
-            setNotice(t.workflowSaved);
-        } catch (failure) {
-            setError(errorOf(failure) === 'runner-too-old' ? t.workflowRulesTooOld : errorOf(failure));
-        }
-    };
-    const ruleLabel = (rule: WorkflowRuleName) => (rule === 'runMinutes' ? t.workflowRuleRunMinutes : rule === 'failuresToError' ? t.workflowRuleFailures : t.workflowRuleMaxPerGroup);
-    const manifestValue = (value: number | null) => (value === null ? t.workflowRuleNoLimit : String(value));
+    // CR-077: as they hold, the workflow's: the same on every runner (those of the organization of before are put back).
+    const rules = state?.rules ?? (pkg.workflowRules ? { maxPerGroup: pkg.workflowRules.maxPerGroup ?? null, failuresToError: pkg.workflowRules.failuresToError ?? null, runMinutes: pkg.workflowRules.runMinutes ?? null } : undefined);
+    const ruleText = (rule: WorkflowRuleName, value: number) => interpolate(rule === 'maxPerGroup' ? t.workflowMaxPerGroup : rule === 'failuresToError' ? t.workflowFailuresToError : t.workflowRunMinutes, { count: String(value), minutes: String(value) });
 
     const rotate = async (trigger: string) => {
         if (!client?.rotateWebhook) return;
@@ -198,55 +150,11 @@ export function AgenticoWorkflowDetails({ t, pkg, editable, workflow }: {
                 </section>
             )}
             {rules && (
-                // #44 (runner 2.15): the rules as they hold for the organization; its admin changes them.
-                <section className="flex flex-col gap-2" data-section="rules">
-                    {section(t.workflowRules)}
-                    {canEdit && client?.setWorkflowRules ? (
-                        <>
-                            <p className="text-xs text-muted-foreground">{t.workflowRulesHelp}</p>
-                            <Form key={rulesKey} appearance="empty" showNotice={false} defaultValues={Object.fromEntries(RULES.map((rule) => [rule, rules.source[rule] === 'tenant' && rules[rule] !== null ? String(rules[rule]) : '']))} onSubmit={() => false}>
-                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                                    {RULES.map((rule) => {
-                                        const [min, max] = boundsOf(rule, rules);
-                                        return (
-                                            <Input
-                                                key={rule}
-                                                name={rule}
-                                                type="number"
-                                                min={min}
-                                                max={max}
-                                                step={1}
-                                                label={ruleLabel(rule)}
-                                                placeholder={manifestValue(rules.manifest[rule])}
-                                                feedback={rules.source[rule] === 'tenant' ? interpolate(t.workflowRuleOwn, { value: manifestValue(rules.manifest[rule]) }) : interpolate(t.workflowRuleFromManifest, { value: manifestValue(rules.manifest[rule]) })}
-                                                onChange={({ value }: { value?: unknown }) => setRuleDrafts((before) => ({ ...before, [rule]: value === undefined || value === null ? '' : String(value) }))}
-                                            />
-                                        );
-                                    })}
-                                </div>
-                            </Form>
-                            {!rulesPatch && <Alert variant="warning">{interpolate(t.workflowRulesInvalid, { claim: String(rules.claimMinutes) })}</Alert>}
-                            <span><LoadingButton variant="outline-secondary" label={t.workflowSaveRules} disabled={!rulesPatch || Object.keys(rulesPatch).length === 0} onClick={saveRules} /></span>
-                        </>
-                    ) : (
-                        <ul className="list-disc pl-5 text-xs">
-                            {rules.maxPerGroup !== null && <li data-rule="maxPerGroup">{interpolate(t.workflowMaxPerGroup, { count: String(rules.maxPerGroup) })}</li>}
-                            <li data-rule="failuresToError">{interpolate(t.workflowFailuresToError, { count: String(rules.failuresToError) })}</li>
-                            {rules.runMinutes !== null && <li data-rule="runMinutes">{interpolate(t.workflowRunMinutes, { minutes: String(rules.runMinutes) })}</li>}
-                        </ul>
-                    )}
-                </section>
-            )}
-            {!rules && pkg.workflowRules && (
-                <section className="flex flex-col gap-1" data-section="rules">
-                    {section(t.workflowRules)}
+                <SheetSection id="rules" title={t.workflowRules} help={t.workflowRulesHelp}>
                     <ul className="list-disc pl-5 text-xs">
-                        {pkg.workflowRules.maxPerGroup !== undefined && <li data-rule="maxPerGroup">{interpolate(t.workflowMaxPerGroup, { count: String(pkg.workflowRules.maxPerGroup) })}</li>}
-                        {pkg.workflowRules.failuresToError !== undefined && <li data-rule="failuresToError">{interpolate(t.workflowFailuresToError, { count: String(pkg.workflowRules.failuresToError) })}</li>}
-                        {pkg.workflowRules.runMinutes !== undefined && <li data-rule="runMinutes">{interpolate(t.workflowRunMinutes, { minutes: String(pkg.workflowRules.runMinutes) })}</li>}
+                        {RULES.map((rule) => (rules[rule] === null || rules[rule] === undefined ? null : <li key={rule} data-rule={rule}>{ruleText(rule, rules[rule] as number)}</li>))}
                     </ul>
-                    {canEdit && <p className="text-xs text-muted-foreground">{t.workflowRulesTooOld}</p>}
-                </section>
+                </SheetSection>
             )}
             {state && !state.runner && <p className="text-xs text-muted-foreground">{t.packagesNoRunner}</p>}
             {state && state.runner && !state.capable && <Alert variant="warning">{t.workflowRunnerTooOld}</Alert>}
@@ -269,15 +177,8 @@ export function AgenticoWorkflowDetails({ t, pkg, editable, workflow }: {
                             </div>
                         )}
                         {trigger.type === 'webhook' && <p className="text-xs text-muted-foreground">{t.workflowWebhookHelp}</p>}
-                        {trigger.type === 'schedule' && !canEdit && (
+                        {trigger.type === 'schedule' && (
                             <p className="text-xs"><span className="font-mono">{trigger.cron ?? trigger.default}</span>{trigger.timezone ? ` · ${trigger.timezone}` : ''}</p>
-                        )}
-                        {trigger.type === 'schedule' && canEdit && (
-                            <Form appearance="empty" showNotice={false} defaultValues={{ cron: trigger.cron && trigger.cron !== trigger.default ? trigger.cron : '', on: trigger.enabled ? 'true' : '' }} onSubmit={() => false}>
-                                <TextInput name="cron" label={t.workflowCron} placeholder={trigger.default ?? ''} onChange={({ value }) => setCrons((all) => ({ ...all, [trigger.id]: String(value ?? '') }))} />
-                                <p className="text-xs text-muted-foreground">{interpolate(t.workflowCronHelp, { cron: trigger.default ?? '' })}</p>
-                                <Switch name="on" label={t.workflowScheduleOn} valueChecked="true" onChange={({ value }) => setEnabled((all) => ({ ...all, [trigger.id]: Boolean(value) }))} />
-                            </Form>
                         )}
                     </div>
                 ))}
@@ -285,7 +186,7 @@ export function AgenticoWorkflowDetails({ t, pkg, editable, workflow }: {
                     <Form appearance="empty" showNotice={false} defaultValues={{ timezone: '' }} onSubmit={() => false}>
                         <TextInput name="timezone" label={t.workflowTimezone} placeholder="Europe/Rome" onChange={({ value }) => setTimezone(String(value ?? ''))} />
                         <p className="text-xs text-muted-foreground">{t.workflowTimezoneHelp}</p>
-                        <span><LoadingButton variant="outline-secondary" label={t.workflowSaveSchedules} onClick={saveSchedules} /></span>
+                        <span><LoadingButton variant="outline-secondary" label={t.workflowSaveSchedules} disabled={timezone === null} onClick={saveTimezone} /></span>
                     </Form>
                 )}
             </section>

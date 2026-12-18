@@ -361,6 +361,8 @@ export interface PackageView {
     config?: Array<ToolConfigField & { given?: boolean }>;
     /** A tool in Python of an app without a runner cannot run. */
     needsRunner?: boolean;
+    /** CR-077: the version the app has of one of its own, when the runner has another (its archive differs). */
+    latest?: string;
     /** CR-075: somebody took it off the runner of the organization (`not-registered` there until it is installed again). */
     uninstalled?: boolean;
 }

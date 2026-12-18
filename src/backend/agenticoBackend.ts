@@ -160,6 +160,7 @@ export interface AgenticoPackagesClient {
     /** CR-057: its times: an expression of its own, off (`false`), the manifest's (`null`); its zone (`null`: the organization's). */
     setWorkflowSchedules?(name: string, set: { timezone?: string | null; schedules?: Record<string, string | false | null> }): Promise<WorkflowState>;
     /** #44 (runner 2.15): the rules of the workflow for the organization; null puts the manifest's back. */
+    /** CR-077: the rules are the workflow's: only `null` (the package's back); a value is refused with `rules-of-the-package`. */
     setWorkflowRules?(name: string, patch: WorkflowRulesPatch): Promise<WorkflowState>;
     /** CR-057: a new address for a webhook (the old one no longer answers). */
     /** CR-073: `followed`, whether the source of its events follows the new address (when the app moves it). */

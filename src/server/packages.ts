@@ -659,6 +659,8 @@ export function createPackages(deps: {
 
         /** The times of a workflow for an organization: an expression of its own, off (`false`), the manifest's (`null`); its zone. */
         async setSchedules(namespace: string, name: string, set: { timezone?: string | null; schedules?: Record<string, string | false | null> }, by?: string): Promise<WorkflowState> {
+            // CR-077: the times are the workflow's, the same on every runner; the organization chooses only its time zone.
+            if (Object.values(set.schedules ?? {}).some((value) => value !== null)) throw new PackagesError('conflict', 'rules-of-the-package');
             await withTenant(namespace, (runner) => {
                 if (!runner.setWorkflowSchedules) throw new PackagesError('conflict', 'runner-too-old');
                 return runner.setWorkflowSchedules(name, set);
@@ -672,6 +674,8 @@ export function createPackages(deps: {
          * row before the error, the runs at once in a group — over the manifest's; `null` puts the manifest's back.
          */
         async setRules(namespace: string, name: string, patch: WorkflowRulesPatch, by?: string): Promise<WorkflowState> {
+            // CR-077: the rules are the workflow's, the same on every runner: only putting the package's back.
+            if (Object.values(patch).some((value) => value !== null)) throw new PackagesError('conflict', 'rules-of-the-package');
             const rules = await withTenant(namespace, (runner) => {
                 if (!runner.setWorkflowRules) throw new PackagesError('conflict', 'runner-too-old');
                 return runner.setWorkflowRules(name, patch);
@@ -1117,6 +1121,27 @@ export function createPackages(deps: {
         // CR-076: told first which of its workflows are off, so that an engine never starts one that is.
         if (workflows) await giveOff(namespace, runner, on('workflow'), all);
         await runner.setTenantPackages({ agents: on('agent'), tools: on('tool'), workflows: workflows ? on('workflow') : [] });
+        if (workflows) await packageRules(namespace, runner, on('workflow'));
+    }
+
+    /**
+     * CR-077: the rules and the times of the workflows of an organization back to those of their package, where its admin
+     * changed them before (#44): the workflow decides them, the same on every runner. Its time zone stays its own.
+     */
+    async function packageRules(namespace: string, runner: RunnerConnection, names: string[]) {
+        if (!runner.tenantWorkflow) return;
+        for (const name of names) {
+            try {
+                const view = await runner.tenantWorkflow(name);
+                const rules = Object.entries(view.rules?.source ?? {}).filter(([, source]) => source === 'tenant').map(([rule]) => rule);
+                if (rules.length && runner.setWorkflowRules) await runner.setWorkflowRules(name, Object.fromEntries(rules.map((rule) => [rule, null])));
+                const times = view.triggers.filter((trigger) => trigger.type === 'schedule' && (!trigger.enabled || (trigger.cron !== undefined && trigger.default !== undefined && trigger.cron !== trigger.default)));
+                if (times.length && runner.setWorkflowSchedules) await runner.setWorkflowSchedules(name, { schedules: Object.fromEntries(times.map((trigger) => [trigger.id, null])) });
+                if (rules.length || times.length) log('workflow rules back to the package', { app, namespace, package: name, rules, times: times.map((trigger) => trigger.id) });
+            } catch (failure) {
+                log('workflow rules not put back', { app, namespace, package: name, error: String(failure) });
+            }
+        }
     }
 
     /** CR-076: the workflows the app declares for an organization (undefined: it declares none, for any). */
@@ -1230,7 +1255,12 @@ export function createPackages(deps: {
             onRunner = platform?.connection.packages ? await platform.connection.packages().catch(() => []) : [];
         }
         const out = tenant ? await outOf(tenant.runner.id) : {};
-        const views: Array<PackageView & { tools?: string[] }> = onRunner.map((item) => viewOf(item, choices));
+        const views: Array<PackageView & { tools?: string[] }> = onRunner.map((item) => {
+            const view = viewOf(item, choices);
+            // CR-077: the app has another version of one of its own than the runner: "Update" on its sheet.
+            const declared = item.owner === app ? mine.find((one) => one.pkg.kind === item.kind && one.fullName === item.name) : undefined;
+            return declared && declared.digest !== item.digest ? { ...view, latest: declared.pkg.version } : view;
+        });
         // Those of the app not on the runner (no runner, or not registered yet).
         for (const item of mine) {
             if (views.some((view) => view.kind === item.pkg.kind && view.name === item.fullName)) continue;
