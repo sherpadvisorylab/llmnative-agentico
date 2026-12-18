@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.94.0] - 2026-12-18
+
 ### Changed
 
 - CR-077 (#68): the rules and the times of a workflow are the workflow's, the same on every runner. Its sheet shows them

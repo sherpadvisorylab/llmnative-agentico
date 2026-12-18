@@ -82,7 +82,24 @@
 | [CR-074](https://github.com/sherpadvisorylab/llmnative-agentico/issues/62) | L'organizzazione sceglie dove si lavora: runner del background e della chat, modello e sforzo di default | Alta | CR-047, CR-057, CR-070 | ✅ rilasciata (0.91.0) |
 | [CR-075](https://github.com/sherpadvisorylab/llmnative-agentico/issues/64) | Il runner come contenitore: cosa è installato, installa e disinstalla, "installato su" | Alta | CR-054, CR-057, CR-074 | ✅ rilasciata (0.92.0) |
 | [CR-076](https://github.com/sherpadvisorylab/llmnative-agentico/issues/66) | Workflow con identità e interruttore, una tabella e una scheda per i sotto agenti, tool leggibili | Alta | CR-054, CR-057, CR-075 | ✅ rilasciata (0.93.0) |
-| [CR-077](https://github.com/sherpadvisorylab/llmnative-agentico/issues/68) | Regole del workflow dal workflow, in sola lettura in Agentico, "Aggiorna" dalla scheda | Alta | CR-057, CR-075, CR-076 | 🚧 in corso |
+| [CR-077](https://github.com/sherpadvisorylab/llmnative-agentico/issues/68) | Regole del workflow dal workflow, in sola lettura in Agentico, "Aggiorna" dalla scheda | Alta | CR-057, CR-075, CR-076 | ✅ rilasciata (0.94.0) |
+
+---
+
+## CR-077 — Regole del workflow dal workflow, in sola lettura in Agentico, "Aggiorna" dalla scheda
+
+**Stato:** ✅ rilasciata il 18/12/2026 (0.94.0) · Issue #68
+**Piano:** Playbook #33, step 11 (la parte di Playbook è sherpadvisorylab/llmnative-playbook#48)
+
+- Regole e orari di un workflow sono quelli del pacchetto, uguali su ogni runner: la scheda li mostra in sola lettura,
+  l'organizzazione sceglie solo il fuso. `PUT …/rules` e un orario in `…/schedules` rispondono 409
+  `rules-of-the-package`; `null` rimette quelli del pacchetto.
+- Quelli che un'organizzazione aveva cambiato tornano al pacchetto quando i suoi pacchetti sono ridati al runner
+  (un interruttore, una sincronizzazione).
+- `PackageView.latest`: la versione che l'app ha di un suo pacchetto quando il runner ne ha un'altra; la scheda lo dice e
+  "Aggiorna" la installa sui runner che la persona amministra.
+- Le regole di processo (quante modifiche aperte per repository, quanti turni falliti prima di una persona) sono del
+  workflow e le decide lo studio che lo genera (Playbook #48).
 
 ---
 
