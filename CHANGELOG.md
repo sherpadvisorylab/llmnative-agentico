@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- CR-077 (#68): the rules and the times of a workflow are the workflow's, the same on every runner. Its sheet shows them
+  read only; the organization chooses only the time zone of its times. `PUT packages/workflows/:owner/:name/rules` and a
+  time in `…/schedules` are refused (409 `rules-of-the-package`); `null` still puts the package's back. Those an
+  organization changed before go back to the package's when its packages are given again.
+
+### Added
+
+- CR-077: `PackageView.latest`, the version the app has of one of its own packages when the runner has another; the sheet
+  says it and "Update" installs it on the runners the person administers.
+
 ## [0.93.0] - 2026-12-17
 
 ### Added

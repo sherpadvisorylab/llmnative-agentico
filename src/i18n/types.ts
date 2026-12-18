@@ -818,6 +818,11 @@ export interface AgenticoDict {
     packagesNeedsRunner: string;
     packagesNoRunner: string;
     packagesLoadError: string;
+    // CR-077: "Update" from the sheet of a package
+    packagesUpdateAvailable: string;
+    packagesUpdateOn: string;
+    packagesUpdated: string;
+    packagesUpdateAsk: string;
     packagesActiveHelp: string;
     packagesConfig: string;
     packagesConfigHelp: string;
@@ -850,9 +855,6 @@ export interface AgenticoDict {
     workflowCheckedNothing: string;
     workflowRotatedFollowed: string;
     workflowRotatedNotFollowed: string;
-    workflowCron: string;
-    workflowCronHelp: string;
-    workflowScheduleOn: string;
     workflowTimezone: string;
     workflowTimezoneHelp: string;
     workflowSaveSchedules: string;
@@ -872,15 +874,6 @@ export interface AgenticoDict {
     workflowFailuresToError: string;
     workflowRunMinutes: string;
     workflowRulesHelp: string;
-    workflowRuleRunMinutes: string;
-    workflowRuleFailures: string;
-    workflowRuleMaxPerGroup: string;
-    workflowRuleFromManifest: string;
-    workflowRuleOwn: string;
-    workflowRuleNoLimit: string;
-    workflowSaveRules: string;
-    workflowRulesInvalid: string;
-    workflowRulesTooOld: string;
     workflowRetry: string;
     workflowWaitsCredit: string;
     workflowWaitsCreditUntil: string;

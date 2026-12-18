@@ -293,7 +293,7 @@ function fakeRunner() {
             async deleteSession(session) { tenantCall(key); sessionsDeleted.push(session); return true; },
         };
     };
-    return { engineConfig, refuseConfig: (value: boolean) => { refusedConfig = value; }, connection, packages, active, configs, runs, old, background, drive, decisions, sessionsDeleted, notify, schedules, applies, before2_8: () => { since2_8 = false; }, refuseWorkflows: () => { incomplete = true; } };
+    return { rules, engineConfig, refuseConfig: (value: boolean) => { refusedConfig = value; }, connection, packages, active, configs, runs, old, background, drive, decisions, sessionsDeleted, notify, schedules, applies, before2_8: () => { since2_8 = false; }, refuseWorkflows: () => { incomplete = true; } };
 }
 
 /** The files of a package archive: gunzip, then the headers of the tar. */
@@ -899,6 +899,20 @@ describe('CR-057: the workflows on the runner', () => {
         await cms.stores.records.put('agentico_namespaces', { ...before, defaults, id: 'acme' });
     }
 
+    it('CR-077: the rules and times an organization changed before go back to the package; another version is said', async () => {
+        const { runner, cms } = await ready();
+        // As #44 let its admin do: its own rules and times on the runner.
+        runner.rules.set('acme|cms/triage', { runMinutes: 20, failuresToError: 3 });
+        expect((await cms.call(cms.admin, 'GET', '/packages/workflows/cms/triage')).json.workflow.rules.source.runMinutes).toBe('tenant');
+        // The organization's packages given again (a switch, a sync): back to the workflow's.
+        await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'tool', name: 'cms/read_sitemap', active: true, confirm: true });
+        const back = (await cms.call(cms.admin, 'GET', '/packages/workflows/cms/triage')).json.workflow.rules;
+        expect(back).toMatchObject({ runMinutes: null, failuresToError: 1, source: { runMinutes: 'manifest', failuresToError: 'manifest' } });
+        expect(runner.schedules.at(-1)).toBeUndefined();
+        // The same archive: no other version.
+        expect((await cms.call(cms.admin, 'GET', '/packages')).json.packages.find((item: any) => item.name === 'cms/triage').latest).toBeUndefined();
+    });
+
     it('#45: a workflow does not go on while the runner has no default model', async () => {
         const { runner, cms } = await ready();
         await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'workflow', name: 'cms/triage', active: false });
@@ -1142,20 +1156,14 @@ describe('CR-057: the workflows on the runner', () => {
         expect(admin.triggers[0]).toMatchObject({ url: 'https://runner.test/hooks/wh_1', path: '/hooks/wh_1' });
         expect(admin.triggers[1]).toMatchObject({ id: 'nightly', type: 'schedule', cron: '0 2 * * *' });
 
-        expect((await cms.call(cms.member, 'PUT', '/packages/workflows/cms/triage/schedules', { schedules: { nightly: false } })).status).toBe(403);
-        expect((await cms.call(cms.admin, 'PUT', '/packages/workflows/cms/triage/schedules', { timezone: 'Europe/Rome', schedules: { nightly: '0 3 * * *', bad: 3 } })).status).toBe(200);
-        expect(runner.schedules).toEqual([{ tenant: 'acme', name: 'cms/triage', set: { timezone: 'Europe/Rome', schedules: { nightly: '0 3 * * *' } } }]);
-
-        // #44 (runner 2.15): its admin changes its rules for the organization; the runner refuses a wrong value with why.
+        expect((await cms.call(cms.member, 'PUT', '/packages/workflows/cms/triage/schedules', { timezone: 'Europe/Rome' })).status).toBe(403);
+        // CR-077: the times and the rules are the workflow's; the organization chooses only the time zone.
+        expect((await cms.call(cms.admin, 'PUT', '/packages/workflows/cms/triage/schedules', { timezone: 'Europe/Rome', schedules: { nightly: '0 3 * * *' } })).json.error).toBe('rules-of-the-package');
+        expect((await cms.call(cms.admin, 'PUT', '/packages/workflows/cms/triage/schedules', { timezone: 'Europe/Rome' })).status).toBe(200);
+        expect(runner.schedules.at(-1)).toEqual({ tenant: 'acme', name: 'cms/triage', set: { timezone: 'Europe/Rome' } });
         expect(admin.rules).toMatchObject({ runMinutes: null, failuresToError: 1, source: { runMinutes: 'manifest' } });
         expect((await cms.call(cms.member, 'PUT', '/packages/workflows/cms/triage/rules', { runMinutes: 20 })).status).toBe(403);
-        const ruled = (await cms.call(cms.admin, 'PUT', '/packages/workflows/cms/triage/rules', { runMinutes: 20, failuresToError: 3, other: 1 })).json.workflow;
-        expect(ruled.rules).toMatchObject({ runMinutes: 20, failuresToError: 3, source: { runMinutes: 'tenant', failuresToError: 'tenant', maxPerGroup: 'manifest' } });
-        const refused = await cms.call(cms.admin, 'PUT', '/packages/workflows/cms/triage/rules', { runMinutes: 90 });
-        expect(refused.status).toBe(400);
-        expect(refused.json.problems).toEqual(['runMinutes: too much']);
-        const back = (await cms.call(cms.admin, 'PUT', '/packages/workflows/cms/triage/rules', { runMinutes: null })).json.workflow;
-        expect(back.rules).toMatchObject({ runMinutes: null, failuresToError: 3 });
+        expect((await cms.call(cms.admin, 'PUT', '/packages/workflows/cms/triage/rules', { runMinutes: 20 })).json.error).toBe('rules-of-the-package');
 
         expect((await cms.call(cms.member, 'POST', '/packages/workflows/cms/triage/webhooks/github/rotate', {})).status).toBe(403);
         const rotated = (await cms.call(cms.admin, 'POST', '/packages/workflows/cms/triage/webhooks/github/rotate', {})).json.workflow;

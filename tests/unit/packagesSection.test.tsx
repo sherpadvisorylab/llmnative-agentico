@@ -262,42 +262,41 @@ describe('the workflows (CR-057)', () => {
         await waitFor(() => expect(client.setActive).toHaveBeenLastCalledWith('workflow', 'cms/triage', true, true));
     });
 
-    it('#44: the admin changes the rules of the workflow for the organization (runner 2.15); a member reads them as they hold', async () => {
+    it('CR-077: the rules and the times as the workflow decides them, read only; the admin chooses the time zone only', async () => {
         const { backend, client } = workflowBackend();
-        const rules = (own: Partial<Record<'runMinutes' | 'failuresToError' | 'maxPerGroup', number>>) => ({
-            runMinutes: own.runMinutes ?? 30, failuresToError: own.failuresToError ?? 3, maxPerGroup: own.maxPerGroup ?? null,
-            source: { runMinutes: own.runMinutes ? 'tenant' : 'manifest', failuresToError: own.failuresToError ? 'tenant' : 'manifest', maxPerGroup: own.maxPerGroup ? 'tenant' : 'manifest' },
-            manifest: { runMinutes: 30, failuresToError: 3, maxPerGroup: null }, claimMinutes: 60,
-        }) as WorkflowState['rules'];
-        const base = { name: 'cms/triage', active: true, editable: true, capable: true, runner: { id: 'r1', name: 'Runner A' }, pendingApplies: [], triggers: [], runs: [] };
-        client.workflow.mockResolvedValue({ ...base, rules: rules({}) });
-        const setWorkflowRules = vi.fn(async (_name: string, patch: Record<string, number | null>) => ({ ...base, rules: rules({ runMinutes: patch.runMinutes ?? undefined, failuresToError: patch.failuresToError ?? undefined }) }));
-        Object.assign(client, { setWorkflowRules });
+        const rules = { runMinutes: 30, failuresToError: 3, maxPerGroup: null, source: { runMinutes: 'manifest', failuresToError: 'manifest', maxPerGroup: 'manifest' }, manifest: { runMinutes: 30, failuresToError: 3, maxPerGroup: null }, claimMinutes: 60 } as WorkflowState['rules'];
+        const base: WorkflowState = { name: 'cms/triage', active: true, editable: true, capable: true, runner: { id: 'r1', name: 'Runner A' }, pendingApplies: [], runs: [], rules,
+            triggers: [{ id: 'nightly', type: 'schedule', enabled: true, cron: '0 2 * * *', default: '0 2 * * *' }] };
+        client.workflow.mockResolvedValue(base);
         render(<AgenticoWorkflowsSettings />, { wrapper: wrap(backend) });
         fireEvent.click(await screen.findByText('Triage'));
         const dialog = await screen.findByRole('dialog', { name: 'Triage' });
-        const section = await waitFor(() => dialog.querySelector('[data-section="rules"] input[name="runMinutes"]')!.closest('[data-section="rules"]') as HTMLElement);
-        expect(section.textContent).toContain('from the package: 30');
-        expect(section.textContent).toContain('from the package: no limit');
-        const save = within(section).getByRole('button', { name: 'Save the rules' });
-        expect(save).toBeDisabled();
-        // Past a claim: refused before it goes.
-        fireEvent.change(section.querySelector('input[name="runMinutes"]')!, { target: { value: '90' } });
-        expect(await within(section).findByText(/a run of 1 to 60 minutes/)).toBeTruthy();
-        fireEvent.change(section.querySelector('input[name="runMinutes"]')!, { target: { value: '45' } });
-        fireEvent.change(section.querySelector('input[name="failuresToError"]')!, { target: { value: '5' } });
-        fireEvent.click(within(section).getByRole('button', { name: 'Save the rules' }));
-        await waitFor(() => expect(setWorkflowRules).toHaveBeenCalledWith('cms/triage', { runMinutes: 45, failuresToError: 5 }));
-        await waitFor(() => expect(dialog.querySelector('[data-section="rules"]')!.textContent).toContain('of this organization (package: 30)'));
-        cleanup();
+        const section = await waitFor(() => dialog.querySelector('[data-section="rules"]') as HTMLElement);
+        await waitFor(() => expect(section.textContent).toContain('A run lasts at most 30 minutes'));
+        expect(section.textContent).toContain('the same on every runner');
+        expect(section.querySelector('input')).toBeNull();
+        const triggers = dialog.querySelector('[data-section="triggers"]') as HTMLElement;
+        expect(triggers.textContent).toContain('0 2 * * *');
+        expect(triggers.querySelector('input[name="cron"]')).toBeNull();
+        fireEvent.change(triggers.querySelector('input[name="timezone"]')!, { target: { value: 'Europe/Rome' } });
+        fireEvent.click(within(triggers).getByRole('button', { name: 'Save the time zone' }));
+        await waitFor(() => expect(client.setWorkflowSchedules).toHaveBeenCalledWith('cms/triage', { timezone: 'Europe/Rome' }));
+    });
 
-        const member = workflowBackend(false);
-        member.client.workflow.mockResolvedValue({ ...base, editable: false, rules: rules({ runMinutes: 45 }) });
-        render(<AgenticoWorkflowsSettings />, { wrapper: wrap(member.backend) });
+    it('CR-077: another version of the app: "Update" on the runners the person administers', async () => {
+        const { backend, client } = workflowBackend();
+        client.get.mockResolvedValue({ packages: [{ ...flow, active: true, latest: '1.1.0' }], runner: { id: 'r1', name: 'Runner A' }, editable: true });
+        const change = vi.fn(async () => ({ reach: 'ok', packages: [] }));
+        Object.assign(client, { installed: async () => ({ installed: { 'workflow:cms/triage': [{ runner: { id: 'r1', name: 'Runner A' }, version: '1.0.0', manage: true }, { runner: { id: 'r2', name: 'Runner B' }, version: '1.0.0', manage: false }] }, unread: [] }) });
+        Object.assign(backend, { runnerPackages: { get: vi.fn(), change } });
+        render(<AgenticoWorkflowsSettings />, { wrapper: wrap(backend) });
         fireEvent.click(await screen.findByText('Triage'));
-        const read = await screen.findByRole('dialog', { name: 'Triage' });
-        await waitFor(() => expect(read.querySelector('[data-section="rules"]')!.textContent).toContain('A run lasts at most 45 minutes'));
-        expect(read.querySelector('[data-section="rules"] input')).toBeNull();
+        const dialog = await screen.findByRole('dialog', { name: 'Triage' });
+        const update = await waitFor(() => dialog.querySelector('[data-update="cms/triage"]') as HTMLElement);
+        expect(update.textContent).toContain('version 1.1.0');
+        expect(within(update).queryByRole('button', { name: 'Update on Runner B' })).toBeNull();
+        fireEvent.click(within(update).getByRole('button', { name: 'Update on Runner A' }));
+        await waitFor(() => expect(change).toHaveBeenCalledWith('r1', 'install', { kind: 'workflow', name: 'cms/triage' }, true));
     });
 
     it('none: said so', async () => {

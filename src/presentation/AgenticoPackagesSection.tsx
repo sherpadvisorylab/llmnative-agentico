@@ -3,7 +3,7 @@
 // input and output, the switch that turns it on for the organization (its admin) and, for a tool, the configuration it
 // asks for. The values of the configuration stay on the runner: the page sends them and only sees which are given.
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActionButton, Alert, Badge, Form, Icon, Modal, Password, String as TextInput, Switch, Table, interpolate } from '@llmnative/react';
+import { ActionButton, Alert, Badge, Form, Icon, LoadingButton, Modal, Password, String as TextInput, Switch, Table, interpolate } from '@llmnative/react';
 import { AgenticoBackendError } from '../backend/agenticoBackend';
 import type { PackageInstalledOn, PackagesInstalled } from '../domain/runnerInstalled';
 import { activationKey, toolLabel, type PackagesState, type PackageView } from '../domain/runnerPackages';
@@ -284,6 +284,41 @@ export function PackageConfig({ t, editor, pkg, editable }: { t: AgenticoDict; e
     );
 }
 
+/**
+ * CR-077: the app has another version of one of its own: "Update" installs it on the runners of who administers them
+ * (CR-075); the others are named. To change what a workflow decides (its rules, its times) is to update it.
+ */
+export function PackageUpdate({ t, pkg, on, onUpdated }: { t: AgenticoDict; pkg: PackageView; on: PackageInstalledOn[]; onUpdated: () => void }) {
+    const { backend } = useAgenticoSettings();
+    const [error, setError] = useState<string | null>(null);
+    const [done, setDone] = useState<string[]>([]);
+    const client = backend?.runnerPackages;
+    const update = async (runnerId: string) => {
+        setError(null);
+        try {
+            // Asked for by a click on "Update": what the new version needs comes with it.
+            await client!.change(runnerId, 'install', { kind: pkg.kind, name: pkg.name }, true);
+            setDone((all) => [...all, runnerId]);
+            onUpdated();
+        } catch (failure) {
+            setError(interpolate(t.routingSaveError, { error: errorOf(failure) }));
+        }
+    };
+    return (
+        <div className="flex flex-col gap-2" data-update={pkg.name}>
+            <Alert variant="info">{interpolate(t.packagesUpdateAvailable, { version: pkg.latest ?? '' })}</Alert>
+            <span className="flex flex-wrap items-center gap-2">
+                {on.filter((item) => item.manage && client && !done.includes(item.runner.id)).map((item) => (
+                    <LoadingButton key={item.runner.id} variant="outline-primary" icon="download" label={interpolate(t.packagesUpdateOn, { name: item.runner.name })} onClick={() => update(item.runner.id)} />
+                ))}
+            </span>
+            {done.length > 0 && <p className="text-xs text-muted-foreground">{t.packagesUpdated}</p>}
+            {!on.some((item) => item.manage) && <p className="text-xs text-muted-foreground">{t.packagesUpdateAsk}</p>}
+            {error && <Alert variant="danger">{error}</Alert>}
+        </div>
+    );
+}
+
 /** A package: what it does, its input and output, and — for the admin — on or off and its configuration. */
 export function PackageModal({ t, pkg, workflow, packages, mcp, where, onOpenTool, installedOn, onOpenRunner, editable, onSaved, onClose }: {
     t: AgenticoDict;
@@ -352,6 +387,7 @@ export function PackageModal({ t, pkg, workflow, packages, mcp, where, onOpenToo
                 {installedOn && (
                     <SheetSection id="installed" title={t.packagesInstalledOn}>
                         <InstalledOn t={t} on={installedOn} {...(onOpenRunner ? { onOpenRunner } : {})} />
+                        {pkg.latest && <PackageUpdate t={t} pkg={pkg} on={installedOn} onUpdated={() => onSaved()} />}
                     </SheetSection>
                 )}
                 <PackageConfig t={t} editor={editor} pkg={pkg} editable={editable} />
