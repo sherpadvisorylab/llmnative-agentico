@@ -83,6 +83,24 @@
 | [CR-075](https://github.com/sherpadvisorylab/llmnative-agentico/issues/64) | Il runner come contenitore: cosa è installato, installa e disinstalla, "installato su" | Alta | CR-054, CR-057, CR-074 | ✅ rilasciata (0.92.0) |
 | [CR-076](https://github.com/sherpadvisorylab/llmnative-agentico/issues/66) | Workflow con identità e interruttore, una tabella e una scheda per i sotto agenti, tool leggibili | Alta | CR-054, CR-057, CR-075 | ✅ rilasciata (0.93.0) |
 | [CR-077](https://github.com/sherpadvisorylab/llmnative-agentico/issues/68) | Regole del workflow dal workflow, in sola lettura in Agentico, "Aggiorna" dalla scheda | Alta | CR-057, CR-075, CR-076 | ✅ rilasciata (0.94.0) |
+| [CR-078](https://github.com/sherpadvisorylab/llmnative-agentico/issues/70) | Il workflow su issue di GitHub in Agentico: pacchetti per organizzazione, interruttore, connessioni, migrazione | Alta | CR-073, CR-075, CR-076, CR-077 | ✅ rilasciata (0.95.0) |
+
+---
+
+## CR-078 — Il workflow su issue di GitHub in Agentico: pacchetti per organizzazione, interruttore, connessioni, migrazione
+
+**Stato:** ✅ rilasciata il 18/12/2026 (0.95.0) · Issue #70 · PR #71
+**Piano:** Playbook #33, step 12 (documento sherpadvisorylab/llmnative-playbook#50; runner 2.19, sherpadvisorylab/llmnative-runner#14)
+
+- Pacchetti di un'organizzazione (`agents.workflows.packages`, tipo `github-issues`): con `tenant`, solo sul runner del
+  suo lavoro in background, visibili solo a lei. Se l'app non riesce a dirli, quelli sul runner restano.
+- `AppWorkflow.package`: l'interruttore è il pacchetto, niente `offField`. L'agente del runner non si installa né si accende.
+- Connessioni `github` e `memory` scritte dal server dell'app (`setConnection`), mai nei log; `GET packages/github-issues`
+  per l'admin con i campi dati, l'indirizzo della GitHub App, gli eventi non presi; "Nuovo indirizzo" seguito dall'app.
+- Migrazione `POST packages/github-issues/migrate` in sei passi, mostrati nella pagina Workflows; si ferma al primo che
+  fallisce; rifiuta un motore che fa girare anche workflow senza pacchetto (`engine-runs-others`).
+- Scelta: il pannello sta nella pagina Workflows dell'organizzazione, non nella scheda del runner. Non ancora provata su
+  un runner vero.
 
 ---
 
