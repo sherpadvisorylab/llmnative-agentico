@@ -134,7 +134,12 @@ export function AgenticoWorkflowDetails({ t, pkg, editable, workflow }: {
                     )}
                 </SheetSection>
             )}
-            {workflow && <SheetSection id="engine" title={t.workflowEngine} help={interpolate(t.workflowEngineHelp, { name: pkg.label, version: pkg.version })} />}
+            {workflow && <SheetSection id="engine" title={t.workflowEngine} help={workflow.type ? interpolate(t.githubIssuesEngine, { version: pkg.version }) : interpolate(t.workflowEngineHelp, { name: pkg.label, version: pkg.version })} />}
+            {/* CR-078: still on the engine of before; its repositories that wait for an update of their package. */}
+            {workflow?.moves && <Alert variant="info">{t.githubIssuesMoves}</Alert>}
+            {state?.githubIssues && state.githubIssues.repositoriesToUpdate.length > 0 && (
+                <Alert variant="warning">{interpolate(t.githubIssuesToUpdate, { contracts: state.githubIssues.contracts.join(', '), repositories: state.githubIssues.repositoriesToUpdate.join(', ') })}</Alert>
+            )}
             {!workflow && agents.length > 0 && (
                 <section className="flex flex-col gap-1" data-section="agents">
                     {section(t.workflowAgents)}

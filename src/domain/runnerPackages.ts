@@ -86,6 +86,8 @@ export type WorkflowTrigger =
  */
 export interface WorkflowPackage {
     kind: 'workflow';
+    /** CR-078: a workflow with hooks of its own has no type (see `GitHubIssuesPackage`). */
+    type?: never;
     name: string;
     version: string;
     label: string;
@@ -132,7 +134,55 @@ export interface WorkflowPackage {
     files: Record<string, string | Uint8Array>;
 }
 
-export type AppPackage = ToolPackage | AgentPackage | WorkflowPackage;
+/** CR-078 (runner 2.19): the type of workflow whose code is the runner's: the workflow on GitHub issues. */
+export const GITHUB_ISSUES = 'github-issues';
+/** CR-078: the agent of the runner that works the turns of a workflow `github-issues` (in no catalog). */
+export const GITHUB_ISSUES_AGENT = 'runner/github-issues-agent';
+/** CR-078: the trigger of a workflow `github-issues` that the GitHub App of the organization calls (one address for all). */
+export const GITHUB_ISSUES_WEBHOOK = 'github';
+/** CR-078: the triggers the runner gives a workflow `github-issues` that names none (besides its webhook). */
+export const GITHUB_ISSUES_TRIGGERS: WorkflowTrigger[] = [{ id: 'reconcile', type: 'schedule', cron: '*/10 * * * *' }, { id: 'manual', type: 'run' }];
+/** CR-078: the rules of a workflow `github-issues` and their bounds, as the runner 2.19 takes them. */
+export const GITHUB_ISSUES_RULES: Record<string, [number, number]> = {
+    claimMinutes: [1, 1440], runMinutes: [1, 1440], maxObjects: [1, 100], failuresToError: [1, 20],
+    maxSteps: [1, 50], maxPerGroup: [1, 100], maxChanges: [1, 10], failuresToBlock: [1, 10],
+};
+
+/**
+ * CR-078 (runner 2.19): a workflow of one organization on GitHub issues. It carries no code: the runner has the engine
+ * (its hooks) and the agent that works the turns, and it routes the events of the GitHub App of the organization to the
+ * workflow whose `workflowId` the repository names. The app gives these per organization
+ * (`AppWorkflows.packages`); Agentico sets `tenant` and brings them to the runner of its background work only.
+ */
+export interface GitHubIssuesPackage {
+    kind: 'workflow';
+    type: typeof GITHUB_ISSUES;
+    /** `[a-z][a-z0-9_-]*`, unique in the app: the organization in it (`acme--software_delivery`). */
+    name: string;
+    version: string;
+    label: string;
+    description: string;
+    /** The id of the workflow in `.playbook/dispatch.json` of its repositories. */
+    workflowId: string;
+    /** Its agents, by the id of their file in the repository and their name (1 to 30). */
+    agents: Array<{ id: string; name: string }>;
+    /** Its times and runs by hand; none: every 10 minutes and `manual`. Its webhook is the runner's. */
+    triggers?: Array<Extract<WorkflowTrigger, { type: 'schedule' | 'run' }>>;
+    /** Within `GITHUB_ISSUES_RULES`; the others are the runner's. */
+    rules?: Partial<Record<keyof typeof GITHUB_ISSUES_RULES, number>>;
+    /** Set by Agentico: the organization it is of. */
+    tenant?: string;
+}
+
+export type AppPackage = ToolPackage | AgentPackage | WorkflowPackage | GitHubIssuesPackage;
+
+/** CR-078: whether a package is a workflow on GitHub issues. */
+export const isGitHubIssues = (pkg: AppPackage): pkg is GitHubIssuesPackage => pkg.kind === 'workflow' && pkg.type === GITHUB_ISSUES;
+
+/** CR-078: declares a workflow on GitHub issues of an organization. */
+export function defineGitHubIssuesPackage(workflow: Omit<GitHubIssuesPackage, 'kind' | 'type' | 'tenant'>): GitHubIssuesPackage {
+    return { kind: 'workflow', type: GITHUB_ISSUES, ...workflow };
+}
 
 /** CR-073: whether the source of the events of a webhook (e.g. a GitHub App) follows its new address. */
 export type WebhookFollowed = { ok: true } | { ok: false; detail?: string };
@@ -227,6 +277,12 @@ export function packageFiles(pkg: AppPackage): Array<{ path: string; data: strin
         const manifest = { kind, ...rest, network: rest.network ?? [], config: rest.config ?? [], timeoutSeconds: rest.timeoutSeconds ?? 60 };
         return [{ path: 'agentico.json', data: JSON.stringify(manifest, null, 2) }, ...Object.entries(files).map(([path, data]) => ({ path, data }))];
     }
+    // CR-078: the manifest alone: the code is the runner's.
+    if (isGitHubIssues(pkg)) {
+        const { kind, type, name, version, label, description, workflowId, agents, triggers, rules, tenant } = pkg;
+        const manifest = { kind, type, name, version, label, description, ...(tenant ? { tenant } : {}), workflowId, agents, ...(triggers ? { triggers: triggers.map(({ description: _description, ...trigger }) => trigger) } : {}), ...(rules ? { rules } : {}) };
+        return [{ path: 'agentico.json', data: JSON.stringify(manifest, null, 2) }];
+    }
     if (pkg.kind === 'workflow') {
         const { files, kind, ...rest } = pkg;
         const manifest = {
@@ -253,6 +309,8 @@ export function checkPackage(pkg: AppPackage): string[] {
     if (pkg.kind === 'tool') {
         if (!pkg.command.length) problems.push(`${pkg.name}: command`);
         if (!['node24', 'python3'].includes(pkg.runtime)) problems.push(`${pkg.name}: runtime node24 or python3`);
+    } else if (isGitHubIssues(pkg)) {
+        problems.push(...checkGitHubIssues(pkg));
     } else if (pkg.kind === 'workflow') {
         problems.push(...checkWorkflow(pkg));
     } else {
@@ -286,6 +344,35 @@ export const isCron = (value: string) => {
         });
     });
 };
+
+/** CR-078: what is wrong with a workflow on GitHub issues, as the runner 2.19 would say it. */
+function checkGitHubIssues(pkg: GitHubIssuesPackage): string[] {
+    const problems: string[] = [];
+    const at = (text: string) => problems.push(`${pkg.name}: ${text}`);
+    if (!pkg.label?.trim()) at('label');
+    if (typeof pkg.workflowId !== 'string' || !NAME.test(pkg.workflowId)) at('workflowId: a-z, 0-9, _ and -, starting with a letter');
+    if (!Array.isArray(pkg.agents) || !pkg.agents.length || pkg.agents.length > 30) at('agents: 1 to 30');
+    const agents = new Set<string>();
+    for (const agent of pkg.agents ?? []) {
+        if (!/^[a-z0-9][a-z0-9_.-]{0,62}$/.test(agent.id ?? '') || !agent.name?.trim() || agent.name.length > 120 || agents.has(agent.id)) at(`agent ${agent.id}: { id, name }, once`);
+        agents.add(agent.id);
+    }
+    if ((pkg.triggers?.length ?? 0) > 10) at('triggers: 10 at most');
+    const ids = new Set<string>([GITHUB_ISSUES_WEBHOOK]);
+    for (const trigger of pkg.triggers ?? []) {
+        if (!/^[a-z][a-z0-9_-]{0,39}$/.test(trigger.id) || ids.has(trigger.id)) at(`trigger ${trigger.id}: a name, once (${GITHUB_ISSUES_WEBHOOK} is the runner's)`);
+        ids.add(trigger.id);
+        if (trigger.type !== 'schedule' && trigger.type !== 'run') at(`trigger ${(trigger as { id: string }).id}: schedule or run`);
+        if (trigger.type === 'schedule' && !isCron(trigger.cron)) at(`trigger ${trigger.id}: cron of 5 fields`);
+    }
+    for (const [rule, value] of Object.entries(pkg.rules ?? {})) {
+        const bounds = GITHUB_ISSUES_RULES[rule];
+        if (!bounds) at(`rules.${rule}: not a rule of a workflow ${GITHUB_ISSUES}`);
+        else if (typeof value !== 'number' || !Number.isInteger(value) || value < bounds[0] || value > bounds[1]) at(`rules.${rule}: ${bounds[0]} to ${bounds[1]}`);
+    }
+    if ((pkg.rules?.runMinutes ?? 60) > (pkg.rules?.claimMinutes ?? 90)) at('rules.runMinutes must not be over rules.claimMinutes');
+    return problems;
+}
 
 /** CR-057: what is wrong with a workflow, as the runner would say it. */
 function checkWorkflow(pkg: WorkflowPackage): string[] {
@@ -365,6 +452,8 @@ export interface PackageView {
     latest?: string;
     /** CR-075: somebody took it off the runner of the organization (`not-registered` there until it is installed again). */
     uninstalled?: boolean;
+    /** CR-078: a workflow whose code is the runner's (`github-issues`). */
+    type?: typeof GITHUB_ISSUES;
 }
 
 /** CR-057: a workflow switched on, for its organization: its triggers there, its applies waiting, its last runs. */
@@ -382,6 +471,52 @@ export interface WorkflowState {
     capable: boolean;
     /** #44 (runner 2.15): the rules the organization may change, as they hold for it; absent before 2.15. */
     rules?: WorkflowRulesState;
+    /**
+     * CR-078 (runner 2.19): a workflow on GitHub issues: its repositories that name a version of the contract the runner
+     * does not know (they wait for an update of their package), and the versions it knows.
+     */
+    githubIssues?: { repositoriesToUpdate: string[]; contracts: number[] };
+}
+
+/** CR-078: a connection of the organization on its runner, as Agentico shows it: which fields are given, never the values. */
+export interface GitHubIssuesConnection {
+    name: 'github' | 'memory';
+    fields: Array<{ name: string; label?: string; secret: boolean; required: boolean; given: boolean }>;
+    missing: string[];
+    complete: boolean;
+}
+
+/** CR-078: the steps of the move of an organization from the engine of before to its workflows on GitHub issues. */
+export const MIGRATION_STEPS = ['prepare', 'stop', 'webhook', 'start', 'reconcile', 'remove'] as const;
+export type MigrationStep = typeof MIGRATION_STEPS[number];
+
+/** CR-078: the move of an organization, as it went (the page reads it again while it runs). */
+export interface GitHubIssuesMigration {
+    status: 'running' | 'done' | 'failed';
+    steps: Array<{ step: MigrationStep; status: 'pending' | 'running' | 'done' | 'failed' | 'skipped'; detail?: string; at?: string }>;
+    startedAt: string;
+    endedAt?: string;
+    by?: string;
+}
+
+/**
+ * CR-078: the workflows on GitHub issues of an organization, for its admin: the connections of its runner (GitHub App,
+ * memory), the one address its GitHub App calls, the events no workflow on took, and the move from the engine of before.
+ */
+export interface GitHubIssuesState {
+    /** `no-runner`: no runner for the background work; `too-old`: a runner before 2.19. */
+    reach: 'ok' | 'no-runner' | 'too-old' | 'unreachable';
+    runner?: { id: string; name: string };
+    connections?: { github: GitHubIssuesConnection; memory: GitHubIssuesConnection };
+    /** The address of the webhook of its GitHub App (none until made). */
+    webhook?: { path: string; url?: string } | null;
+    /** The events that came there and no workflow on took: its repository's workflow off or not installed, or a contract not known. */
+    events?: { unrouted: number; contract: number; last?: { repository: string; reason: 'unrouted' | 'contract'; at: string } };
+    /** Its workflows still run by the engine of before: the move takes them to their own packages. */
+    toMove: Array<{ id: string; name: string }>;
+    /** Whether it has workflows on GitHub issues that run in their own packages already. */
+    moved: boolean;
+    migration?: GitHubIssuesMigration;
 }
 
 /** #44: a rule of a workflow the organization may change (instead of the manifest's). */

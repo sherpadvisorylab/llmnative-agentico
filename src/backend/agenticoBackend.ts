@@ -16,7 +16,7 @@ import type { EntityChatBackend, EntityChatSnapshot } from '../domain/entityChat
 import type { AgenticoRoutingChanges, AgenticoRoutingStore } from '../domain/routing';
 import type { McpAccessView, McpKeyInput, McpKeyView, McpPublicAccess } from '../domain/mcpAccess';
 import type { AgentDefaults } from '../domain/agentSpec';
-import type { PackageKind, PackagesState, PackageSyncReport, WorkflowRulesPatch, WebhookFollowed, WorkflowState } from '../domain/runnerPackages';
+import type { GitHubIssuesMigration, GitHubIssuesState, PackageKind, PackagesState, PackageSyncReport, WorkflowRulesPatch, WebhookFollowed, WorkflowState } from '../domain/runnerPackages';
 import type { MissingPackages, PackageRef, PackagesInstalled, RunnerPackagesState } from '../domain/runnerInstalled';
 
 export type AgenticoRole = 'platform' | 'admin' | 'member';
@@ -172,6 +172,15 @@ export interface AgenticoPackagesClient {
     sync(): Promise<PackageSyncReport[]>;
     /** CR-075: on which runners each package is installed (those the person may see). */
     installed?(): Promise<PackagesInstalled>;
+    /**
+     * CR-078 (runner 2.19): the workflows on GitHub issues of the organization, for its admin: the connections of its
+     * runner (which fields are given), the address of its GitHub App, the events nobody took, the move.
+     */
+    githubIssues?(): Promise<GitHubIssuesState>;
+    /** CR-078: a new address for the GitHub App of the organization; `followed`: whether the app moved the GitHub App there. */
+    rotateGitHubIssuesWebhook?(): Promise<{ state: GitHubIssuesState; followed?: WebhookFollowed }>;
+    /** CR-078: starts the move from the engine of before (`migration-running`, `already-moved`, `nothing-to-move`). */
+    migrateGitHubIssues?(): Promise<GitHubIssuesMigration>;
     /**
      * CR-056: launches a package on the runner without waiting (`queued`/`running`, or its outcome from a runner before
      * 2.8). `chat`: the chat it is launched from (the work area of an agent); `background`: a work area of its own;
@@ -574,6 +583,9 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
             run: async (kind, name, input, command) => (await call<{ run: AgentRun }>('POST', '/packages/run', { kind, name, input, ...(command ? { command } : {}) })).run,
             sync: async () => (await call<{ reports: PackageSyncReport[] }>('POST', '/packages/sync')).reports,
             installed: () => call<PackagesInstalled>('GET', '/packages/installed'),
+            githubIssues: () => call<GitHubIssuesState>('GET', '/packages/github-issues'),
+            rotateGitHubIssuesWebhook: () => call<{ state: GitHubIssuesState; followed?: WebhookFollowed }>('POST', '/packages/github-issues/webhook/rotate', {}),
+            migrateGitHubIssues: async () => (await call<{ migration: GitHubIssuesMigration }>('POST', '/packages/github-issues/migrate', {})).migration,
             launch: async (request) => (await call<{ run: AgentRun }>('POST', '/packages/runs', request)).run,
             getRun: async (runId) => (await call<{ run: AgentRun }>('GET', `/packages/runs/${encodeURIComponent(runId)}`)).run,
             runEvents: (runId, after, signal) => runEvents(runId, after, signal),

@@ -7,9 +7,13 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { RunnerError, type RunnerPackage, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord } from '@llmnative/runner/client';
 import { isRunSettled, type AgentRun, type AgentRunRequest, type AgentRunStatus, type AgentWrite } from '../domain/agentRun';
-import { activationKey, checkPackage, isActive, toolLabel, type AppPackage, type PackageKind, type PackageSyncReport, type PackageView, type PackagesState, type WorkflowRulesPatch, type WorkflowState } from '../domain/runnerPackages';
+import {
+    activationKey, checkPackage, GITHUB_ISSUES, GITHUB_ISSUES_AGENT, GITHUB_ISSUES_TRIGGERS, GITHUB_ISSUES_WEBHOOK, isActive, isGitHubIssues, MIGRATION_STEPS, toolLabel,
+    type AppPackage, type GitHubIssuesConnection, type GitHubIssuesMigration, type GitHubIssuesPackage, type GitHubIssuesState, type MigrationStep, type PackageKind,
+    type PackageSyncReport, type PackageView, type PackagesState, type WebhookFollowed, type WorkflowRulesPatch, type WorkflowState,
+} from '../domain/runnerPackages';
 import { neededBy, samePackage, uninstallPlan, withNeeds, type MissingPackages, type PackageInstalledOn, type PackageRef, type PackagesInstalled, type PackageUsers, type RunnerPackageItem, type RunnerPackagesState } from '../domain/runnerInstalled';
-import { objectOf, switchedWorkflows, workflowsOff, type AppWorkflow, type AppWorkflows, type AppWorkflowView } from '../domain/appWorkflows';
+import { objectOf, runsOwn, switchedWorkflows, workflowsOff, type AppWorkflow, type AppWorkflows, type AppWorkflowView } from '../domain/appWorkflows';
 import type { AgentActivityLog } from './activity';
 import { packPackage } from './packing';
 import type { AgenticoRecords, AgenticoSecrets } from './ports';
@@ -31,6 +35,13 @@ export const WORKFLOW_SWITCHES = 'agentico_workflow_switches';
 type SwitchesRecord = { id: string; off: string[]; updatedAt?: string; updatedBy?: string };
 
 type ActivationRecord = { id: string; choices: Record<string, boolean>; updatedAt?: string; updatedBy?: string };
+
+/**
+ * CR-078: the move of an organization to its workflows on GitHub issues (id: its key): `moved` once their switches are
+ * their packages', the workflows that were on, and how the move went.
+ */
+export const GITHUB_ISSUES_MOVES = 'agentico_github_issues_moves';
+type MovesRecord = { id: string; moved?: boolean; wasOn?: string[]; migration?: GitHubIssuesMigration };
 
 /** CR-056: the runs launched on a runner (id: the runId there), until their outcome is on the activity log. */
 export const PACKAGE_RUNS = 'agentico_package_runs';
@@ -100,6 +111,25 @@ export class PackagesError extends Error {
 type Packed = { pkg: AppPackage; fullName: string; archive: Uint8Array; digest: string };
 
 const fullNameOf = (app: string, name: string) => `${app}/${name}`;
+/** CR-078: the organization a package on the runner is of (a workflow `github-issues`), none: of every one. */
+const tenantOf = (item: RunnerPackage): string | undefined => {
+    const tenant = (item.manifest as { tenant?: unknown }).tenant;
+    return typeof tenant === 'string' ? tenant : undefined;
+};
+/** CR-078: whether who looks may see a package on the runner: one of an organization only that organization (and the platform). */
+const seenBy = (item: RunnerPackage, viewer?: RunnerViewer | { namespace: string }): boolean => {
+    const tenant = tenantOf(item);
+    if (!tenant || !viewer) return true;
+    if ('platform' in viewer && viewer.platform) return true;
+    return 'namespace' in viewer && viewer.namespace === tenant;
+};
+/** CR-078: a connection of the runner as the pages show it (only its fields). */
+const connectionView = (view: { name: string; fields: GitHubIssuesConnection['fields']; missing: string[]; complete: boolean }): GitHubIssuesConnection => ({
+    name: view.name as GitHubIssuesConnection['name'], fields: view.fields.map(({ name, label, secret, required, given }) => ({ name, ...(label ? { label } : {}), secret, required, given })), missing: view.missing, complete: view.complete,
+});
+/** CR-078: a package of the runner itself (its agent of the workflows on GitHub issues): always there, in no catalog. */
+const ofRunner = (ref: PackageRef) => ref.name.startsWith('runner/');
+const sleep = (ms: number) => new Promise((done) => { setTimeout(done, ms).unref?.(); });
 
 /** CR-059: what a workflow shows of `prepare` and of its rules of groups, failures and time. */
 const workflowExtras = (hooks: { prepare?: string[] }, rules: { maxPerGroup?: number; failuresToError?: number; runMinutes?: number } | undefined): Pick<PackageView, 'prepares' | 'workflowRules'> => {
@@ -134,6 +164,10 @@ export function createPackages(deps: {
     organizationOf?: (namespace: string) => string | undefined;
     /** CR-076: the workflows the app makes its engines run. */
     workflows?: AppWorkflows;
+    /** CR-078: the app moves the source of the events of a workflow to a new address (`agents.onWebhookRotated`). */
+    followWebhook?: (input: { namespace: string; workflow: string; trigger: string; url: string; by?: string }) => Promise<WebhookFollowed | undefined>;
+    /** CR-078: how long the move waits for the runs of the engine of before, and how often it looks (ms). */
+    migrationWait?: { maxMs: number; pollMs: number };
     now?: () => Date;
     log?: (event: string, details?: Record<string, unknown>) => void;
 }) {
@@ -163,6 +197,68 @@ export function createPackages(deps: {
         }
         return packing;
     };
+
+    // CR-078: the packages of the workflows of each organization, packed again only when the app says them otherwise.
+    const orgPacking = new Map<string, { key: string; packed: Packed[]; skipped: Array<{ name: string; reason: string }> }>();
+    /** CR-078: the packages of the workflows of an organization, with its `tenant`; null when the app could not say them. */
+    async function orgPacked(namespace: string): Promise<{ packed: Packed[]; skipped: Array<{ name: string; reason: string }> } | null> {
+        if (!deps.workflows?.packages) return { packed: [], skipped: [] };
+        let given: GitHubIssuesPackage[];
+        try {
+            given = await deps.workflows.packages(namespace);
+        } catch (failure) {
+            log('organization packages not read', { app, namespace, error: String(failure) });
+            return null;
+        }
+        const key = JSON.stringify(given);
+        const kept = orgPacking.get(namespace);
+        if (kept?.key === key) return kept;
+        const { packed: ofApp } = await packed();
+        const out: Packed[] = [];
+        const skipped: Array<{ name: string; reason: string }> = [];
+        for (const pkg of given) {
+            if (!pkg || !isGitHubIssues(pkg)) {
+                skipped.push({ name: String((pkg as { name?: unknown } | undefined)?.name ?? '?'), reason: `not a workflow ${GITHUB_ISSUES}` });
+                continue;
+            }
+            const problems = checkPackage(pkg);
+            if (!problems.length && (ofApp.some((item) => item.pkg.name === pkg.name) || out.some((item) => item.pkg.name === pkg.name))) problems.push(`${pkg.name}: the name of another package of the app`);
+            if (problems.length) {
+                skipped.push({ name: fullNameOf(app, pkg.name), reason: problems.join('; ') });
+                continue;
+            }
+            const own: GitHubIssuesPackage = { ...pkg, tenant: namespace };
+            out.push({ pkg: own, fullName: fullNameOf(app, pkg.name), ...(await packPackage(own)) });
+        }
+        const made = { key, packed: out, skipped };
+        orgPacking.set(namespace, made);
+        return made;
+    }
+    /**
+     * CR-078: what the app brings to a runner: its packages, and those of the organizations whose background work is
+     * there. `unknown`: the organizations whose packages the app could not say (theirs on the runner stay as they are).
+     */
+    async function mineOn(runnerId: string): Promise<{ packed: Packed[]; skipped: Array<{ name: string; reason: string }>; unknown: Set<string> }> {
+        const base = await packed();
+        const out = [...base.packed];
+        const skipped = [...base.skipped];
+        const unknown = new Set<string>();
+        if (!deps.workflows?.packages) return { packed: out, skipped, unknown };
+        for (const namespace of await records.list<NamespaceRecord>(NAMESPACES)) {
+            if (namespace.runnerId !== runnerId) continue;
+            const own = await orgPacked(namespace.id);
+            if (!own) {
+                unknown.add(namespace.id);
+                continue;
+            }
+            for (const item of own.packed) {
+                if (out.some((one) => one.pkg.kind === item.pkg.kind && one.fullName === item.fullName)) skipped.push({ name: item.fullName, reason: 'the name of a package of another organization' });
+                else out.push(item);
+            }
+            skipped.push(...own.skipped);
+        }
+        return { packed: out, skipped, unknown };
+    }
 
     // CR-075: one change at a time on a runner: a sync under way never brings back what is being uninstalled.
     const turns = new Map<string, Promise<unknown>>();
@@ -197,7 +293,7 @@ export function createPackages(deps: {
 
     /** Brings the packages of the app to one runner: only those changed; those no longer declared, or uninstalled there, go. */
     async function syncNow(runnerId: string, runner: RunnerConnection): Promise<PackageSyncReport> {
-        const { packed: mine, skipped } = await packed();
+        const { packed: mine, skipped, unknown } = await mineOn(runnerId);
         const report: PackageSyncReport = { at: now().toISOString(), runner: runnerId, created: [], replaced: [], unchanged: [], removed: [], refused: [], skipped };
         try {
             if (!runner.packages || !runner.registerPackage || !runner.removePackage) throw new Error('runner-too-old');
@@ -224,6 +320,9 @@ export function createPackages(deps: {
             }
             for (const pkg of there) {
                 const uninstalled = isOut(pkg.kind, pkg.name);
+                // CR-078: of an organization whose packages the app could not say now: kept as it is.
+                const tenant = tenantOf(pkg);
+                if (tenant && unknown.has(tenant)) continue;
                 if (!uninstalled && mine.some((item) => item.pkg.kind === pkg.kind && item.fullName === pkg.name)) continue;
                 // Uninstalled while it could not be taken away: not if a package of another app came to need it meanwhile.
                 if (uninstalled && neededBy(pkg, all.map((item) => viewOf(item, {}))).some((user) => !user.name.startsWith(`${app}/`))) continue;
@@ -284,8 +383,8 @@ export function createPackages(deps: {
 
     /** Installs packages of the app with what they need; `confirm` false: says what comes along, when something does. */
     async function installOn(runnerId: string, targets: PackageRef[], options: { confirm?: boolean; by?: string }): Promise<void> {
-        const { packed: mine } = await packed();
-        const wanted = withNeeds(targets, mine.map((item) => declaredView(item, {})));
+        const { packed: mine } = await mineOn(runnerId);
+        const wanted = withNeeds(targets, mine.map((item) => declaredView(item, {}))).filter((ref) => !ofRunner(ref));
         const { runner, items } = await changeable(runnerId);
         const missing = wanted.filter((ref) => !items.some((item) => samePackage(item, ref)));
         // What is of another app only that app brings to the runner.
@@ -346,13 +445,15 @@ export function createPackages(deps: {
         },
 
         /** CR-075: what is installed on a runner, for its sheet (who asks administers it: checked by the route). */
-        async runnerState(runnerId: string): Promise<RunnerPackagesState> {
+        async runnerState(runnerId: string, viewer?: RunnerViewer): Promise<RunnerPackagesState> {
             const read = await packagesOn(runnerId);
             if (read.reach !== 'ok') return { reach: read.reach, packages: [] };
-            const { packed: mine } = await packed();
+            const { packed: all } = await mineOn(runnerId);
+            // CR-078: the workflows of an organization only for it.
+            const mine = all.filter((item) => !viewer || viewer.platform || !isGitHubIssues(item.pkg) || item.pkg.tenant === viewer.namespace);
             const out = await outOf(runnerId);
             const refused = (await records.get<PackageSyncReport & { id: string }>(PACKAGE_SYNC, runnerId))?.refused ?? [];
-            const list: RunnerPackageItem[] = read.items.map((item) => {
+            const list: RunnerPackageItem[] = read.items.filter((item) => seenBy(item, viewer)).map((item) => {
                 const { kind, name, owner, own, label, description, version, status, problem } = viewOf(item, {});
                 const declared = own ? mine.find((one) => one.pkg.kind === kind && one.fullName === name) : undefined;
                 const outdated = !!declared && declared.digest !== item.digest;
@@ -373,7 +474,7 @@ export function createPackages(deps: {
         /** CR-075: installs a package of the app on a runner, with what it needs (`needs-confirmation`, `install`: all that comes). */
         async install(runnerId: string, target: PackageRef, options: { confirm?: boolean; by?: string } = {}): Promise<void> {
             if (!target.name.startsWith(`${app}/`)) throw new PackagesError('conflict', 'not-own');
-            const { packed: mine } = await packed();
+            const { packed: mine } = await mineOn(runnerId);
             if (!mine.some((item) => item.pkg.kind === target.kind && item.fullName === target.name)) throw new PackagesError('not-found', 'package not found');
             await inTurn(runnerId, () => installOn(runnerId, [target], options));
         },
@@ -404,7 +505,7 @@ export function createPackages(deps: {
         },
 
         /** CR-075: where each package is installed, among the runners given (those who asks may see). */
-        async installedOn(runners: Array<{ id: string; name: string; manage: boolean }>): Promise<PackagesInstalled> {
+        async installedOn(runners: Array<{ id: string; name: string; manage: boolean }>, namespace?: string): Promise<PackagesInstalled> {
             const answer: PackagesInstalled = { installed: {}, unread: [] };
             const late = () => new Promise<{ reach: 'unreachable' }>((done) => { setTimeout(() => done({ reach: 'unreachable' }), READ_MS).unref?.(); });
             const reads = await Promise.all(runners.map(async (runner) => ({ runner, read: await Promise.race([packagesOn(runner.id), late()]) })));
@@ -414,6 +515,7 @@ export function createPackages(deps: {
                     continue;
                 }
                 for (const item of read.items) {
+                    if (namespace && !seenBy(item, { namespace })) continue;
                     const on: PackageInstalledOn = { runner: { id, name }, version: item.version, manage };
                     (answer.installed[refKey(item)] ??= []).push(on);
                 }
@@ -435,7 +537,7 @@ export function createPackages(deps: {
                 if (item.kind === 'agent') return item.active && (use === 'background' || item.chat !== false);
                 return use === 'chat' && item.active && !item.own;
             });
-            return withNeeds(used, views).filter((ref) => !items.some((item) => samePackage(item, ref))).map((ref) => ({
+            return withNeeds(used, views).filter((ref) => !ofRunner(ref) && !items.some((item) => samePackage(item, ref))).map((ref) => ({
                 ...ref, label: views.find((item) => samePackage(item, ref))?.label ?? ref.name, own: ref.name.startsWith(`${app}/`),
             }));
         },
@@ -452,13 +554,22 @@ export function createPackages(deps: {
             const { id: _id, ...report } = sync ?? { id: '' };
             const workflows = await declaredWorkflows(namespace);
             const off = workflows ? await offWorkflows(namespace) : new Set<string>();
-            const running = workflows?.map((item): AppWorkflowView => {
-                const engine = fullNameOf(app, item.engine);
-                return {
+            const moved = await movedOf(namespace);
+            const running = workflows?.flatMap((item): AppWorkflowView[] => {
+                // CR-078: in its own package once its organization moved (or with no engine), else on its engine.
+                const own = runsOwn(item, moved);
+                const runner = own ? item.package : item.engine;
+                if (!runner) return [];
+                const engine = fullNameOf(app, runner);
+                const on = views.some((view) => view.kind === 'workflow' && view.name === engine && view.active);
+                return [{
                     id: item.id, name: item.name, ...(item.description ? { description: item.description } : {}), engine, agents: item.agents,
                     projects: item.projects.map(({ id, name }) => ({ id, name })),
-                    active: !off.has(item.id) && views.some((view) => view.kind === 'workflow' && view.name === engine && view.active),
-                };
+                    active: own ? on : !off.has(item.id) && on,
+                    ...(item.package ? { package: fullNameOf(app, item.package) } : {}),
+                    ...(own && item.engine ? { before: fullNameOf(app, item.engine) } : {}),
+                    ...(own ? { type: GITHUB_ISSUES } : item.package ? { moves: true } : {}),
+                }];
             });
             return { packages: views, runner, editable, ...(sync ? { sync: report as PackageSyncReport } : {}), ...(running ? { workflows: running } : {}) };
         },
@@ -469,8 +580,17 @@ export function createPackages(deps: {
          * on with the others, is told which are off. Nothing is kept of a switch the runner did not take.
          */
         async setWorkflow(namespace: string, id: string, active: boolean, options: { confirm?: boolean; by?: string } = {}): Promise<PackagesState> {
-            const { workflow, siblings } = await workflowOf(namespace, id);
-            const engine = fullNameOf(app, workflow.engine);
+            const { workflow, siblings, moved } = await workflowOf(namespace, id);
+            // CR-078: one in its own package: its switch is the package's.
+            if (runsOwn(workflow, moved)) {
+                const own = fullNameOf(app, workflow.package!);
+                const { views } = await catalog(namespace);
+                if (active && !views.some((view) => view.kind === 'workflow' && view.name === own && view.status === 'ready')) throw new PackagesError('conflict', 'not-installed', { packages: [own] });
+                const next = await packages.setActive(namespace, 'workflow', own, active, options);
+                log('workflow switched', { app, namespace, workflow: id, active, ...(options.by ? { by: options.by } : {}) });
+                return next;
+            }
+            const engine = fullNameOf(app, workflow.engine!);
             const engineWasOn = isActive('workflow', engine, app, await choicesOf(namespace));
             if (!active && !engineWasOn) return packages.state(namespace, true);
             const before = await records.get<SwitchesRecord>(WORKFLOW_SWITCHES, namespace);
@@ -494,13 +614,16 @@ export function createPackages(deps: {
 
         /** CR-076: "Check now" of a workflow the app declares: its engine started by hand on the projects of this one only. */
         async checkWorkflow(namespace: string, id: string, options: { by?: string } = {}) {
-            const { workflow } = await workflowOf(namespace, id);
-            const engine = fullNameOf(app, workflow.engine);
-            if ((await offWorkflows(namespace)).has(id) || !isActive('workflow', engine, app, await choicesOf(namespace))) throw new PackagesError('conflict', 'not-active');
+            const { workflow, moved } = await workflowOf(namespace, id);
+            const own = runsOwn(workflow, moved);
+            const engine = fullNameOf(app, own ? workflow.package! : workflow.engine!);
+            if ((!own && (await offWorkflows(namespace)).has(id)) || !isActive('workflow', engine, app, await choicesOf(namespace))) throw new PackagesError('conflict', 'not-active');
             const done: Awaited<ReturnType<typeof packages.launchWorkflow>> = { launched: [], skipped: [] };
-            for (const project of workflow.projects) {
-                if (!project.event) continue;
-                const part = await packages.launchWorkflow(namespace, engine, project.event, options);
+            const events = workflow.projects.flatMap((project) => (project.event ? [project.event] : []));
+            // CR-078: its own package sees only its repositories: once, on all of them.
+            if (own && !events.length) events.push({});
+            for (const event of events) {
+                const part = await packages.launchWorkflow(namespace, engine, event, options);
                 done.launched.push(...part.launched);
                 done.skipped.push(...part.skipped);
             }
@@ -535,7 +658,8 @@ export function createPackages(deps: {
                     // #45: a workflow runs agents with no model of their own on the default of the runner: none, no start.
                     const record = await records.get<NamespaceRecord>(NAMESPACES, namespace).catch(() => null);
                     if (!runnerDefaultModel(record?.defaults)) throw new PackagesError('conflict', 'runner-no-default');
-                    const agents = view.agents ?? [];
+                    // CR-078: the agent of the runner of a workflow on GitHub issues is in no catalog, and always there.
+                    const agents = (view.agents ?? []).filter((agent) => !agent.startsWith('runner/'));
                     const tools = [...new Set([...(view.tools ?? []), ...agents.flatMap((agent) => find('agent', agent)?.tools ?? [])])];
                     const unset = tools.flatMap((tool) => { const item = find('tool', tool); return item ? missingConfig(item).map((field) => `${tool}: ${field}`) : []; });
                     if (unset.length) throw new PackagesError('conflict', 'needs-config', { fields: unset });
@@ -590,7 +714,7 @@ export function createPackages(deps: {
             const out = new Map<string, PackageView>();
             for (const { connection } of await fleet.platforms()) {
                 if (!connection.packages) continue;
-                for (const item of await connection.packages().catch(() => [])) out.set(`${item.kind}:${item.name}`, { ...viewOf(item, {}), active: false });
+                for (const item of await connection.packages().catch(() => [])) if (!tenantOf(item)) out.set(`${item.kind}:${item.name}`, { ...viewOf(item, {}), active: false });
             }
             return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
         },
@@ -619,9 +743,12 @@ export function createPackages(deps: {
         /** A workflow for an organization: its triggers on the runner (the addresses for whoever may edit), its last runs. */
         async workflow(namespace: string, name: string, editable: boolean, declared?: string): Promise<WorkflowState> {
             // CR-076: of one the app declares, only its own runs.
-            const own = declared ? (await workflowOf(namespace, declared)).workflow : undefined;
-            if (own && fullNameOf(app, own.engine) !== name) throw new PackagesError('not-found', 'workflow not found');
-            const active = isActive('workflow', name, app, await choicesOf(namespace)) && !(declared && (await offWorkflows(namespace)).has(declared));
+            const found = declared ? await workflowOf(namespace, declared) : undefined;
+            const own = found?.workflow;
+            // CR-078: in its own package, all the runs of that package are its own.
+            const alone = own ? runsOwn(own, found!.moved) : false;
+            if (own && fullNameOf(app, (alone ? own.package : own.engine)!) !== name) throw new PackagesError('not-found', 'workflow not found');
+            const active = isActive('workflow', name, app, await choicesOf(namespace)) && !(declared && !alone && (await offWorkflows(namespace)).has(declared));
             const tenant = await fleet.tenant(namespace).catch(() => null);
             const runnerRef = tenant ? { id: tenant.runner.id, name: tenant.runner.name } : null;
             const empty: WorkflowState = { name, active, editable, triggers: [], pendingApplies: [], runs: [], runner: runnerRef, capable: false };
@@ -631,9 +758,10 @@ export function createPackages(deps: {
                 throw failure;
             });
             if (!view) return { ...empty, capable: true };
-            const read = tenant.connection.runs ? await withTenant(namespace, (runner) => runner.runs!({ origin: name, limit: own ? 200 : 20 })).catch(() => []) : [];
-            const listed = own ? read.filter((record) => objectOf(own, record.origin?.object)).slice(0, 20) : read;
-            const pendingApplies = own ? view.pendingApplies.filter((item) => objectOf(own, item.key)) : view.pendingApplies;
+            const shared = own && !alone;
+            const read = tenant.connection.runs ? await withTenant(namespace, (runner) => runner.runs!({ origin: name, limit: shared ? 200 : 20 })).catch(() => []) : [];
+            const listed = shared ? read.filter((record) => objectOf(own, record.origin?.object)).slice(0, 20) : read;
+            const pendingApplies = shared ? view.pendingApplies.filter((item) => objectOf(own, item.key)) : view.pendingApplies;
             const waiting = new Set(view.pendingApplies.map((item) => item.runId));
             // What the runner made by itself goes on the activity log too (nobody may have been told).
             const failures = new Map<string, { count: number; of: number }>();
@@ -642,12 +770,14 @@ export function createPackages(deps: {
                 if (run?.workflowFailures) failures.set(record.runId, run.workflowFailures);
             }
             return {
-                name, active: own ? active && view.active : view.active, editable, capable: true, runner: runnerRef,
+                name, active: shared ? active && view.active : view.active, editable, capable: true, runner: runnerRef,
                 // The address of a webhook is for whoever may edit: whoever has it starts the workflow (its `verify` still checks).
                 triggers: view.triggers.map(({ url, path, ...trigger }) => ({ ...trigger, ...(editable && url ? { url } : {}), ...(editable && path ? { path } : {}) })),
                 pendingApplies,
                 // #44 (runner 2.15): the rules of the organization over the manifest's.
                 ...(view.rules ? { rules: view.rules } : {}),
+                // CR-078 (runner 2.19): its repositories that wait for an update of their package.
+                ...(view.githubIssues ? { githubIssues: { repositoriesToUpdate: view.githubIssues.contract, contracts: [...view.githubIssues.contracts] } } : {}),
                 runs: listed.map((record) => ({
                     // CR-076: the agent of the workflow that worked (the role its object named), not the one of the engine.
                     runId: record.runId, status: record.status, agent: own?.agents.find((agent) => agent.id === record.origin?.choice?.agent)?.label ?? record.name, at: record.createdAt, ...(record.endedAt ? { endedAt: record.endedAt } : {}),
@@ -690,12 +820,101 @@ export function createPackages(deps: {
 
         /** A new address for a webhook of a workflow: the old one no longer answers. */
         async rotateWebhook(namespace: string, name: string, trigger: string, by?: string): Promise<WorkflowState> {
-            await withTenant(namespace, (runner) => {
+            await withTenant(namespace, async (runner) => {
                 if (!runner.rotateWebhook) throw new PackagesError('conflict', 'runner-too-old');
+                // CR-078: the webhook of a workflow on GitHub issues is the one address of the organization.
+                if (trigger === GITHUB_ISSUES_WEBHOOK && runner.tenantWorkflow && runner.rotateConnectionWebhook && (await runner.tenantWorkflow(name)).githubIssues) return runner.rotateConnectionWebhook();
                 return runner.rotateWebhook(name, trigger);
             }).catch(refusal);
             log('workflow webhook rotated', { app, namespace, package: name, trigger, ...(by ? { by } : {}) });
             return packages.workflow(namespace, name, true);
+        },
+
+        // ── CR-078: the workflows on GitHub issues (runner 2.19) ──
+
+        /**
+         * The connections of the organization on the runner of its background work (which fields are given, never the
+         * values), the one address its GitHub App calls, the events no workflow on took, and its move.
+         */
+        async githubIssues(namespace: string): Promise<GitHubIssuesState> {
+            const all = await declaredWorkflows(namespace) ?? [];
+            const kept = await records.get<MovesRecord>(GITHUB_ISSUES_MOVES, namespace).catch(() => null);
+            const moved = Boolean(kept?.moved);
+            const base = {
+                toMove: moved ? [] : all.filter((item) => item.package && item.engine).map(({ id, name }) => ({ id, name })),
+                moved: all.some((item) => runsOwn(item, moved)),
+                ...(kept?.migration ? { migration: kept.migration } : {}),
+            };
+            const tenant = await fleet.tenant(namespace).catch(() => null);
+            if (!tenant) return { reach: 'no-runner', ...base };
+            const runner = { id: tenant.runner.id, name: tenant.runner.name };
+            if (!tenant.connection.connection) return { reach: 'too-old', runner, ...base };
+            try {
+                const github = await withTenant(namespace, (one) => one.connection!('github'));
+                const memory = await withTenant(namespace, (one) => one.connection!('memory'));
+                return {
+                    reach: 'ok', runner, connections: { github: connectionView(github), memory: connectionView(memory) },
+                    webhook: github.webhook ?? null, events: github.events ?? { unrouted: 0, contract: 0 }, ...base,
+                };
+            } catch (failure) {
+                // A runner before 2.19 does not know the address.
+                return { reach: failure instanceof RunnerError && failure.status === 404 ? 'too-old' : 'unreachable', runner, ...base };
+            }
+        },
+
+        /**
+         * Gives the runner of the organization the values of one of its connections (the GitHub App, the memory): they stay
+         * there, never here, never in a log (only the names of the fields given). For the server of the app (the studio
+         * that made the GitHub App); no page sends them.
+         */
+        async setConnection(namespace: string, name: 'github' | 'memory', values: Record<string, string | null>, by?: string): Promise<GitHubIssuesConnection> {
+            if (name !== 'github' && name !== 'memory') throw new PackagesError('invalid', 'connection: github or memory');
+            const view = await withTenant(namespace, (runner) => {
+                if (!runner.setConnection) throw new PackagesError('conflict', 'runner-too-old');
+                return runner.setConnection(name, values);
+            }).catch(tooOld);
+            log('connection set', { app, namespace, connection: name, fields: Object.keys(values).sort(), ...(by ? { by } : {}) });
+            return connectionView(view);
+        },
+
+        /** A new address for the webhook of the GitHub App of the organization (the old one no longer answers). */
+        async rotateConnectionWebhook(namespace: string, by?: string): Promise<{ path: string; url?: string } | null> {
+            const view = await withTenant(namespace, (runner) => {
+                if (!runner.rotateConnectionWebhook) throw new PackagesError('conflict', 'runner-too-old');
+                return runner.rotateConnectionWebhook();
+            }).catch(tooOld);
+            log('connection webhook rotated', { app, namespace, ...(by ? { by } : {}) });
+            return view.webhook ?? null;
+        },
+
+        /**
+         * Moves an organization from the engine of before to its workflows on GitHub issues, one step after the other
+         * (`MIGRATION_STEPS`): their packages installed, the engine off once its runs ended, the GitHub App on the one
+         * address, the workflows that were on switched on in their packages, a round on every issue, the engine taken
+         * off its runner. It goes on by itself: the state says how it goes; it stops at the first step that fails.
+         */
+        async migrate(namespace: string, options: { by?: string } = {}): Promise<GitHubIssuesMigration> {
+            if (migrations.has(namespace)) throw new PackagesError('conflict', 'migration-running');
+            const kept = await records.get<MovesRecord>(GITHUB_ISSUES_MOVES, namespace).catch(() => null);
+            if (kept?.moved) throw new PackagesError('conflict', 'already-moved');
+            const toMove = (await declaredWorkflows(namespace) ?? []).filter((item) => item.package && item.engine);
+            if (!toMove.length) throw new PackagesError('conflict', 'nothing-to-move');
+            const tenant = await fleet.tenant(namespace).catch(() => null);
+            if (!tenant) throw noRunner();
+            const migration: GitHubIssuesMigration = {
+                status: 'running', steps: MIGRATION_STEPS.map((step) => ({ step, status: 'pending' as const })), startedAt: now().toISOString(), ...(options.by ? { by: options.by } : {}),
+            };
+            await records.put<MovesRecord>(GITHUB_ISSUES_MOVES, { ...(kept ?? {}), id: namespace, migration });
+            log('migration started', { app, namespace, workflows: toMove.map((item) => item.id), ...(options.by ? { by: options.by } : {}) });
+            const job = moveNow(namespace, tenant.runner.id, toMove, migration, options.by)
+                .catch((failure: unknown) => log('migration failed', { app, namespace, error: String(failure) }))
+                .finally(() => migrations.delete(namespace));
+            migrations.set(namespace, job);
+            return migration;
+        },
+        /** The move of an organization under way, to wait for it (tests, a command of the app). */
+        migrating(namespace: string): Promise<void> | undefined {
+            return migrations.get(namespace);
         },
 
         /** Starts a workflow by hand with an event (a trigger `run`): its runs are on the activity log at once. */
@@ -1147,11 +1366,14 @@ export function createPackages(deps: {
     /** CR-076: the workflows the app declares for an organization (undefined: it declares none, for any). */
     const declaredWorkflows = async (namespace: string): Promise<AppWorkflow[] | undefined> => (deps.workflows ? deps.workflows.list(namespace) : undefined);
     const offWorkflows = async (namespace: string) => new Set((await records.get<SwitchesRecord>(WORKFLOW_SWITCHES, namespace))?.off ?? []);
-    async function workflowOf(namespace: string, id: string): Promise<{ workflow: AppWorkflow; siblings: AppWorkflow[] }> {
+    /** CR-078: whether the organization moved to its workflows on GitHub issues (their switches are their packages'). */
+    const movedOf = async (namespace: string) => Boolean((await records.get<MovesRecord>(GITHUB_ISSUES_MOVES, namespace).catch(() => null))?.moved);
+    async function workflowOf(namespace: string, id: string): Promise<{ workflow: AppWorkflow; siblings: AppWorkflow[]; moved: boolean }> {
         const all = await declaredWorkflows(namespace) ?? [];
         const workflow = all.find((item) => item.id === id);
-        if (!workflow) throw new PackagesError('not-found', 'workflow not found');
-        return { workflow, siblings: all.filter((item) => item.engine === workflow.engine) };
+        if (!workflow || (!workflow.engine && !workflow.package)) throw new PackagesError('not-found', 'workflow not found');
+        const moved = await movedOf(namespace);
+        return { workflow, siblings: all.filter((item) => item.engine && item.engine === workflow.engine && !runsOwn(item, moved)), moved };
     }
 
     /** CR-076: gives the engines of an organization the workflows it switched off (nothing ever switched: nothing given). */
@@ -1160,19 +1382,149 @@ export function createPackages(deps: {
         if (!record) return;
         const off = new Set(record.off);
         const all = await declaredWorkflows(namespace) ?? [];
+        const moved = await movedOf(namespace);
+        const field = deps.workflows?.offField;
         const there = given ?? (runner.packages ? await runner.packages() : []);
         for (const engine of engines) {
-            const own = all.filter((item) => fullNameOf(app, item.engine) === engine);
+            // CR-078: those in their own package are not the engine's.
+            const own = all.filter((item) => item.engine && !runsOwn(item, moved) && fullNameOf(app, item.engine) === engine);
             if (!own.length) continue;
             const list = workflowsOff(own, off);
             const manifest = there.find((item) => item.kind === 'workflow' && item.name === engine)?.manifest as { config?: Array<{ name: string }> } | undefined;
-            if (!runner.setWorkflowConfig || !manifest?.config?.some((field) => field.name === deps.workflows!.offField)) {
+            if (!field || !runner.setWorkflowConfig || !manifest?.config?.some((item) => item.name === field)) {
                 // An engine that cannot be told would go on with them: not with some off.
                 if (list.length) throw new PackagesError('conflict', 'engine-too-old');
                 continue;
             }
-            await runner.setWorkflowConfig(engine, { [deps.workflows!.offField]: list.length ? JSON.stringify(list) : null });
+            await runner.setWorkflowConfig(engine, { [field]: list.length ? JSON.stringify(list) : null });
         }
+    }
+
+    // ── CR-078: the move to the workflows on GitHub issues ──
+    const migrations = new Map<string, Promise<void>>();
+    const waitFor = deps.migrationWait ?? { maxMs: 60 * 60_000, pollMs: 15_000 };
+
+    /** The steps of a move, one after the other; the first that fails stops it (said in its state). */
+    async function moveNow(namespace: string, runnerId: string, toMove: AppWorkflow[], migration: GitHubIssuesMigration, by?: string): Promise<void> {
+        const save = async (extra: Partial<MovesRecord> = {}) => {
+            const kept = await records.get<MovesRecord>(GITHUB_ISSUES_MOVES, namespace).catch(() => null);
+            await records.put<MovesRecord>(GITHUB_ISSUES_MOVES, { ...(kept ?? {}), ...extra, id: namespace, migration });
+        };
+        const step = async (name: MigrationStep, work: () => Promise<{ detail?: string; skipped?: boolean } | void>) => {
+            const item = migration.steps.find((one) => one.step === name)!;
+            item.status = 'running';
+            item.at = now().toISOString();
+            await save();
+            try {
+                const done = await work();
+                item.status = done?.skipped ? 'skipped' : 'done';
+                if (done?.detail) item.detail = done.detail.slice(0, 500);
+                await save();
+            } catch (failure) {
+                item.status = 'failed';
+                item.detail = (failure instanceof PackagesError ? [failure.message, ...((failure.extra?.problems as string[] | undefined) ?? (failure.extra?.packages as string[] | undefined) ?? [])].join(': ') : failure instanceof RunnerError ? failure.code : String(failure)).slice(0, 500);
+                migration.status = 'failed';
+                migration.endedAt = now().toISOString();
+                await save();
+                log('migration stopped', { app, namespace, step: name, error: item.detail });
+                throw failure;
+            }
+        };
+        const engines = [...new Set(toMove.map((item) => fullNameOf(app, item.engine!)))];
+        const own = (item: AppWorkflow) => fullNameOf(app, item.package!);
+        const how = { confirm: true, ...(by ? { by } : {}) };
+        let wasOn: string[] = [];
+
+        await step('prepare', async () => {
+            const state = await packages.githubIssues(namespace);
+            if (state.reach !== 'ok') throw new PackagesError('conflict', state.reach === 'too-old' ? 'runner-too-old' : state.reach === 'no-runner' ? 'no-runner' : 'runner-unreachable');
+            if (!state.connections!.github.complete) throw new PackagesError('conflict', 'connection-github-missing', { problems: state.connections!.github.missing });
+            // An engine that runs workflows with no package of their own too would stop them: not moved.
+            const staying = (await declaredWorkflows(namespace) ?? []).filter((item) => !item.package && item.engine && engines.includes(fullNameOf(app, item.engine)));
+            if (staying.length) throw new PackagesError('conflict', 'engine-runs-others', { problems: staying.map((item) => item.id) });
+            const given = await orgPacked(namespace);
+            if (!given) throw new PackagesError('conflict', 'packages-not-read');
+            const missing = toMove.filter((item) => !given.packed.some((one) => one.fullName === own(item))).map(own);
+            if (missing.length) throw new PackagesError('conflict', 'package-missing', { packages: missing });
+            await inTurn(runnerId, () => installOn(runnerId, toMove.map((item) => ({ kind: 'workflow' as const, name: own(item) })), how));
+            return { detail: toMove.map(own).join(', ') };
+        });
+
+        await step('stop', async () => {
+            const choices = await choicesOf(namespace);
+            const off = await offWorkflows(namespace);
+            wasOn = toMove.filter((item) => isActive('workflow', fullNameOf(app, item.engine!), app, choices) && !off.has(item.id)).map((item) => item.id);
+            await save({ wasOn });
+            for (const engine of engines) if (isActive('workflow', engine, app, choices)) await packages.setActive(namespace, 'workflow', engine, false, how);
+            // An issue is never of two engines: the new one starts once the old one has no run going nor waiting.
+            const started = Date.now();
+            for (;;) {
+                let going = 0;
+                for (const engine of engines) {
+                    const runs = await withTenant(namespace, (runner) => (runner.runs ? runner.runs({ origin: engine, limit: 200 }) : Promise.resolve([])));
+                    going += runs.filter((run) => run.status === 'queued' || run.status === 'running').length;
+                    const view = await withTenant(namespace, (runner) => (runner.tenantWorkflow ? runner.tenantWorkflow(engine) : Promise.resolve(null))).catch(() => null);
+                    going += view?.pendingApplies.length ?? 0;
+                }
+                if (!going) break;
+                if (Date.now() - started >= waitFor.maxMs) throw new PackagesError('conflict', 'runs-still-going');
+                await sleep(waitFor.pollMs);
+            }
+            return { detail: wasOn.join(', ') };
+        });
+
+        await step('webhook', async () => {
+            let address = (await packages.githubIssues(namespace)).webhook ?? null;
+            if (!address) address = await packages.rotateConnectionWebhook(namespace, by);
+            const url = address?.url;
+            if (!url) throw new PackagesError('conflict', 'runner-no-public-url');
+            const followed = deps.followWebhook ? await deps.followWebhook({ namespace, workflow: GITHUB_ISSUES, trigger: GITHUB_ISSUES_WEBHOOK, url, ...(by ? { by } : {}) }) : undefined;
+            if (followed && !followed.ok) throw new PackagesError('conflict', 'webhook-not-followed', { problems: followed.detail ? [followed.detail] : [] });
+            // Nobody moves it: the page shows the address to put in the GitHub App.
+            return followed ? { detail: url } : { skipped: true, detail: url };
+        });
+
+        await step('start', async () => {
+            // From here the switches of its workflows are their packages'.
+            await save({ moved: true });
+            for (const item of toMove) if (wasOn.includes(item.id)) await packages.setActive(namespace, 'workflow', own(item), true, how);
+            return { detail: wasOn.length ? toMove.filter((item) => wasOn.includes(item.id)).map(own).join(', ') : undefined };
+        });
+
+        await step('reconcile', async () => {
+            const on = toMove.filter((item) => wasOn.includes(item.id));
+            if (!on.length) return { skipped: true };
+            let launched = 0;
+            for (const item of on) launched += (await packages.launchWorkflow(namespace, own(item), {}, by ? { by } : {})).launched.length;
+            return { detail: String(launched) };
+        });
+
+        await step('remove', async () => {
+            const removed: string[] = [];
+            const kept: string[] = [];
+            for (const engine of engines) {
+                try {
+                    await packages.uninstall(runnerId, { kind: 'workflow', name: engine }, { platform: true }, how);
+                    removed.push(engine);
+                } catch (failure) {
+                    // Another organization still uses it, or it is gone already: it stays (or is not there), the move is done.
+                    if (!(failure instanceof PackagesError && ['workflow-active', 'needed-by', 'not-found'].includes(failure.message))) throw failure;
+                    kept.push(`${engine} (${failure.message})`);
+                }
+            }
+            return { detail: [...removed, ...kept].join(', '), ...(removed.length ? {} : { skipped: true }) };
+        });
+
+        migration.status = 'done';
+        migration.endedAt = now().toISOString();
+        await save();
+        log('migration done', { app, namespace });
+    }
+
+    /** CR-078: a refusal of a runner before 2.19 (it does not know the address) said as such. */
+    function tooOld(failure: unknown): never {
+        if (failure instanceof RunnerError && failure.status === 404 && failure.code !== 'no-package') throw new PackagesError('conflict', 'runner-too-old');
+        return refusal(failure);
     }
 
     /** CR-057: tells a runner where the app hears of the runs of its workflows, signed with a secret kept here. */
@@ -1247,12 +1599,13 @@ export function createPackages(deps: {
     /** The packages an organization sees: those of the app (declared) and those on its runner. */
     async function catalog(namespace: string): Promise<{ views: Array<PackageView & { tools?: string[] }>; runner: PackagesState['runner'] }> {
         const choices = await choicesOf(namespace);
-        const { packed: mine } = await packed();
+        // CR-078: with the packages of the workflows of this organization; those of another are never seen.
+        const mine = [...(await packed()).packed, ...((await orgPacked(namespace))?.packed ?? [])];
         const tenant = await fleet.tenant(namespace).catch(() => null);
         let onRunner: RunnerPackage[] = [];
         if (tenant) {
             const platform = await fleet.platform(tenant.runner.id).catch(() => null);
-            onRunner = platform?.connection.packages ? await platform.connection.packages().catch(() => []) : [];
+            onRunner = platform?.connection.packages ? (await platform.connection.packages().catch(() => [])).filter((item) => seenBy(item, { namespace })) : [];
         }
         const out = tenant ? await outOf(tenant.runner.id) : {};
         const views: Array<PackageView & { tools?: string[] }> = onRunner.map((item) => {
@@ -1270,8 +1623,9 @@ export function createPackages(deps: {
             views.push(view);
         }
         // CR-076: what an engine is told of its workflows is not a value for a person to give.
-        if (deps.workflows) {
-            for (const view of views) if (view.kind === 'workflow' && view.own && view.config) view.config = view.config.filter((field) => field.name !== deps.workflows!.offField);
+        const offField = deps.workflows?.offField;
+        if (offField) {
+            for (const view of views) if (view.kind === 'workflow' && view.own && view.config) view.config = view.config.filter((field) => field.name !== offField);
         }
         // Which values of the tools (CR-057: and of the workflows) that ask for some the organization gave (names only).
         if (tenant) {
@@ -1294,6 +1648,14 @@ export function createPackages(deps: {
             label: pkg.kind === 'tool' ? pkg.label ?? toolLabel(pkg.name) : pkg.label, description: pkg.description,
             status: 'not-registered' as const, active: isActive(pkg.kind, fullName, app, choices),
         };
+        // CR-078: what the runner 2.19 makes of it: its engine, its agent, its webhook and its times.
+        if (isGitHubIssues(pkg)) {
+            return {
+                ...base, writes: false, type: GITHUB_ISSUES, runtime: 'node24', agents: [GITHUB_ISSUES_AGENT],
+                triggers: [{ id: GITHUB_ISSUES_WEBHOOK, type: 'webhook' }, ...(pkg.triggers ?? GITHUB_ISSUES_TRIGGERS).map(({ description: _d, ...trigger }) => trigger)],
+                ...workflowExtras({}, pkg.rules),
+            };
+        }
         if (pkg.kind === 'workflow') return { ...base, writes: false, runtime: pkg.runtime, agents: pkg.agents.map(full), ...(pkg.tools?.length ? { tools: pkg.tools.map(full) } : {}), triggers: pkg.triggers.map(({ description: _d, ...trigger }) => trigger), ...(pkg.config?.length ? { config: pkg.config } : {}), ...workflowExtras(pkg.hooks, pkg.rules) };
         if (pkg.kind === 'agent') return { ...base, writes: false, commands: pkg.commands.map(({ instruction: _i, ...command }) => command), ...(pkg.defaults ? { defaults: pkg.defaults } : {}), ...(pkg.execution === 'harness' ? { execution: 'harness' as const } : {}), ...(pkg.tools?.length ? { tools: pkg.tools.map(full) } : {}), ...(pkg.chat === false ? { chat: false as const } : {}) };
         return { ...base, writes: pkg.effect === 'write', runtime: pkg.runtime, inputSchema: pkg.inputSchema, outputSchema: pkg.outputSchema, ...(pkg.config?.length ? { config: pkg.config } : {}) };
@@ -1312,7 +1674,8 @@ export function createPackages(deps: {
         };
         if (manifest.kind === 'workflow') {
             const full = (ref: string) => (ref.includes('/') ? ref : `${item.owner}/${ref}`);
-            return { ...base, writes: false, runtime: manifest.runtime, agents: manifest.agents.map(full), ...(manifest.tools.length ? { tools: manifest.tools.map(full) } : {}), triggers: manifest.triggers, ...(manifest.config.length ? { config: manifest.config } : {}), ...workflowExtras(manifest.hooks, manifest.rules) };
+            const typed = (manifest as { type?: unknown }).type === GITHUB_ISSUES ? { type: GITHUB_ISSUES as typeof GITHUB_ISSUES } : {};
+            return { ...base, writes: false, runtime: manifest.runtime, agents: manifest.agents.map(full), ...(manifest.tools.length ? { tools: manifest.tools.map(full) } : {}), triggers: manifest.triggers, ...(manifest.config.length ? { config: manifest.config } : {}), ...workflowExtras(manifest.hooks, manifest.rules), ...typed };
         }
         if (manifest.kind === 'agent') {
             return { ...base, writes: false, commands: manifest.commands.map(({ instruction: _i, ...command }) => command) as PackageView['commands'], ...((manifest as { defaults?: PackageView['defaults'] }).defaults ? { defaults: (manifest as { defaults?: PackageView['defaults'] }).defaults! } : {}), ...(manifest.execution === 'harness' ? { execution: 'harness' as const } : {}), tools: manifest.tools.map((tool) => (tool.includes('/') ? tool : `${item.owner}/${tool}`)), ...((manifest as { chat?: boolean }).chat === false ? { chat: false as const } : {}) };
