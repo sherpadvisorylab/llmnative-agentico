@@ -16,6 +16,7 @@ import { AgenticoWorkflowDetails } from './AgenticoWorkflowDetails';
 import { CommandSections, RecommendedSection, SheetSection, ToolLines, type ToolLine } from './agentSheet';
 import type { AppWorkflowView } from '../domain/appWorkflows';
 import { McpReachSection } from './AgenticoMcpSettings';
+import { AgenticoGitHubIssues } from './AgenticoGitHubIssues';
 import type { McpAccessView } from '../domain/mcpAccess';
 
 const errorOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -97,7 +98,8 @@ export function AgenticoWorkflowsSettings({ onStack, onOpenRunner }: {
     if (!client) return null;
     // CR-076: the workflows the app declares, in place of the package that runs them (its engine).
     const declared = state?.workflows ?? [];
-    const packages = (state?.packages ?? []).filter((pkg) => pkg.kind === 'workflow' && !declared.some((item) => item.engine === pkg.name));
+    // CR-078: nor its own package before its organization moves, nor the engine it ran on after.
+    const packages = (state?.packages ?? []).filter((pkg) => pkg.kind === 'workflow' && !declared.some((item) => [item.engine, item.package, item.before].includes(pkg.name)));
     const rows: Row[] = [
         ...declared.flatMap((workflow): Row[] => {
             const pkg = state?.packages.find((item) => item.kind === 'workflow' && item.name === workflow.engine);
@@ -115,6 +117,8 @@ export function AgenticoWorkflowsSettings({ onStack, onOpenRunner }: {
             {state && !rows.length && <p className="text-xs text-muted-foreground">{t.workflowsEmpty}</p>}
             {error && <Alert variant="danger">{interpolate(t.packagesLoadError, { error })}</Alert>}
             {state && !state.runner && <p className="text-xs text-muted-foreground">{t.packagesNoRunner}</p>}
+            {/* CR-078: its connections, the address of its GitHub App and the move, for its admin. */}
+            {state?.editable && declared.some((item) => item.package) && <AgenticoGitHubIssues t={t} onChanged={() => { void reload(); }} />}
             {rows.length > 0 && (
                 <Table
                     columns={[

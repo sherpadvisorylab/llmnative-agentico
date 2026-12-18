@@ -1,0 +1,169 @@
+// CR-078 (runner 2.19): the workflows on GitHub issues of the organization, above its workflows, for its admin. The
+// connections of its runner (its GitHub App, its memory) as state only — which fields are given, never the values, and
+// no page asks for them: the studio that made the GitHub App writes them. The one address its GitHub App calls, with
+// "New address"; the events no workflow on took; and the move from the engine of before, step by step.
+import React, { useCallback, useEffect, useState } from 'react';
+import { Alert, Badge, LoadingButton, interpolate } from '@llmnative/react';
+import type { GitHubIssuesConnection, GitHubIssuesMigration, GitHubIssuesState, MigrationStep } from '../domain/runnerPackages';
+import type { AgenticoDict } from '../i18n';
+import { useAgenticoSettings } from './AgenticoSettingsContext';
+import { CopyButton } from './AgenticoMcpSettings';
+import { SheetSection } from './agentSheet';
+
+const errorOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** How often the page reads the move again while it runs. */
+const POLL_MS = 3000;
+
+const when = (at: string) => {
+    const date = new Date(at);
+    return Number.isNaN(date.getTime()) ? at : date.toLocaleString();
+};
+
+export const stepLabel = (t: AgenticoDict, step: MigrationStep) => ({
+    prepare: t.githubIssuesStepPrepare, stop: t.githubIssuesStepStop, webhook: t.githubIssuesStepWebhook,
+    start: t.githubIssuesStepStart, reconcile: t.githubIssuesStepReconcile, remove: t.githubIssuesStepRemove,
+})[step];
+
+const statusOf = (t: AgenticoDict, status: GitHubIssuesMigration['steps'][number]['status']) => ({
+    pending: [t.githubIssuesStepPending, 'light'], running: [t.githubIssuesStepRunning, 'info'], done: [t.githubIssuesStepDone, 'success'],
+    failed: [t.githubIssuesStepFailed, 'danger'], skipped: [t.githubIssuesStepSkipped, 'warning'],
+} as const)[status];
+
+function ConnectionLine({ t, label, connection }: { t: AgenticoDict; label: string; connection: GitHubIssuesConnection }) {
+    return (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm" data-connection={connection.name}>
+            <span>{label}</span>
+            {connection.complete
+                ? <Badge variant="success">{t.githubIssuesComplete}</Badge>
+                : <Badge variant="warning">{interpolate(t.githubIssuesMissing, { fields: connection.missing.join(', ') })}</Badge>}
+        </div>
+    );
+}
+
+/** The move as it went: each step, its state and what it said. */
+export function MigrationSteps({ t, migration }: { t: AgenticoDict; migration: GitHubIssuesMigration }) {
+    return (
+        <ol className="flex flex-col gap-1 text-sm" data-migration={migration.status}>
+            {migration.steps.map((item) => {
+                const [label, variant] = statusOf(t, item.status);
+                return (
+                    <li key={item.step} className="flex flex-wrap items-center gap-2" data-step={item.step} data-status={item.status}>
+                        <Badge variant={variant}>{label}</Badge>
+                        <span>{stepLabel(t, item.step)}</span>
+                        {item.detail && <span className="break-all text-xs text-muted-foreground">{item.detail}</span>}
+                        {item.step === 'webhook' && item.status === 'skipped' && <span className="text-xs text-muted-foreground">{t.githubIssuesWebhookByHand}</span>}
+                    </li>
+                );
+            })}
+        </ol>
+    );
+}
+
+export function AgenticoGitHubIssues({ t, onChanged }: { t: AgenticoDict; onChanged?: () => void }) {
+    const { backend } = useAgenticoSettings();
+    const client = backend?.packages;
+    const [state, setState] = useState<GitHubIssuesState | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const [notice, setNotice] = useState<{ text: string; variant: 'success' | 'warning' } | null>(null);
+
+    const reload = useCallback(async () => {
+        if (!client?.githubIssues) return;
+        try {
+            setState(await client.githubIssues());
+            setError(null);
+        } catch (failure) {
+            setError(errorOf(failure));
+        }
+    }, [client]);
+    useEffect(() => { void reload(); }, [reload]);
+    // While the move runs, read again; once over, the workflows of the page changed with it.
+    const running = state?.migration?.status === 'running';
+    useEffect(() => {
+        if (!running) return undefined;
+        const timer = setInterval(() => { void reload(); }, POLL_MS);
+        return () => { clearInterval(timer); onChanged?.(); };
+    }, [running, reload]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    if (!client?.githubIssues || (!state && !error)) return null;
+
+    const rotate = async () => {
+        setError(null);
+        try {
+            const { state: next, followed } = await client.rotateGitHubIssuesWebhook!();
+            setState(next);
+            setNotice(followed && !followed.ok
+                ? { variant: 'warning', text: interpolate(t.workflowRotatedNotFollowed, { detail: followed.detail ?? '' }) }
+                : { variant: 'success', text: followed?.ok ? t.workflowRotatedFollowed : t.workflowRotated });
+        } catch (failure) {
+            setError(errorOf(failure));
+        }
+    };
+    const migrate = async () => {
+        setError(null);
+        setNotice(null);
+        try {
+            const migration = await client.migrateGitHubIssues!();
+            setState((current) => (current ? { ...current, migration } : current));
+        } catch (failure) {
+            setError(errorOf(failure));
+        }
+    };
+
+    const migration = state?.migration;
+    const events = state?.events;
+    return (
+        <SheetSection id="github-issues" title={t.githubIssuesTitle} help={t.githubIssuesHelp}>
+            <div className="flex flex-col gap-3" data-section="github-issues">
+                {state?.reach === 'no-runner' && <p className="text-xs text-muted-foreground">{t.packagesNoRunner}</p>}
+                {state?.reach === 'too-old' && <Alert variant="warning">{t.githubIssuesTooOld}</Alert>}
+                {state?.reach === 'unreachable' && <Alert variant="warning">{t.githubIssuesUnreachable}</Alert>}
+                {state?.connections && (
+                    <>
+                        <div className="divide-y divide-border rounded-lg border border-border bg-card">
+                            <ConnectionLine t={t} label={t.githubIssuesConnectionGithub} connection={state.connections.github} />
+                            <ConnectionLine t={t} label={t.githubIssuesConnectionMemory} connection={state.connections.memory} />
+                        </div>
+                        <p className="text-xs text-muted-foreground">{t.githubIssuesConnectionsHelp}</p>
+                        {!state.connections.github.complete && state.moved && <Alert variant="warning">{t.githubIssuesConnectionMissing}</Alert>}
+                        <div className="flex flex-col gap-1" data-section="github-issues-webhook">
+                            <span className="text-sm font-medium">{t.githubIssuesWebhook}</span>
+                            <div className="flex flex-wrap items-center gap-2">
+                                {state.webhook ? (
+                                    <>
+                                        <code className="break-all text-xs">{state.webhook.url ?? state.webhook.path}</code>
+                                        <CopyButton text={state.webhook.url ?? state.webhook.path} label={t.mcpCopy} copiedLabel={t.mcpCopied} />
+                                    </>
+                                ) : <span className="text-xs text-muted-foreground">{t.githubIssuesWebhookNone}</span>}
+                                <LoadingButton variant="outline-secondary" label={t.githubIssuesRotate} onClick={rotate} />
+                            </div>
+                            <p className="text-xs text-muted-foreground">{t.githubIssuesWebhookHelp}</p>
+                        </div>
+                        {events && (events.unrouted > 0 || events.contract > 0) && (
+                            <Alert variant="warning">
+                                <div className="flex flex-col gap-1" data-section="github-issues-events">
+                                    {events.unrouted > 0 && <span>{interpolate(t.githubIssuesUnrouted, { count: String(events.unrouted) })}</span>}
+                                    {events.contract > 0 && <span>{interpolate(t.githubIssuesContract, { count: String(events.contract) })}</span>}
+                                    {events.last && <span className="text-xs">{interpolate(t.githubIssuesLast, { repository: events.last.repository, at: when(events.last.at) })}</span>}
+                                </div>
+                            </Alert>
+                        )}
+                    </>
+                )}
+                {state && (state.toMove.length > 0 || migration) && (
+                    <div className="flex flex-col gap-2" data-section="github-issues-move">
+                        <span className="text-sm font-medium">{t.githubIssuesMove}</span>
+                        {state.toMove.length > 0 && <p className="text-xs text-muted-foreground">{interpolate(t.githubIssuesMoveHelp, { workflows: state.toMove.map((item) => item.name).join(', ') })}</p>}
+                        {migration && <MigrationSteps t={t} migration={migration} />}
+                        {migration?.status === 'done' && <Alert variant="success">{t.githubIssuesMoveDone}</Alert>}
+                        {migration?.status === 'failed' && <Alert variant="danger">{t.githubIssuesMoveFailed}</Alert>}
+                        {state.toMove.length > 0 && !running && state.reach === 'ok' && (
+                            <span><LoadingButton variant="primary" icon="arrow-right" label={t.githubIssuesMove} onClick={migrate} /></span>
+                        )}
+                    </div>
+                )}
+                {notice && <Alert variant={notice.variant}>{notice.text}</Alert>}
+                {error && <p className="text-sm text-destructive">{error}</p>}
+            </div>
+        </SheetSection>
+    );
+}

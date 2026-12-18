@@ -3,7 +3,7 @@
 // state. CR-031: with the names of the organization the platform key is paired for the app (runner 2.0) and the
 // tenant is the organization, shared with the other apps of the suite; before, it was paired with the project and
 // owned `<project>` and `<project>-…` (runner 1.2).
-import { RunnerClient, RunnerError, type RunnerActivePackages, type RunnerKey, type RunnerLimits, type RunnerLimitsPatch, type RunnerPackage, type RunnerPackageKind, type RunnerPairingPoll, type RunnerPairingRequest, type RunnerPermission, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord, type RunnerRunRequest, type RunnerStatus, type RunnerTenant, type RunnerToolConfigView, type RunnerWorkflowLaunch, type RunnerWorkflowRules, type RunnerWorkflowRulesPatch, type RunnerWorkflowTriggerView, type RunnerWorkflowView } from '@llmnative/runner/client';
+import { RunnerClient, RunnerError, type RunnerActivePackages, type RunnerConnectionName, type RunnerConnectionView, type RunnerKey, type RunnerLimits, type RunnerLimitsPatch, type RunnerPackage, type RunnerPackageKind, type RunnerPairingPoll, type RunnerPairingRequest, type RunnerPermission, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord, type RunnerRunRequest, type RunnerStatus, type RunnerTenant, type RunnerToolConfigView, type RunnerWorkflowLaunch, type RunnerWorkflowRules, type RunnerWorkflowRulesPatch, type RunnerWorkflowTriggerView, type RunnerWorkflowView } from '@llmnative/runner/client';
 import { checkCoolify, CoolifyError, installOverSsh, updateOnCoolify, type InstallProgress, type SshTarget } from '@llmnative/runner/setup';
 import type { AgenticoRecords, AgenticoSecrets } from './ports';
 
@@ -137,6 +137,10 @@ export interface RunnerConnection {
     workflowConfig?(name: string): Promise<RunnerToolConfigView>;
     setWorkflowConfig?(name: string, values: Record<string, string | null>): Promise<RunnerToolConfigView>;
     setNotify?(set: { url: string | null; secret?: string }): Promise<{ url: string | null; secret?: string }>;
+    // CR-078 (runner 2.19): the connections of the tenant (its GitHub App, its memory) and the one address of its GitHub App.
+    connection?(name: RunnerConnectionName): Promise<RunnerConnectionView>;
+    setConnection?(name: RunnerConnectionName, values: Record<string, string | null>): Promise<RunnerConnectionView>;
+    rotateConnectionWebhook?(): Promise<RunnerConnectionView>;
 }
 
 /** CR-034: an update of a runner by itself (runner 2.5): running, done, or failed with why (the previous version back). */

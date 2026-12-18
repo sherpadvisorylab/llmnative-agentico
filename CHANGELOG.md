@@ -9,6 +9,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CR-078 (#70): the workflows on GitHub issues (runner 2.19, type `github-issues`), whose code is the runner's.
+  `agents.workflows.packages(namespace)` gives the packages of an organization (`defineGitHubIssuesPackage`: `workflowId`,
+  agents `{ id, name }`, triggers, rules); Agentico sets their `tenant` and brings them only to the runner of its
+  background work. Another organization never sees them: not in its packages, its "installed on", the sheet of a runner,
+  MCP. `AppWorkflow.package` names the package of a workflow: its switch is that package's, and nothing goes in
+  `offField`. The agent of the runner (`runner/github-issues-agent`) is no package to install or switch on.
+- CR-078: the connections of the organization on its runner (its GitHub App, its memory). The app writes them on the
+  server (`packages(app).setConnection(namespace, 'github' | 'memory', values)`): they stay on the runner, the log has
+  only the names of the fields. `GET packages/github-issues` (its admin): which fields are given, never the values; the
+  one address its GitHub App calls; the events nobody took (workflow off or not installed, contract not known).
+  `POST packages/github-issues/webhook/rotate`, followed by `agents.onWebhookRotated` with `workflow: 'github-issues'`,
+  `trigger: 'github'`; "New address" of the trigger `github` of one of these workflows makes the same.
+- CR-078: the move of an organization from the engine of before (`POST packages/github-issues/migrate`, its admin): a
+  workflow with `engine` and `package` runs on the engine until then. Its steps (`MIGRATION_STEPS`): the packages
+  installed, the engine off once its runs ended (an hour at most), the GitHub App moved to the address, the workflows that
+  were on switched on in their packages, a round on every issue, the engine taken off the runner. It stops at the first
+  step that fails; the state says each step (`GitHubIssuesState.migration`).
+- CR-078: the page Workflows shows, for the admin, the connections, the address of the GitHub App, those events and the
+  move; the sheet of a workflow says the engine is the runner's and which repositories wait for an update of their
+  package (`WorkflowState.githubIssues`).
+
+### Changed
+
+- CR-078: `@llmnative/runner` ^2.19.0. `AppWorkflow.engine` and `AppWorkflows.offField` are optional (a workflow with
+  only its own package has neither).
+
 ## [0.94.0] - 2026-12-18
 
 ### Changed

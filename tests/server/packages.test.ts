@@ -7,7 +7,7 @@ import { gunzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import { RunnerError, type RunnerPackage, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord, type RunnerRunRequest } from '@llmnative/runner/client';
 import {
-    agentPackageOf, checkPackage, createAgenticoServer, isActive, defineToolPackage, defineWorkflowPackage, memoryStores, packPackage, packageFiles, packageVersion,
+    agentPackageOf, checkPackage, createAgenticoServer, defineGitHubIssuesPackage, isActive, defineToolPackage, defineWorkflowPackage, memoryStores, packPackage, packageFiles, packageVersion,
     type AgentPackage, type AgentSpec, type AgenticoIdentity, type AppPackage, type RunnerConnection, type AppWorkflow, type AppWorkflows,
 } from '../../src/server';
 import { choiceContext } from '../../src/server/packages';
@@ -60,6 +60,26 @@ function fakeRunner() {
     const pendingApplies = new Set<string>();
     let incomplete = false;
     const configs = new Map<string, Record<string, string>>();
+    // CR-078 (runner 2.19): the connections of each tenant, the one address of its GitHub App, its events, the
+    // repositories of a workflow with a contract it does not know.
+    const connections = new Map<string, Record<string, string>>();
+    const connectionHooks = new Map<string, string>();
+    const githubEvents = new Map<string, { unrouted: number; contract: number }>();
+    const contract = new Map<string, string[]>();
+    const CONNECTION_FIELDS: Record<string, Array<{ name: string; secret: boolean; required: boolean }>> = {
+        github: [{ name: 'appId', secret: false, required: true }, { name: 'privateKey', secret: true, required: true }, { name: 'installationId', secret: false, required: false }, { name: 'webhookSecret', secret: true, required: true }],
+        memory: [{ name: 'url', secret: false, required: true }, { name: 'key', secret: true, required: true }],
+    };
+    const connectionView = (tenant: string, name: 'github' | 'memory') => {
+        const values = connections.get(`${tenant}:${name}`) ?? {};
+        const fields = CONNECTION_FIELDS[name].map((field) => ({ ...field, given: field.name in values }));
+        const missing = fields.filter((field) => field.required && !field.given).map((field) => field.name);
+        const hook = connectionHooks.get(tenant);
+        return {
+            name, fields, missing, complete: !missing.length,
+            ...(name === 'github' ? { webhook: hook ? { path: `/hooks/${hook}`, url: `https://runner.test/hooks/${hook}` } : null, events: githubEvents.get(tenant) ?? { unrouted: 0, contract: 0 } } : {}),
+        };
+    };
     const engineConfig = new Map<string, Record<string, string | null>>();
     let refusedConfig = false;
     const runs: Array<{ tenant: string; request: RunnerRunRequest }> = [];
@@ -138,6 +158,15 @@ function fakeRunner() {
                 const files = filesOf(archive);
                 const manifest = JSON.parse(files['agentico.json']);
                 if (manifest.name !== name) throw new RunnerError(422, 'invalid manifest', { problems: ['name'] });
+                // CR-078: a workflow on GitHub issues as the runner 2.19 makes it: its engine, its agent, its webhook.
+                if (manifest.type === 'github-issues') {
+                    Object.assign(manifest, {
+                        team: manifest.agents, agents: ['runner/github-issues-agent'], tools: [], config: [], runtime: 'node24', routing: [], network: ['api.github.com'],
+                        hooks: { verify: ['node', 'main.ts'], select: ['node', 'main.ts'], prepare: ['node', 'main.ts'], apply: ['node', 'main.ts'] },
+                        triggers: [{ id: 'github', type: 'webhook' }, ...(manifest.triggers ?? [{ id: 'reconcile', type: 'schedule', cron: '*/10 * * * *' }, { id: 'manual', type: 'run' }])],
+                        rules: manifest.rules ?? {},
+                    });
+                }
                 const full = `${app}/${name}`;
                 const before = packages.get(`${kind}:${full}`);
                 if (before && before.digest === digest) return { result: 'unchanged' as const, package: before };
@@ -163,10 +192,16 @@ function fakeRunner() {
                 const tenant = tenantCall(key);
                 const item = packages.get(`workflow:${name}`);
                 if (!item) throw new RunnerError(404, 'no-package');
-                const manifest = item.manifest as unknown as { triggers: Array<{ id: string; type: 'webhook' | 'schedule' | 'run'; cron?: string }>; version: string; label: string };
+                const manifest = item.manifest as unknown as { triggers: Array<{ id: string; type: 'webhook' | 'schedule' | 'run'; cron?: string }>; version: string; label: string; type?: string };
+                const typed = manifest.type === 'github-issues';
                 return {
                     name, version: manifest.version, label: manifest.label, active: Boolean(active.get(tenant)?.workflows?.includes(name)),
+                    ...(typed ? { githubIssues: { workflowId: 'x', team: [], contract: contract.get(`${tenant}|${name}`) ?? [], contracts: [1] } } : {}),
                     triggers: manifest.triggers.map((trigger) => {
+                        if (typed && trigger.type === 'webhook') {
+                            const hook = connectionHooks.get(tenant);
+                            return { id: trigger.id, type: trigger.type, enabled: Boolean(hook), ...(hook ? { path: `/hooks/${hook}`, url: `https://runner.test/hooks/${hook}` } : {}) };
+                        }
                         if (trigger.type === 'webhook') {
                             const id = hooks.get(`${tenant}|${name}|${trigger.id}`) ?? 'wh_1';
                             return { id: trigger.id, type: trigger.type, enabled: true, path: `/hooks/${id}`, url: `https://runner.test/hooks/${id}` };
@@ -291,9 +326,26 @@ function fakeRunner() {
                 return background.get(runId)!.record;
             },
             async deleteSession(session) { tenantCall(key); sessionsDeleted.push(session); return true; },
+            async connection(name) { return connectionView(tenantCall(key), name); },
+            async setConnection(name, values) {
+                const tenant = tenantCall(key);
+                const next: Record<string, string> = { ...connections.get(`${tenant}:${name}`) };
+                for (const [field, value] of Object.entries(values)) {
+                    if (!CONNECTION_FIELDS[name].some((item) => item.name === field)) throw new RunnerError(400, 'invalid', { problems: [`${field}: not a field`] });
+                    if (value === null) delete next[field];
+                    else next[field] = value;
+                }
+                connections.set(`${tenant}:${name}`, next);
+                return connectionView(tenant, name);
+            },
+            async rotateConnectionWebhook() {
+                const tenant = tenantCall(key);
+                connectionHooks.set(tenant, `wh_t${++made}${tenant}`);
+                return connectionView(tenant, 'github');
+            },
         };
     };
-    return { rules, engineConfig, refuseConfig: (value: boolean) => { refusedConfig = value; }, connection, packages, active, configs, runs, old, background, drive, decisions, sessionsDeleted, notify, schedules, applies, before2_8: () => { since2_8 = false; }, refuseWorkflows: () => { incomplete = true; } };
+    return { connections, connectionHooks, githubEvents, contract, rules, engineConfig, refuseConfig: (value: boolean) => { refusedConfig = value; }, connection, packages, active, configs, runs, old, background, drive, decisions, sessionsDeleted, notify, schedules, applies, before2_8: () => { since2_8 = false; }, refuseWorkflows: () => { incomplete = true; } };
 }
 
 /** The files of a package archive: gunzip, then the headers of the tar. */
@@ -313,7 +365,7 @@ function filesOf(archive: Uint8Array): Record<string, string> {
     return out;
 }
 
-function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { code?: AgentSpec[]; packages?: AppPackage[] }, stores = memoryStores(), extra: { workflows?: AppWorkflows; projects?: string[]; tenantOwned?: { runners?: boolean }; publicUrl?: string; onWebhookRotated?: NonNullable<Parameters<typeof createAgenticoServer>[0]['agents']>['onWebhookRotated'] } = {}) {
+function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { code?: AgentSpec[]; packages?: AppPackage[] }, stores = memoryStores(), extra: { workflows?: AppWorkflows; projects?: string[]; tenantOwned?: { runners?: boolean }; publicUrl?: string; onWebhookRotated?: NonNullable<Parameters<typeof createAgenticoServer>[0]['agents']>['onWebhookRotated']; migrationWait?: { maxMs: number; pollMs: number } } = {}) {
     let who: AgenticoIdentity = { user: { id: 'ops' }, role: 'platform', app };
     const lines: string[] = [];
     const server = createAgenticoServer({
@@ -329,6 +381,7 @@ function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { 
         ...(extra.projects ? { projects: async () => extra.projects!.map((id) => ({ id })) } : {}),
         ...(extra.tenantOwned ? { tenantOwned: extra.tenantOwned } : {}),
         ...(extra.publicUrl ? { publicUrl: extra.publicUrl } : {}),
+        ...(extra.migrationWait ? { migrationWait: extra.migrationWait } : {}),
         agents: {
             ...(extra.onWebhookRotated ? { onWebhookRotated: extra.onWebhookRotated } : {}),
             code: (agents.code ?? []).map((spec) => ({ spec })),
@@ -1244,5 +1297,196 @@ describe('CR-057: the workflows on the runner', () => {
         const row = await plain.rowOfRun(runId);
         expect(row.status).toBe('error');
         expect(row.workflowFailures).toBeUndefined();
+    });
+});
+
+describe('CR-078: the workflows on GitHub issues (runner 2.19)', () => {
+    const deliveryOf = (namespace: string, extra: Partial<Parameters<typeof defineGitHubIssuesPackage>[0]> = {}) => defineGitHubIssuesPackage({
+        name: `${namespace}--delivery`, version: '1.0.0', label: 'Software delivery', description: 'From the issue to the pull request.',
+        workflowId: 'software_delivery', agents: [{ id: 'developer', name: 'Leo' }], rules: { maxChanges: 2, failuresToBlock: 3 }, ...extra,
+    });
+    const delivery: AppWorkflow = { id: 'delivery', name: 'Software delivery', package: 'acme--delivery', agents: [{ id: 'developer', label: 'Leo' }], projects: [{ id: 'shop', name: 'Shop', objects: 'acme/shop#' }] };
+
+    /** An app whose organizations have each their workflow package; `fail`: the organizations whose packages it cannot say. */
+    async function app(options: { workflows?: AppWorkflow[]; engine?: boolean; fail?: Set<string>; follow?: boolean; wait?: { maxMs: number; pollMs: number } } = {}) {
+        const runner = fakeRunner();
+        const followed: Array<{ namespace: string; workflow: string; trigger: string; url: string }> = [];
+        const fail = options.fail ?? new Set<string>();
+        const cms = serverOf('cms', runner, {
+            packages: options.engine ? [triage({}, { config: [{ name: 'workflowsOff', required: false }], tools: [] })] : [], code: [classifier],
+        }, memoryStores(), {
+            workflows: {
+                list: () => options.workflows ?? [delivery],
+                offField: 'workflowsOff',
+                packages: (namespace) => {
+                    if (fail.has(namespace)) throw new Error('the studio is off');
+                    // One per workflow with a package of its own.
+                    return (options.workflows ?? [delivery]).filter((item) => item.package).map((item) => deliveryOf(namespace, { name: `${namespace}--${item.id}`, label: item.name }));
+                },
+            },
+            ...(options.follow === false ? {} : { onWebhookRotated: async (input) => { followed.push(input); return { ok: true as const }; } }),
+            migrationWait: options.wait ?? { maxMs: 2000, pollMs: 5 },
+        });
+        const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+        await cms.server.fleet('cms').assign('acme', entry.id);
+        await cms.server.fleet('cms').assign('beta', entry.id);
+        await cms.stores.records.put('agentico_namespaces', { ...(await cms.stores.records.get<{ id: string }>('agentico_namespaces', 'acme'))!, defaults: { 'claude-code': { model: 'sonnet' } } });
+        await cms.server.packages('cms').syncAll();
+        const beta: AgenticoIdentity = { user: { id: 'bea' }, role: 'admin', app: 'cms', organization: 'beta' };
+        return { ...cms, runner, runnerId: entry.id as string, followed, fail, beta };
+    }
+
+    it('a package of the type is its manifest alone; what is wrong with it is said before it goes', () => {
+        const files = packageFiles({ ...deliveryOf('acme'), tenant: 'acme' });
+        expect(files).toHaveLength(1);
+        expect(JSON.parse(String(files[0].data))).toEqual({
+            kind: 'workflow', type: 'github-issues', name: 'acme--delivery', version: '1.0.0', label: 'Software delivery', description: 'From the issue to the pull request.',
+            tenant: 'acme', workflowId: 'software_delivery', agents: [{ id: 'developer', name: 'Leo' }], rules: { maxChanges: 2, failuresToBlock: 3 },
+        });
+        expect(checkPackage(deliveryOf('acme'))).toEqual([]);
+        expect(checkPackage(deliveryOf('acme', {
+            workflowId: 'Software Delivery', agents: [], triggers: [{ id: 'github', type: 'run' }, { id: 'nightly', type: 'schedule', cron: 'often' }], rules: { maxChanges: 11, hooks: 1 } as never,
+        }))).toEqual([
+            'acme--delivery: workflowId: a-z, 0-9, _ and -, starting with a letter', 'acme--delivery: agents: 1 to 30',
+            'acme--delivery: trigger github: a name, once (github is the runner\'s)', 'acme--delivery: trigger nightly: cron of 5 fields',
+            'acme--delivery: rules.maxChanges: 1 to 10', 'acme--delivery: rules.hooks: not a rule of a workflow github-issues',
+        ]);
+    });
+
+    it('the package of an organization goes to the runner of its background work with its tenant; another never sees it', async () => {
+        const cms = await app();
+        const of = (name: string) => cms.runner.packages.get(`workflow:cms/${name}`)?.manifest as { tenant?: string } | undefined;
+        expect([of('acme--delivery')?.tenant, of('beta--delivery')?.tenant]).toEqual(['acme', 'beta']);
+        const names = async (as: AgenticoIdentity) => (await cms.call(as, 'GET', '/packages')).json.packages.filter((item: any) => item.kind === 'workflow').map((item: any) => item.name);
+        expect(await names(cms.admin)).toEqual(['cms/acme--delivery']);
+        expect(await names(cms.beta)).toEqual(['cms/beta--delivery']);
+        const installed = (await cms.call(cms.admin, 'GET', '/packages/installed')).json.installed;
+        expect(Object.keys(installed).filter((key) => key.startsWith('workflow:'))).toEqual(['workflow:cms/acme--delivery']);
+        // The sheet of the runner: the platform sees both.
+        const sheet = (await cms.call(cms.platform, 'GET', `/runners/${cms.runnerId}/packages`)).json.packages.map((item: any) => item.name);
+        expect(sheet).toEqual(expect.arrayContaining(['cms/acme--delivery', 'cms/beta--delivery']));
+        // The app cannot say the packages of an organization now: those on the runner stay as they are.
+        cms.fail.add('beta');
+        await cms.server.packages('cms').syncAll();
+        expect(of('beta--delivery')?.tenant).toBe('beta');
+    });
+
+    it('its switch is its package\'s, with no engine told; its agent is the runner\'s; its webhook is the address of the organization', async () => {
+        const cms = await app();
+        const { json } = await cms.call(cms.admin, 'GET', '/packages');
+        expect(json.workflows).toEqual([expect.objectContaining({ id: 'delivery', engine: 'cms/acme--delivery', package: 'cms/acme--delivery', type: 'github-issues', active: false })]);
+        // It prepares the container of its agent (a token for the repository): said, and confirmed.
+        const asked = await cms.call(cms.admin, 'PUT', '/packages/declared/delivery', { active: true });
+        expect([asked.status, asked.json.error, asked.json.prepares]).toEqual([409, 'needs-confirmation', true]);
+        const on = await cms.call(cms.admin, 'PUT', '/packages/declared/delivery', { active: true, confirm: true });
+        expect(on.status).toBe(200);
+        expect(on.json.workflows[0].active).toBe(true);
+        expect(cms.runner.active.get('acme')?.workflows).toEqual(['cms/acme--delivery']);
+        expect(cms.runner.engineConfig.size).toBe(0);
+        // Its repositories that wait for an update of their package.
+        cms.runner.contract.set('acme|cms/acme--delivery', ['acme/old']);
+        const sheet = (await cms.call(cms.admin, 'GET', '/packages/workflows/cms/acme--delivery?declared=delivery')).json.workflow;
+        expect(sheet.githubIssues).toEqual({ repositoriesToUpdate: ['acme/old'], contracts: [1] });
+        const rotated = await cms.call(cms.admin, 'POST', '/packages/workflows/cms/acme--delivery/webhooks/github/rotate', {});
+        const hook = cms.runner.connectionHooks.get('acme');
+        expect(rotated.json.workflow.triggers.find((item: any) => item.id === 'github').url).toBe(`https://runner.test/hooks/${hook}`);
+        expect(cms.followed).toEqual([expect.objectContaining({ namespace: 'acme', trigger: 'github', url: `https://runner.test/hooks/${hook}` })]);
+        expect((await cms.call(cms.admin, 'PUT', '/packages/declared/delivery', { active: false })).json.workflows[0].active).toBe(false);
+        expect(cms.runner.active.get('acme')?.workflows).toEqual([]);
+    });
+
+    it('the connections: written by the app on the server, their state for the admin of the organization, never the values', async () => {
+        const cms = await app();
+        const view = await cms.server.packages('cms').setConnection('acme', 'github', { appId: '12', privateKey: 'PEM-SECRET', webhookSecret: 'HOOK-SECRET' }, 'studio');
+        expect([view.complete, view.missing]).toEqual([true, []]);
+        await expect(cms.server.packages('cms').setConnection('acme', 'memory', { password: 'x' })).rejects.toThrow('invalid');
+        const state = await cms.call(cms.admin, 'GET', '/packages/github-issues');
+        expect(state.json).toMatchObject({ reach: 'ok', connections: { github: { complete: true }, memory: { complete: false, missing: ['url', 'key'] } }, webhook: null, events: { unrouted: 0, contract: 0 }, toMove: [], moved: true });
+        expect(state.text).not.toContain('SECRET');
+        expect(cms.lines.join('\n')).not.toContain('SECRET');
+        expect(cms.lines.some((line) => line.includes('"connection set"') && line.includes('"appId","privateKey","webhookSecret"'))).toBe(true);
+        expect((await cms.call(cms.member, 'GET', '/packages/github-issues')).status).toBe(403);
+        // A new address, which the app moves the GitHub App to.
+        const rotated = await cms.call(cms.admin, 'POST', '/packages/github-issues/webhook/rotate', {});
+        expect(rotated.json).toMatchObject({ state: { webhook: { url: `https://runner.test/hooks/${cms.runner.connectionHooks.get('acme')}` } }, followed: { ok: true } });
+        expect(cms.followed[0]).toMatchObject({ namespace: 'acme', workflow: 'github-issues', trigger: 'github' });
+        cms.runner.githubEvents.set('acme', { unrouted: 3, contract: 1 });
+        expect((await cms.call(cms.admin, 'GET', '/packages/github-issues')).json.events).toEqual({ unrouted: 3, contract: 1 });
+    });
+
+    describe('the move from the engine of before', () => {
+        const moving: AppWorkflow[] = [
+            { ...delivery, engine: 'triage', projects: [{ id: 'shop', name: 'Shop', objects: 'acme/shop#', event: { repository: 'acme/shop' } }] },
+            { id: 'content', name: 'Content', engine: 'triage', package: 'acme--content', agents: [], projects: [] },
+        ];
+        const before = (options: Parameters<typeof app>[0] = {}) => app({ workflows: moving, engine: true, ...options });
+
+        it('until it moves, its workflows run on the engine; the move goes step by step and leaves them in their packages', async () => {
+            const cms = await before();
+            const packages = cms.server.packages('cms');
+            await cms.call(cms.admin, 'PUT', '/packages/declared/delivery', { active: true, confirm: true });
+            let state = (await cms.call(cms.admin, 'GET', '/packages')).json;
+            expect(state.workflows.map((item: any) => [item.id, item.engine, item.active, item.moves])).toEqual([['delivery', 'cms/triage', true, true], ['content', 'cms/triage', false, true]]);
+            expect(cms.runner.active.get('acme')?.workflows).toEqual(['cms/triage']);
+            expect((await cms.call(cms.admin, 'GET', '/packages/github-issues')).json.toMove).toEqual([{ id: 'delivery', name: 'Software delivery' }, { id: 'content', name: 'Content' }]);
+
+            // Without the GitHub connection it stops at the first step, and nothing changed.
+            expect((await cms.call(cms.admin, 'POST', '/packages/github-issues/migrate', {})).status).toBe(202);
+            await packages.migrating('acme');
+            let move = (await cms.call(cms.admin, 'GET', '/packages/github-issues')).json.migration;
+            expect([move.status, move.steps[0]]).toEqual(['failed', expect.objectContaining({ step: 'prepare', status: 'failed', detail: 'connection-github-missing: appId: privateKey: webhookSecret' })]);
+            expect(cms.runner.active.get('acme')?.workflows).toEqual(['cms/triage']);
+
+            await packages.setConnection('acme', 'github', { appId: '12', privateKey: 'PEM', webhookSecret: 'S' });
+            // A run of the engine still going: the move waits for it.
+            const runId = cms.runner.drive.workflow('acme', 'cms/triage', 'acme/shop#1');
+            setTimeout(() => cms.runner.drive.finish(runId), 40);
+            expect((await cms.call(cms.member, 'POST', '/packages/github-issues/migrate', {})).status).toBe(403);
+            expect((await cms.call(cms.admin, 'POST', '/packages/github-issues/migrate', {})).status).toBe(202);
+            expect((await cms.call(cms.admin, 'POST', '/packages/github-issues/migrate', {})).json.error).toBe('migration-running');
+            await packages.migrating('acme');
+            move = (await cms.call(cms.admin, 'GET', '/packages/github-issues')).json.migration;
+            expect(move.steps.map((item: any) => [item.step, item.status])).toEqual([
+                ['prepare', 'done'], ['stop', 'done'], ['webhook', 'done'], ['start', 'done'], ['reconcile', 'done'], ['remove', 'done'],
+            ]);
+            expect(move.status).toBe('done');
+            // The GitHub App on the one address; only the workflow that was on, on in its package; the engine gone.
+            expect(cms.followed).toEqual([expect.objectContaining({ namespace: 'acme', workflow: 'github-issues', trigger: 'github', url: `https://runner.test/hooks/${cms.runner.connectionHooks.get('acme')}` })]);
+            expect(cms.runner.active.get('acme')?.workflows).toEqual(['cms/acme--delivery']);
+            expect(cms.runner.packages.has('workflow:cms/triage')).toBe(false);
+            state = (await cms.call(cms.admin, 'GET', '/packages')).json;
+            expect(state.workflows.map((item: any) => [item.id, item.engine, item.active, item.type])).toEqual([['delivery', 'cms/acme--delivery', true, 'github-issues'], ['content', 'cms/acme--content', false, 'github-issues']]);
+            expect((await cms.call(cms.admin, 'GET', '/packages/github-issues')).json).toMatchObject({ toMove: [], moved: true });
+            expect((await cms.call(cms.admin, 'POST', '/packages/github-issues/migrate', {})).json.error).toBe('already-moved');
+        });
+
+        it('a run that does not end in time stops it with the engine off; nobody to move the GitHub App: its address is said', async () => {
+            const cms = await before({ follow: false, wait: { maxMs: 30, pollMs: 5 } });
+            const packages = cms.server.packages('cms');
+            await packages.setConnection('acme', 'github', { appId: '12', privateKey: 'PEM', webhookSecret: 'S' });
+            await cms.call(cms.admin, 'PUT', '/packages/declared/delivery', { active: true, confirm: true });
+            cms.runner.drive.workflow('acme', 'cms/triage', 'acme/shop#1');
+            await cms.call(cms.admin, 'POST', '/packages/github-issues/migrate', {});
+            await packages.migrating('acme');
+            const move = (await cms.call(cms.admin, 'GET', '/packages/github-issues')).json.migration;
+            expect(move.steps.slice(0, 3).map((item: any) => [item.step, item.status, item.detail])).toEqual([
+                ['prepare', 'done', 'cms/acme--delivery, cms/acme--content'], ['stop', 'failed', 'runs-still-going'], ['webhook', 'pending', undefined],
+            ]);
+            expect(cms.runner.active.get('acme')?.workflows).toEqual([]);
+
+            // An engine that runs a workflow with no package of its own too: not moved.
+            const shared = await app({ workflows: [...moving, { id: 'blog', name: 'Blog', engine: 'triage', agents: [], projects: [] }], engine: true });
+            await shared.server.packages('cms').setConnection('acme', 'github', { appId: '12', privateKey: 'PEM', webhookSecret: 'S' });
+            await shared.call(shared.admin, 'POST', '/packages/github-issues/migrate', {});
+            await shared.server.packages('cms').migrating('acme');
+            expect((await shared.call(shared.admin, 'GET', '/packages/github-issues')).json.migration.steps[0]).toMatchObject({ status: 'failed', detail: 'engine-runs-others: blog' });
+
+            const other = await before({ follow: false });
+            await other.server.packages('cms').setConnection('acme', 'github', { appId: '12', privateKey: 'PEM', webhookSecret: 'S' });
+            await other.call(other.admin, 'POST', '/packages/github-issues/migrate', {});
+            await other.server.packages('cms').migrating('acme');
+            const webhook = (await other.call(other.admin, 'GET', '/packages/github-issues')).json.migration.steps.find((item: any) => item.step === 'webhook');
+            expect(webhook).toMatchObject({ status: 'skipped', detail: `https://runner.test/hooks/${other.runner.connectionHooks.get('acme')}` });
+        });
     });
 });

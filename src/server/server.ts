@@ -25,7 +25,7 @@ import { createFleet, FleetError, NAMESPACES, type NamespaceRecord, type RunnerC
 import { CLOUD_PLACE, cleanProjectSettings, type MemoryPlace, type ProjectSettings } from '../domain/projectSettings';
 import { planPlaces, type OrganizationPlace, type PlaceDefault } from '../domain/organizationPlace';
 import { resolveAgentModel, runnerDefaultModel, type AgentEffort, type AgentProjectModels } from '../domain/projectModels';
-import { agentPackageOf, packageName, type AppPackage, type PackageKind, type PackagesState , type WebhookFollowed } from '../domain/runnerPackages';
+import { agentPackageOf, GITHUB_ISSUES, GITHUB_ISSUES_WEBHOOK, packageName, type AppPackage, type PackageKind, type PackagesState, type WebhookFollowed } from '../domain/runnerPackages';
 import type { AppWorkflows } from '../domain/appWorkflows';
 import { createPackages, PACKAGE_RUNS, PackagesError, type AgenticoPackages, type PackageLaunch, type PackageRunStreamItem } from './packages';
 import { latestImageRelease } from './imageReleases';
@@ -91,6 +91,8 @@ export type AgenticoServerOptions = {
     install?: Parameters<typeof createFleet>[0]['install'];
     log?: (event: string, details?: Record<string, unknown>) => void;
     now?: () => number;
+    /** CR-078: how long the move of an organization waits for the runs of the engine of before, and how often it looks (ms). */
+    migrationWait?: { maxMs: number; pollMs: number };
     /**
      * CR-035: the agents of the app on the server, through the one contract (`agents` routes). `code`: those written
      * in code (their cards, and their code when they have no instruction); `model`: the model port of the app for the
@@ -124,6 +126,8 @@ export type AgenticoServerOptions = {
          * GitHub App): `{ ok: true }`, or `{ ok: false, detail }` when it could not. Absent: the source is the person's.
          */
         onWebhookRotated?: (input: { namespace: string; workflow: string; trigger: string; url: string; by?: string }) => Promise<WebhookFollowed | undefined>;
+        // CR-078: for the one address of the GitHub App of an organization (its workflows on GitHub issues), `workflow` is
+        // `github-issues` and `trigger` is `github`.
         /**
          * CR-076: the workflows an organization has, when a workflow package of the app runs many (its engine): each with its
          * own switch in the page Workflows. The engine must have `offField` in its configuration and skip those in it.
@@ -270,6 +274,8 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                     }
                 },
                 ...(options.agents?.workflows ? { workflows: options.agents.workflows } : {}),
+                ...(options.agents?.onWebhookRotated ? { followWebhook: options.agents.onWebhookRotated } : {}),
+                ...(options.migrationWait ? { migrationWait: options.migrationWait } : {}),
                 ...(options.now ? { now: () => new Date(options.now!()) } : {}), log,
             });
             packageServices.set(app, service);
@@ -1278,7 +1284,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                     else if (given.action === 'uninstall') await service.uninstall(id, target, viewer, how);
                     else throw new HttpError(400, 'action: install or uninstall');
                 }
-                return json(200, await service.runnerState(id));
+                return json(200, await service.runnerState(id, viewer));
             }
             // CR-034 (runner 2.6): the resource of Coolify of a runner, to update it through Coolify. The token stays here.
             if (id && sub === 'coolify' && method === 'PUT') {
@@ -1630,7 +1636,23 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             if (id === 'installed' && !sub && method === 'GET') {
                 const { runners } = await usableBy(project, own, identity.role === 'platform');
                 const managed = await managedRunners(identity, project, own);
-                return json(200, await service.installedOn(runners.map((runner) => ({ id: runner.id, name: runner.name, manage: managed.has(runner.id) }))));
+                return json(200, await service.installedOn(runners.map((runner) => ({ id: runner.id, name: runner.name, manage: managed.has(runner.id) })), own));
+            }
+            // CR-078: the workflows on GitHub issues of the organization, for its admin: the connections of its runner (which
+            // fields are given), the one address of its GitHub App, the events nobody took, the move from the engine of before.
+            if (id === 'github-issues') {
+                need(identity, 'admin');
+                if (!sub && method === 'GET') return json(200, await service.githubIssues(own));
+                if (sub === 'webhook' && subId === 'rotate' && !parts[4] && method === 'POST') {
+                    const address = await service.rotateConnectionWebhook(own, identity.user.id);
+                    // The GitHub App follows the new address, when the app moves it (as CR-073).
+                    const follow = options.agents?.onWebhookRotated;
+                    const followed = follow && address?.url
+                        ? await follow({ namespace: own, workflow: GITHUB_ISSUES, trigger: GITHUB_ISSUES_WEBHOOK, url: address.url, by: identity.user.id }).catch((failure: unknown): WebhookFollowed => ({ ok: false, detail: failure instanceof Error ? failure.message : String(failure) }))
+                        : undefined;
+                    return json(200, { state: await service.githubIssues(own), ...(followed ? { followed } : {}) });
+                }
+                if (sub === 'migrate' && !subId && method === 'POST') return json(202, { migration: await service.migrate(own, { by: identity.user.id }) });
             }
             if (id === 'sync' && !sub && method === 'POST') {
                 need(identity, 'platform');

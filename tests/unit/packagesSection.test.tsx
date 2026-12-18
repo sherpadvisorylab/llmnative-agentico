@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { z } from 'zod';
 import { AgenticoBackendError, AgenticoProvider, createAgenticoBackend, registerCrossAgentTools, registerSubagents, type AgenticoBackend, type AgenticoRouting, type SubagentManifest } from '../../src';
 import { AgenticoPagesSettings, AgenticoSubagentsSettings, AgenticoToolsSettings } from '../../src/presentation/AgenticoRoutingSettings';
-import type { PackagesState, PackageView, WorkflowState } from '../../src/domain/runnerPackages';
+import { MIGRATION_STEPS, type GitHubIssuesMigration, type GitHubIssuesState, type PackagesState, type PackageView, type WorkflowState } from '../../src/domain/runnerPackages';
 import { AgenticoWorkflowsSettings } from '../../src/presentation/AgenticoPackagesSection';
 import type { AgentSchema } from '../../src/domain/agentSchema';
 
@@ -410,5 +410,80 @@ describe('CR-076: one table and one sheet, the workflows of the app', () => {
         fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
         await waitFor(() => expect(client.setWorkflow).toHaveBeenCalledWith('delivery', false, false));
         expect(client.setActive).not.toHaveBeenCalled();
+    });
+});
+
+describe('CR-078: the workflows on GitHub issues', () => {
+    const own: PackageView = { kind: 'workflow', name: 'cms/acme--delivery', owner: 'cms', own: true, version: '1.0.0', label: 'Software delivery', description: '', status: 'ready', active: false, writes: false, type: 'github-issues', agents: ['runner/github-issues-agent'], triggers: [{ id: 'github', type: 'webhook' }, { id: 'manual', type: 'run' }] };
+    const engine: PackageView = { ...own, name: 'cms/engine', label: 'Engine on GitHub', version: '1.2.0', active: true, type: undefined };
+    const connection = (name: 'github' | 'memory', missing: string[]) => ({ name, fields: [], missing, complete: !missing.length });
+    const found = (selector: string) => waitFor(() => {
+        const element = document.querySelector(selector) as HTMLElement | null;
+        expect(element).toBeTruthy();
+        return element!;
+    });
+    const rowsOf = () => [...document.querySelectorAll('tbody tr')].map((row) => row.textContent ?? '');
+    function moving(migration?: GitHubIssuesMigration) {
+        const made = fakeBackend();
+        const state: PackagesState = {
+            packages: [engine, own], runner: { id: 'r1', name: 'Runner A' }, editable: true,
+            workflows: [{ id: 'delivery', name: 'Software delivery', engine: 'cms/engine', package: 'cms/acme--delivery', agents: [], projects: [], active: true, moves: true }],
+        };
+        let issues: GitHubIssuesState = {
+            reach: 'ok', runner: { id: 'r1', name: 'Runner A' }, connections: { github: connection('github', []), memory: connection('memory', ['url', 'key']) },
+            webhook: { path: '/hooks/wh_1', url: 'https://runner.test/hooks/wh_1' }, events: { unrouted: 2, contract: 1, last: { repository: 'acme/old', reason: 'contract', at: '2026-12-18T10:00:00.000Z' } },
+            toMove: [{ id: 'delivery', name: 'Software delivery' }], moved: false, ...(migration ? { migration } : {}),
+        };
+        const extra = {
+            get: vi.fn(async () => state),
+            githubIssues: vi.fn(async () => issues),
+            rotateGitHubIssuesWebhook: vi.fn(async () => ({ state: issues, followed: { ok: true as const } })),
+            migrateGitHubIssues: vi.fn(async (): Promise<GitHubIssuesMigration> => {
+                const next: GitHubIssuesMigration = { status: 'done', startedAt: '', steps: MIGRATION_STEPS.map((step) => ({ step, status: step === 'webhook' ? 'skipped' : 'done', ...(step === 'webhook' ? { detail: 'https://runner.test/hooks/wh_1' } : {}) })) };
+                issues = { ...issues, toMove: [], moved: true, migration: next };
+                return next;
+            }),
+        };
+        Object.assign(made.client, extra);
+        return { backend: made.backend, client: made.client as typeof made.client & typeof extra };
+    }
+
+    it('the admin sees the connections as state, the address of the GitHub App, the events nobody took; moves step by step', async () => {
+        const { backend, client } = moving();
+        render(<AgenticoWorkflowsSettings />, { wrapper: wrap(backend) });
+        const panel = await found('[data-section="github-issues"]');
+        await waitFor(() => expect(panel.querySelector('[data-connection="memory"]')?.textContent).toContain('Missing: url, key'));
+        expect(panel.querySelector('[data-connection="github"]')!.textContent).toContain('Complete');
+        expect(panel.textContent).toContain('https://runner.test/hooks/wh_1');
+        expect(panel.querySelector('[data-section="github-issues-events"]')!.textContent).toContain('2 events from repositories whose workflow is off');
+        expect(panel.textContent).toContain('acme/old');
+        // Its own package is not a row of its own before the move.
+        expect(screen.getAllByText('Software delivery').length).toBeGreaterThan(0);
+        expect(rowsOf().length).toBe(1);
+        fireEvent.click(within(panel).getByRole('button', { name: 'New address' }));
+        await waitFor(() => expect(client.rotateGitHubIssuesWebhook).toHaveBeenCalled());
+        expect(await within(panel).findByText(/the source of the events now sends them there/)).toBeTruthy();
+        fireEvent.click(within(panel).getAllByRole('button', { name: 'Move to the workflows on GitHub issues' })[0]);
+        await waitFor(() => expect(client.migrateGitHubIssues).toHaveBeenCalled());
+        await waitFor(() => expect(panel.querySelector('[data-migration="done"]')).toBeTruthy());
+        expect(panel.querySelector('[data-step="webhook"]')!.textContent).toContain('put this address in its settings');
+        expect(panel.textContent).toContain('moved to the workflows on GitHub issues');
+    });
+
+    it('a member does not see it; a move that stopped says which step and how to go back', async () => {
+        const failed: GitHubIssuesMigration = { status: 'failed', startedAt: '', steps: MIGRATION_STEPS.map((step) => ({ step, status: step === 'prepare' ? 'done' : step === 'stop' ? 'failed' : 'pending', ...(step === 'stop' ? { detail: 'runs-still-going' } : {}) })) };
+        const { backend } = moving(failed);
+        render(<AgenticoWorkflowsSettings />, { wrapper: wrap(backend) });
+        const stop = await found('[data-step="stop"]');
+        expect(stop.dataset.status).toBe('failed');
+        expect(stop.textContent).toContain('runs-still-going');
+        expect(document.querySelector('[data-section="github-issues"]')!.textContent).toContain('switching the engine on again goes back');
+        cleanup();
+        const member = moving();
+        member.client.get.mockResolvedValue({ ...(await member.client.get()), editable: false });
+        render(<AgenticoWorkflowsSettings />, { wrapper: wrap(member.backend) });
+        await screen.findAllByText('Software delivery');
+        expect(document.querySelector('[data-section="github-issues"]')).toBeNull();
+        expect(member.client.githubIssues).not.toHaveBeenCalled();
     });
 });
