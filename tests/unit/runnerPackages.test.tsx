@@ -48,15 +48,38 @@ describe('CR-075: the packages on a runner', () => {
             await act(async () => { fireEvent.click(button); });
         };
         await click('cms/worker');
-        expect((await row('cms/worker')).textContent).toContain('needed by cms/triage');
+        // CR-079: by name when the sheet knows it.
+        expect((await row('cms/worker')).textContent).toContain('needed by triage');
 
         await click('cms/triage');
         const dialog = await screen.findByRole('dialog');
-        expect(dialog.textContent).toContain('cms/triage, cms/git');
+        expect(dialog.textContent).toContain('triage, cms/git');
         expect(dialog.textContent).toContain('acme, 2 other organizations');
-        await act(async () => { fireEvent.click(within(dialog).getAllByRole('button', { name: /yes/i })[0]); });
+        // CR-079: the action by its name, and Cancel.
+        expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+        await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Uninstall' })); });
         expect(change).toHaveBeenLastCalledWith('r1', 'uninstall', expect.objectContaining({ name: 'cms/triage' }), true);
         expect((await row('cms/triage')).textContent).toContain('Not installed');
+    });
+
+    it('CR-079: one that cannot be uninstalled says why before the click, its button off; Cancel closes the window', async () => {
+        const change = sheet({ ...full, packages: [
+            item('workflow', 'cms/triage', { blocked: { on: { organizations: ['acme'], others: 1 } } }),
+            item('agent', 'cms/worker', { blocked: { neededBy: ['Software delivery'], others: 2 } }),
+            item('tool', 'cms/git'),
+        ] }, vi.fn(async () => { throw new AgenticoBackendError(409, 'needs-confirmation', { uninstall: [{ kind: 'tool', name: 'cms/git' }] }); }));
+        const triage = await row('cms/triage');
+        expect(triage.querySelector('[data-blocked]')!.textContent).toBe('Cannot be uninstalled while it is on for: acme, another organization. Switch it off first.');
+        expect((within(triage).getByRole('button', { name: 'Uninstall' }) as HTMLButtonElement).disabled).toBe(true);
+        const worker = await row('cms/worker');
+        expect(worker.querySelector('[data-blocked]')!.textContent).toBe('Cannot be uninstalled: needed by Software delivery, 2 packages of other organizations.');
+        expect((within(worker).getByRole('button', { name: 'Uninstall' }) as HTMLButtonElement).disabled).toBe(true);
+        await act(async () => { fireEvent.click(within(await row('cms/git')).getByRole('button', { name: 'Uninstall' })); });
+        const dialog = await screen.findByRole('dialog');
+        expect(dialog.textContent).toContain('These leave the runner: git.');
+        await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' })); });
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        expect(change).toHaveBeenCalledTimes(1);
     });
 
     it('a runner that does not answer is said, and nothing can be changed', async () => {

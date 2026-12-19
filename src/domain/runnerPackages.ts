@@ -439,8 +439,11 @@ export interface PackageView {
     triggers?: WorkflowTrigger[];
     /** CR-059: the workflow prepares the container of its agents (`hooks.prepare`): a repository, variables. */
     prepares?: boolean;
-    /** CR-059: its rules of groups, failures and time, when it has them. */
-    workflowRules?: { maxPerGroup?: number; failuresToError?: number; runMinutes?: number };
+    /**
+     * CR-059: its rules of groups, failures and time, when it has them. CR-079: of a workflow on GitHub issues also its
+     * rules of process: the changes open at once per repository, the failed turns before an issue goes to a person.
+     */
+    workflowRules?: { maxPerGroup?: number; failuresToError?: number; runMinutes?: number; maxChanges?: number; failuresToBlock?: number };
     runtime?: ToolRuntime;
     commands?: Array<{ name: string; summary: string; inputSchema: AgentSchema; outputSchema: AgentSchema }>;
     inputSchema?: AgentSchema;
@@ -512,6 +515,11 @@ export interface GitHubIssuesState {
     webhook?: { path: string; url?: string } | null;
     /** The events that came there and no workflow on took: its repository's workflow off or not installed, or a contract not known. */
     events?: { unrouted: number; contract: number; last?: { repository: string; reason: 'unrouted' | 'contract'; at: string } };
+    /**
+     * CR-079: its repositories that name a version of the contract the runner does not know now (its last round): the
+     * warning of the contract names them, and goes once they are put right. Absent when the runner could not say.
+     */
+    repositoriesToUpdate?: string[];
     /** Its workflows still run by the engine of before: the move takes them to their own packages. */
     toMove: Array<{ id: string; name: string }>;
     /** Whether it has workflows on GitHub issues that run in their own packages already. */
@@ -583,4 +591,23 @@ export function isActive(kind: PackageKind, name: string, app: string, choices: 
     const chosen = choices[activationKey(kind, name)];
     if (typeof chosen === 'boolean') return chosen;
     return kind !== 'workflow' && name.startsWith(`${app}/`);
+}
+
+/**
+ * CR-079: what switching a workflow on brings with it, as the server confirms it (`needs-confirmation` of `setActive`):
+ * the container of its agents it prepares (a declared exception), and its agents and tools that are off (by name; one
+ * not in the catalog counts as off, as there). The agent of the runner is always there. Nothing for a workflow already
+ * on, nor for another kind: an agent or a tool is switched on without a confirmation.
+ */
+export function switchOnEffects(pkg: PackageView, packages: readonly PackageView[]): { prepares: boolean; switchOn: string[] } {
+    const current = packages.find((item) => item.kind === pkg.kind && item.name === pkg.name) ?? pkg;
+    if (pkg.kind !== 'workflow' || current.active) return { prepares: false, switchOn: [] };
+    const find = (kind: PackageKind, name: string) => packages.find((item) => item.kind === kind && item.name === name);
+    const agents = (current.agents ?? []).filter((agent) => !agent.startsWith('runner/'));
+    const tools = [...new Set([...(current.tools ?? []), ...agents.flatMap((agent) => find('agent', agent)?.tools ?? [])])];
+    const off = [
+        ...agents.filter((agent) => !find('agent', agent)?.active).map((agent) => find('agent', agent)?.label ?? agent),
+        ...tools.filter((tool) => !find('tool', tool)?.active).map((tool) => find('tool', tool)?.label ?? toolLabel(tool)),
+    ];
+    return { prepares: Boolean(current.prepares), switchOn: off };
 }

@@ -67,6 +67,13 @@ export interface RunnerPackageItem extends PackageRef {
     version: string;
     /** `outdated`: the runner has another version than the app; `not-installed`: of the app, not there. */
     state: 'ready' | 'broken' | 'outdated' | 'not-installed';
+    /** CR-079: `outdated`: the version the app has. */
+    latest?: string;
+    /**
+     * CR-079: why it cannot be uninstalled now, said before the click: the packages that need it (by name; `others`:
+     * those of organizations the viewer does not see), or the organizations that have it on (a workflow).
+     */
+    blocked?: { neededBy?: string[]; others?: number; on?: PackageUsers };
     problem?: string;
     /** Somebody uninstalled it here: it comes back only when it is installed again. */
     uninstalled?: { at: string; by?: string };

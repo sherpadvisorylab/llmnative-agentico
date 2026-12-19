@@ -15,6 +15,35 @@ import { recommendedText, SheetSection } from './agentSheet';
 
 const errorOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const RULES: WorkflowRuleName[] = ['maxPerGroup', 'failuresToError', 'runMinutes'];
+/** CR-079: the rules of process of a workflow on GitHub issues, from its package only. */
+const PROCESS_RULES = ['maxChanges', 'failuresToBlock'] as const;
+
+/**
+ * The rules of a workflow as lines to read: those of groups, failures and time as they hold, then its rules of process
+ * (CR-079). One and many said apart: "1 times" is no sentence.
+ */
+export function ruleTexts(t: AgenticoDict, rules: Partial<Record<WorkflowRuleName, number | null>> | undefined, extra: PackageView['workflowRules']): Array<{ rule: string; text: string }> {
+    const said = (one: string, many: string, value: number) => (value === 1 ? one : interpolate(many, { count: String(value), minutes: String(value) }));
+    const text = (rule: WorkflowRuleName | typeof PROCESS_RULES[number], value: number) => {
+        switch (rule) {
+            case 'maxPerGroup': return said(t.workflowMaxPerGroupOne, t.workflowMaxPerGroup, value);
+            case 'failuresToError': return said(t.workflowFailuresToErrorOne, t.workflowFailuresToError, value);
+            case 'runMinutes': return said(t.workflowRunMinutesOne, t.workflowRunMinutes, value);
+            case 'maxChanges': return said(t.workflowMaxChangesOne, t.workflowMaxChanges, value);
+            case 'failuresToBlock': return said(t.workflowFailuresToBlockOne, t.workflowFailuresToBlock, value);
+        }
+    };
+    const lines: Array<{ rule: string; text: string }> = [];
+    for (const rule of RULES) {
+        const value = rules?.[rule];
+        if (typeof value === 'number') lines.push({ rule, text: text(rule, value) });
+    }
+    for (const rule of PROCESS_RULES) {
+        const value = extra?.[rule];
+        if (typeof value === 'number') lines.push({ rule, text: text(rule, value) });
+    }
+    return lines;
+}
 
 const when = (at: string) => {
     const date = new Date(at);
@@ -77,7 +106,7 @@ export function AgenticoWorkflowDetails({ t, pkg, editable, workflow }: {
 
     // CR-077: as they hold, the workflow's: the same on every runner (those of the organization of before are put back).
     const rules = state?.rules ?? (pkg.workflowRules ? { maxPerGroup: pkg.workflowRules.maxPerGroup ?? null, failuresToError: pkg.workflowRules.failuresToError ?? null, runMinutes: pkg.workflowRules.runMinutes ?? null } : undefined);
-    const ruleText = (rule: WorkflowRuleName, value: number) => interpolate(rule === 'maxPerGroup' ? t.workflowMaxPerGroup : rule === 'failuresToError' ? t.workflowFailuresToError : t.workflowRunMinutes, { count: String(value), minutes: String(value) });
+    const ruleLines = ruleTexts(t, rules, pkg.workflowRules);
 
     const rotate = async (trigger: string) => {
         if (!client?.rotateWebhook) return;
@@ -154,10 +183,10 @@ export function AgenticoWorkflowDetails({ t, pkg, editable, workflow }: {
                     <p className="text-xs text-muted-foreground">{t.workflowPreparesHelp}</p>
                 </section>
             )}
-            {rules && (
+            {ruleLines.length > 0 && (
                 <SheetSection id="rules" title={t.workflowRules} help={t.workflowRulesHelp}>
                     <ul className="list-disc pl-5 text-xs">
-                        {RULES.map((rule) => (rules[rule] === null || rules[rule] === undefined ? null : <li key={rule} data-rule={rule}>{ruleText(rule, rules[rule] as number)}</li>))}
+                        {ruleLines.map(({ rule, text }) => <li key={rule} data-rule={rule}>{text}</li>)}
                     </ul>
                 </SheetSection>
             )}

@@ -2,11 +2,11 @@
 // One row each — the package, the app it belongs to, its version and state — and a click opens it: what it does, its
 // input and output, the switch that turns it on for the organization (its admin) and, for a tool, the configuration it
 // asks for. The values of the configuration stay on the runner: the page sends them and only sees which are given.
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActionButton, Alert, Badge, Form, Icon, LoadingButton, Modal, Password, String as TextInput, Switch, Table, interpolate } from '@llmnative/react';
 import { AgenticoBackendError } from '../backend/agenticoBackend';
 import type { PackageInstalledOn, PackagesInstalled } from '../domain/runnerInstalled';
-import { activationKey, toolLabel, type PackagesState, type PackageView } from '../domain/runnerPackages';
+import { activationKey, switchOnEffects, toolLabel, type PackagesState, type PackageView } from '../domain/runnerPackages';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import { SaveFooter, useDirty } from './saveState';
@@ -27,6 +27,13 @@ export function usePackages() {
     const client = backend?.packages;
     const [state, setState] = useState<PackagesState | null>(null);
     const [error, setError] = useState<string | null>(null);
+    // CR-075: on which runners each is installed, read apart: a runner that is off does not hold the page.
+    const [installed, setInstalled] = useState<PackagesInstalled | null>(null);
+    const live = useRef(true);
+    useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+    const readInstalled = useCallback(() => {
+        client?.installed?.().then((read) => { if (live.current) setInstalled(read); }, () => undefined);
+    }, [client]);
     const reload = useCallback(async () => {
         if (!client) return;
         try {
@@ -35,15 +42,10 @@ export function usePackages() {
         } catch (failure) {
             setError(errorOf(failure));
         }
-    }, [client]);
+        // CR-079: read again with the rest (after a move a workflow is in another package, on its runner).
+        readInstalled();
+    }, [client, readInstalled]);
     useEffect(() => { void reload(); }, [reload]);
-    // CR-075: on which runners each is installed, read apart: a runner that is off does not hold the page.
-    const [installed, setInstalled] = useState<PackagesInstalled | null>(null);
-    useEffect(() => {
-        let live = true;
-        client?.installed?.().then((read) => { if (live) setInstalled(read); }, () => undefined);
-        return () => { live = false; };
-    }, [client]);
     return { client, state, setState, error, reload, installed };
 }
 
@@ -54,6 +56,8 @@ export function StateBadges({ t, pkg }: { t: AgenticoDict; pkg: PackageView }) {
             {pkg.status === 'not-registered' && (pkg.uninstalled ? <Badge variant="light">{t.runnerPackagesNotInstalled}</Badge> : <Badge variant="warning">{t.packagesNotRegistered}</Badge>)}
             {pkg.status === 'ready' && <Badge variant={pkg.active ? 'success' : 'light'}>{pkg.active ? t.packagesActive : t.packagesInactive}</Badge>}
             {pkg.needsRunner && <Badge variant="warning">{t.packagesNeedsRunner}</Badge>}
+            {/* CR-079: an update of one of the app, in the row too and not only in its sheet. */}
+            {pkg.latest && <Badge variant="warning">{interpolate(t.packagesLatestBadge, { version: pkg.latest })}</Badge>}
         </span>
     );
 }
@@ -173,7 +177,7 @@ export function AgenticoWorkflowsSettings({ onStack, onOpenRunner }: {
 }
 
 /** CR-076: what a sheet changes of a package: on or off for the organization, its configuration. Without one, nothing. */
-export function usePackageEditor(t: AgenticoDict, pkg?: PackageView, workflow?: AppWorkflowView) {
+export function usePackageEditor(t: AgenticoDict, pkg?: PackageView, workflow?: AppWorkflowView, packages: readonly PackageView[] = []) {
     const { backend } = useAgenticoSettings();
     const client = backend?.packages;
     const [active, setActive] = useState(Boolean(pkg?.active));
@@ -182,11 +186,16 @@ export function usePackageEditor(t: AgenticoDict, pkg?: PackageView, workflow?: 
     const [confirming, setConfirming] = useState<{ text: string; on: boolean } | null>(null);
     const typed = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ''));
     const dirty = useDirty({ active, typed });
+    // CR-079: what switching it on brings, said next to the switch before Save: Save is then the confirmation.
+    const effects = pkg && active && !pkg.active ? switchOnEffects(pkg, packages) : null;
+    const notice = effects && (effects.prepares || effects.switchOn.length) ? effects : null;
 
     /** Saves what changed: the state it answers (none: only the configuration); null when refused or to confirm (said). */
-    const save = async (confirm = false): Promise<{ state?: PackagesState } | null> => {
+    const save = async (confirmed = false): Promise<{ state?: PackagesState } | null> => {
         setErrors([]);
         if (!pkg || !client || !dirty) return {};
+        // Confirmed by Save only with what it brings in sight; anything else the server asks is asked as before.
+        const confirm = confirmed || Boolean(notice);
         try {
             if (Object.keys(typed).length) await (pkg.kind === 'workflow' ? client.setToolConfig(pkg.name, typed, 'workflow') : client.setToolConfig(pkg.name, typed));
             const next = active === pkg.active ? undefined : workflow && client.setWorkflow ? await client.setWorkflow(workflow.id, active, confirm) : await client.setActive(pkg.kind, pkg.name, active, confirm);
@@ -235,19 +244,36 @@ export function usePackageEditor(t: AgenticoDict, pkg?: PackageView, workflow?: 
             return null;
         }
     };
-    return { dirty, save, errors, confirming, change: (value: boolean) => { setActive(value); setConfirming(null); }, type: (name: string, value: string) => setValues((all) => ({ ...all, [name]: value })) };
+    return {
+        dirty, save, errors, confirming, notice,
+        /** Being switched on: Save says so while it waits. */
+        switchingOn: Boolean(pkg && active && !pkg.active),
+        change: (value: boolean) => { setActive(value); setConfirming(null); },
+        type: (name: string, value: string) => setValues((all) => ({ ...all, [name]: value })),
+    };
 }
 type PackageEditor = ReturnType<typeof usePackageEditor>;
 
 /** The switch of a package, and next to it, where the person looks when saving, a confirmation to give or why it was refused. */
 export function PackageSwitch({ t, editor, active, disabled, help, onConfirm }: { t: AgenticoDict; editor: PackageEditor; active: boolean; disabled: boolean; help: string; onConfirm: () => void }) {
-    const { confirming, errors } = editor;
+    const { confirming, errors, notice } = editor;
     return (
         <>
             <Form appearance="empty" showNotice={false} defaultValues={{ active: active ? 'true' : '' }} onSubmit={() => false}>
                 <Switch name="active" label={t.packagesActive} valueChecked="true" disabled={disabled} onChange={({ value }) => editor.change(Boolean(value))} />
                 <p className="text-xs text-muted-foreground">{help}</p>
             </Form>
+            {/* CR-079: what switching it on brings, before Save; Save confirms it. */}
+            {notice && !confirming && (
+                <Alert variant="info">
+                    <div className="flex flex-col gap-1" data-section="switch-on-notice">
+                        {notice.switchOn.length > 0 && <span>{interpolate(t.packagesNeedsConfirmationOn, { items: notice.switchOn.join(', ') })}</span>}
+                        {notice.prepares && <span>{t.workflowPrepares}</span>}
+                        {notice.prepares && <span className="text-xs">{t.workflowPreparesHelp}</span>}
+                        <span className="text-xs">{t.packagesSwitchOnSaveConfirms}</span>
+                    </div>
+                </Alert>
+            )}
             {confirming && (
                 <Alert variant="warning">
                     <div className="flex flex-col gap-2">
@@ -343,7 +369,7 @@ export function PackageModal({ t, pkg, workflow, packages, mcp, where, onOpenToo
     onSaved: (state?: PackagesState) => void;
     onClose: () => void;
 }) {
-    const editor = usePackageEditor(t, pkg, workflow);
+    const editor = usePackageEditor(t, pkg, workflow, packages);
     const dirty = editor.dirty;
     const save = async (confirm = false) => {
         const saved = await editor.save(confirm);
@@ -361,7 +387,7 @@ export function PackageModal({ t, pkg, workflow, packages, mcp, where, onOpenToo
             position="right"
             size="xl"
             onClose={onClose}
-            footer={editable ? <SaveFooter dirty={dirty} onSave={() => save()} onCancel={onClose} /> : <ActionButton variant="link" label={t.settingsClose} onClick={onClose} />}
+            footer={editable ? <SaveFooter dirty={dirty} onSave={() => save()} onCancel={onClose} {...(editor.switchingOn ? { loadingLabel: t.packagesSwitchingOn } : {})} /> : <ActionButton variant="link" label={t.settingsClose} onClick={onClose} />}
         >
             <div className="flex flex-col gap-4" data-package-modal={workflow?.id ?? pkg.name}>
                 {(workflow ? workflow.description : pkg.description) && <p className="whitespace-pre-line text-sm">{workflow ? workflow.description : pkg.description}</p>}

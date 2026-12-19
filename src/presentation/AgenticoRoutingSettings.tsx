@@ -312,6 +312,8 @@ interface AgentRow {
     pkg?: PackageView;
     /** The tools its workflow gives it on the runner. */
     runnerTools: PackageView[];
+    /** CR-079: the package of a workflow on GitHub issues that brings it (it is no package of its own): where it is installed. */
+    carrier?: PackageView;
 }
 
 /** CR-076: the agents that only run the workflows the app declares (its engine's): not agents a person knows. */
@@ -329,10 +331,10 @@ function agentRows(t: AgenticoDict, known: Known, state: PackagesState | null): 
     const agents = packages.filter((pkg) => pkg.kind === 'agent');
     const hidden = engineAgents(state);
     const twins = new Set<string>();
-    const rowOf = (subagent: KnownSubagent, group: string, runnerTools: PackageView[] = []): AgentRow => {
+    const rowOf = (subagent: KnownSubagent, group: string, runnerTools: PackageView[] = [], carrier?: PackageView): AgentRow => {
         const pkg = agents.find((item) => item.own && item.name.slice(item.name.indexOf('/') + 1) === packageName(subagent.id));
         if (pkg) twins.add(pkg.name);
-        return { key: subagent.id, group, label: subagent.label, description: subagent.description, ...(subagent.icon ? { icon: subagent.icon } : {}), ...(subagent.version ? { version: subagent.version } : {}), subagent, ...(pkg ? { pkg } : {}), runnerTools };
+        return { key: subagent.id, group, label: subagent.label, description: subagent.description, ...(subagent.icon ? { icon: subagent.icon } : {}), ...(subagent.version ? { version: subagent.version } : {}), subagent, ...(pkg ? { pkg } : {}), runnerTools, ...(!pkg && carrier ? { carrier } : {}) };
     };
     const placed = new Set<string>();
     const rows = (state?.workflows ?? []).flatMap((workflow) => {
@@ -343,7 +345,8 @@ function agentRows(t: AgenticoDict, known: Known, state: PackagesState | null): 
             const subagent = known.subagents.find((item) => item.id === agent.id);
             if (!subagent || placed.has(agent.id)) return [];
             placed.add(agent.id);
-            return [rowOf(subagent, workflow.name, given)];
+            // CR-079: one of a workflow on GitHub issues is in the package of the workflow.
+            return [rowOf(subagent, workflow.name, given, workflow.type ? engine : undefined)];
         });
     });
     rows.push(...known.subagents.filter((item) => !placed.has(item.id)).map((item) => rowOf(item, t.agentsGroupApp)));
@@ -392,7 +395,11 @@ export function AgenticoSubagentsSettings({ onStack, onOpenRunner, onOpenTool }:
         if (!pkg!.active || pkg!.status !== 'ready') return t.agentsWhereOff;
         return [t.agentsWhereMenu, ...rulesOf(chatPackageId(pkg!.name))].join(', ');
     };
-    const installedOf = (pkg?: PackageView) => (packages.installed && pkg ? packages.installed.installed[activationKey('agent', pkg.name)] ?? [] : undefined);
+    const installedOf = (pkg?: PackageView, carrier?: PackageView) => {
+        if (!packages.installed) return undefined;
+        if (pkg) return packages.installed.installed[activationKey('agent', pkg.name)] ?? [];
+        return carrier ? packages.installed.installed[activationKey('workflow', carrier.name)] ?? [] : undefined;
+    };
     const mcpId = ({ subagent, pkg }: AgentRow) => subagent?.id ?? pkg!.name.replace('/', '.');
     const current = rows.find((row) => row.key === editing);
     const saved = (next?: PackagesState) => { if (next) packages.setState(next); else void packages.reload(); };
@@ -446,7 +453,7 @@ export function AgenticoSubagentsSettings({ onStack, onOpenRunner, onOpenTool }:
                             case 'where': return <span className="text-xs">{whereOf(row)}</span>;
                             case 'mcp': return <McpReachBadges t={t} access={mcp} what="subagents" id={mcpId(row)} />;
                             case 'tools': return <span className="text-xs">{toolCount(t, subagent ? new Set([...subagentToolsOf(state.routing, subagent), ...row.runnerTools.map((tool) => tool.name)]).size : pkg!.tools?.length ?? 0)}</span>;
-                            case 'installed': return pkg ? <InstalledOn t={t} on={installedOf(pkg)!} {...(onOpenRunner ? { onOpenRunner } : {})} /> : <span className="text-xs text-muted-foreground">—</span>;
+                            case 'installed': return installedOf(pkg, row.carrier) ? <InstalledOn t={t} on={installedOf(pkg, row.carrier)!} {...(onOpenRunner ? { onOpenRunner } : {})} /> : <span className="text-xs text-muted-foreground">—</span>;
                             // One of the app is always on, unless it was switched off before CR-076.
                             case 'active': return pkg && (!subagent || (pkg.status === 'ready' && !pkg.active)) ? <StateBadges t={t} pkg={pkg} /> : <Badge variant="success">{t.packagesActive}</Badge>;
                             case 'open': return <Icon name="chevron-right" size={16} className="text-muted-foreground" />;
@@ -462,7 +469,7 @@ export function AgenticoSubagentsSettings({ onStack, onOpenRunner, onOpenTool }:
                     subagent={current.subagent}
                     {...(cards.find((item) => item.id === current.key) ? { card: cards.find((item) => item.id === current.key)! } : {})}
                     {...(current.pkg ? { twin: current.pkg } : {})}
-                    {...(installedOf(current.pkg) ? { installedOn: installedOf(current.pkg)! } : {})}
+                    {...(installedOf(current.pkg, current.carrier) ? { installedOn: installedOf(current.pkg, current.carrier)! } : {})}
                     packagesEditable={Boolean(packages.state?.editable)}
                     runnerTools={current.runnerTools}
                     onPackages={saved}

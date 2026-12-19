@@ -416,6 +416,8 @@ export interface AgenticoDict {
     runnerPackagesRefused: string;
     runnerPackagesOneOther: string;
     runnerPackagesOthers: string;
+    runnerPackagesOtherPackage: string;
+    runnerPackagesOtherPackages: string;
     packagesInstalledOn: string;
     packagesInstalledNowhere: string;
     packagesInstalledUnread: string;
@@ -816,6 +818,7 @@ export interface AgenticoDict {
     githubIssuesRotate: string;
     githubIssuesUnrouted: string;
     githubIssuesContract: string;
+    githubIssuesContractRepositories: string;
     githubIssuesLast: string;
     githubIssuesTooOld: string;
     githubIssuesUnreachable: string;
@@ -852,6 +855,7 @@ export interface AgenticoDict {
     packagesBroken: string;
     packagesNotRegistered: string;
     packagesNeedsRunner: string;
+    packagesLatestBadge: string;
     packagesNoRunner: string;
     packagesLoadError: string;
     // CR-077: "Update" from the sheet of a package
@@ -909,6 +913,13 @@ export interface AgenticoDict {
     workflowMaxPerGroup: string;
     workflowFailuresToError: string;
     workflowRunMinutes: string;
+    workflowMaxPerGroupOne: string;
+    workflowFailuresToErrorOne: string;
+    workflowRunMinutesOne: string;
+    workflowMaxChanges: string;
+    workflowMaxChangesOne: string;
+    workflowFailuresToBlock: string;
+    workflowFailuresToBlockOne: string;
     workflowRulesHelp: string;
     workflowRetry: string;
     workflowWaitsCredit: string;
@@ -921,6 +932,8 @@ export interface AgenticoDict {
     workflowColStatus: string;
     packagesConfirm: string;
     packagesConfirmOn: string;
+    packagesSwitchOnSaveConfirms: string;
+    packagesSwitchingOn: string;
     packagesInput: string;
     packagesOutput: string;
     packagesChatRunning: string;

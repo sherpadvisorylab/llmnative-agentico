@@ -569,6 +569,9 @@ describe('packages on the runner', () => {
         expect(sheet.packages.map((item: any) => [item.name, item.own, item.state, item.version])).toEqual([
             ['cms/classifier', true, 'ready', '3.0.0'], ['cms/read_sitemap', true, 'ready', '1.0.0'], ['cms/triage', true, 'ready', '1.0.0'], ['crm/summarize', false, 'ready', '0.1.0'],
         ]);
+        // CR-079: what stops one is said in the sheet, before the click, by name.
+        expect(sheet.packages.find((item: any) => item.name === 'cms/classifier').blocked).toEqual({ neededBy: ['Triage'] });
+        expect(sheet.packages.find((item: any) => item.name === 'cms/triage').blocked).toBeUndefined();
         // What another needs, and what is of another app, does not go.
         expect((await change('uninstall', 'agent', 'cms/classifier', true)).json).toEqual({ error: 'needed-by', packages: [{ kind: 'workflow', name: 'cms/triage' }] });
         expect((await change('uninstall', 'tool', 'crm/summarize', true)).json).toEqual({ error: 'not-own' });
@@ -608,6 +611,14 @@ describe('packages on the runner', () => {
         await cms.stores.records.put('agentico_package_activation', { id: 'globex', choices: { 'workflow:cms/triage': true } });
         expect((await change('uninstall', 'workflow', 'cms/triage', true)).json).toEqual({ error: 'workflow-active', organizations: [], others: 1 });
         expect((await change('uninstall', 'workflow', 'cms/triage', true, cms.platform)).json).toEqual({ error: 'workflow-active', organizations: ['globex'], others: 0 });
+        // CR-079: said in the sheet before the click, as the refusal says it.
+        const sheet = (await cms.call(cms.admin, 'GET', `/runners/${ids.one}/packages`)).json;
+        expect(sheet.packages.find((item: any) => item.name === 'cms/triage').blocked).toEqual({ on: { organizations: [], others: 1 } });
+        // CR-079: another version on the runner than the app's (another archive): the app's where the state is.
+        const there = cms.fakes.one.packages.get('tool:cms/read_sitemap')!;
+        cms.fakes.one.packages.set('tool:cms/read_sitemap', { ...there, version: '0.9.0', digest: 'other' });
+        const tool = (await cms.call(cms.admin, 'GET', `/runners/${ids.one}/packages`)).json.packages.find((item: any) => item.name === 'cms/read_sitemap');
+        expect([tool.state, tool.version, tool.latest]).toEqual(['outdated', '0.9.0', '1.0.0']);
         expect(cms.fakes.one.packages.has('workflow:cms/triage')).toBe(true);
     });
 
@@ -1412,6 +1423,12 @@ describe('CR-078: the workflows on GitHub issues (runner 2.19)', () => {
         expect(cms.followed[0]).toMatchObject({ namespace: 'acme', workflow: 'github-issues', trigger: 'github' });
         cms.runner.githubEvents.set('acme', { unrouted: 3, contract: 1 });
         expect((await cms.call(cms.admin, 'GET', '/packages/github-issues')).json.events).toEqual({ unrouted: 3, contract: 1 });
+        // CR-079: the repositories that name a contract the runner does not know now, not the count since it started.
+        cms.runner.contract.set('acme|cms/acme--delivery', ['acme/old']);
+        expect((await cms.call(cms.admin, 'GET', '/packages/github-issues')).json.repositoriesToUpdate).toEqual(['acme/old']);
+        cms.runner.contract.set('acme|cms/acme--delivery', []);
+        const fixed = (await cms.call(cms.admin, 'GET', '/packages/github-issues')).json;
+        expect([fixed.repositoriesToUpdate, fixed.events.contract]).toEqual([[], 1]);
     });
 
     describe('the move from the engine of before', () => {

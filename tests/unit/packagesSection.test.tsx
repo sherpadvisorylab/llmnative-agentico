@@ -202,10 +202,12 @@ describe('the workflows (CR-057)', () => {
         expect(await within(dialog).findByText(/could not be moved there \(no rights\)/)).toBeTruthy();
 
         fireEvent.click(within(dialog).getByLabelText('Active'));
+        // CR-079: what it brings, said before Save; Save confirms it, in one click.
+        const notice = await waitFor(() => dialog.querySelector('[data-section="switch-on-notice"]')!);
+        expect(notice.textContent).toContain('Switching it on also switches on: cms/classifier, Read sitemap.');
         fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
-        expect(await within(dialog).findByText(/Switching it on also switches on: cms\/classifier/)).toBeTruthy();
-        fireEvent.click(within(dialog).getByRole('button', { name: 'Switch on all' }));
         await waitFor(() => expect(client.setActive).toHaveBeenLastCalledWith('workflow', 'cms/triage', true, true));
+        expect(client.setActive.mock.calls.some((call) => call[2] === true && !call[3])).toBe(false);
         await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
         fireEvent.click(screen.getByText('Triage'));
@@ -251,14 +253,44 @@ describe('the workflows (CR-057)', () => {
         expect(dialog.querySelector('[data-section="prepare"]')!.textContent).toContain('It prepares the container of the agent');
         expect(dialog.querySelector('[data-section="prepare"] [role="alert"], [data-section="prepare"] .alert-info, [data-section="prepare"] [data-variant]')).toBeTruthy();
         const rules = dialog.querySelector('[data-section="rules"]')!.textContent;
-        expect(rules).toContain('At most 1 at once per group');
-        expect(rules).toContain('Tried again up to 3 times before the error');
+        // CR-079: one and many said apart.
+        expect(rules).toContain('One at a time per group');
+        expect(rules).toContain('Error after 3 failed runs in a row');
         expect(rules).toContain('A run lasts at most 30 minutes');
         expect(await within(dialog).findByText('Retry 1 of 3')).toBeTruthy();
         fireEvent.click(within(dialog).getByLabelText('Active'));
+        // CR-079: the exception next to the switch, before Save.
+        const notice = await waitFor(() => dialog.querySelector('[data-section="switch-on-notice"]')!);
+        expect(notice.textContent).toContain('It prepares the container of the agent');
+        expect(notice.textContent).toContain('Save switches it on with what is said here.');
         fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
-        expect(await within(dialog).findByText(/^It prepares the container of the agent/, { selector: 'span' })).toBeTruthy();
-        fireEvent.click(within(dialog).getByRole('button', { name: 'Switch on all' }));
+        await waitFor(() => expect(client.setActive).toHaveBeenLastCalledWith('workflow', 'cms/triage', true, true));
+        expect(client.setActive).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        // On in the table without reading again.
+        expect(await screen.findByText('Active')).toBeTruthy();
+    });
+
+    it('CR-079: a confirmation the sheet could not foresee is asked as before, with "Confirm and switch on"; the process rules of a workflow on GitHub issues', async () => {
+        const { backend, client } = workflowBackend();
+        // Nothing it brings in sight: an agent and a tool on, no container.
+        const used: PackageView[] = [
+            { ...flow, workflowRules: { maxChanges: 1, failuresToBlock: 2 } },
+            { kind: 'agent', name: 'cms/classifier', owner: 'cms', own: true, version: '1.0.0', label: 'Classifier', description: '', status: 'ready', active: true, writes: false, tools: [] },
+            { kind: 'tool', name: 'cms/read_sitemap', owner: 'cms', own: true, version: '1.0.0', label: 'Read sitemap', description: '', status: 'ready', active: true, writes: false },
+        ];
+        client.get.mockResolvedValue({ packages: used, runner: { id: 'r1', name: 'Runner A' }, editable: true });
+        render(<AgenticoWorkflowsSettings />, { wrapper: wrap(backend) });
+        fireEvent.click(await screen.findByText('Triage'));
+        const dialog = await screen.findByRole('dialog', { name: 'Triage' });
+        const rules = await waitFor(() => dialog.querySelector('[data-section="rules"]')!.textContent);
+        expect(rules).toContain('At most one change open at a time per repository');
+        expect(rules).toContain('After 2 failed turns in a row an issue goes to a person');
+        fireEvent.click(within(dialog).getByLabelText('Active'));
+        expect(dialog.querySelector('[data-section="switch-on-notice"]')).toBeNull();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(client.setActive).toHaveBeenLastCalledWith('workflow', 'cms/triage', true, false));
+        fireEvent.click(await within(dialog).findByRole('button', { name: 'Confirm and switch on' }));
         await waitFor(() => expect(client.setActive).toHaveBeenLastCalledWith('workflow', 'cms/triage', true, true));
     });
 
@@ -358,6 +390,19 @@ describe('CR-076: one table and one sheet, the workflows of the app', () => {
         expect(screen.queryByText('Engine agent')).toBeNull();
     });
 
+    it('CR-079: a sub agent of a workflow on GitHub issues is installed where the package of its workflow is', async () => {
+        const { backend, client } = declared();
+        const own: PackageView = { kind: 'workflow', name: 'cms/acme--delivery', owner: 'cms', own: true, version: '22.0.0', label: 'Software delivery', description: '', status: 'ready', active: true, writes: false, type: 'github-issues', agents: ['runner/github-issues-agent'], triggers };
+        const state = await client.get();
+        client.get.mockResolvedValue({ ...state, packages: [...state.packages, own], workflows: [{ id: 'delivery', name: 'Software delivery', engine: 'cms/acme--delivery', type: 'github-issues', package: 'cms/acme--delivery', agents: [{ id: 'delivery__analyst', label: 'Analyst' }], projects: [], active: true }] });
+        Object.assign(client, { installed: vi.fn(async () => ({ installed: { 'workflow:cms/acme--delivery': [{ runner: { id: 'r1', name: 'Runner A' }, version: '22.0.0', manage: true }] }, unread: [] })) });
+        render(<AgenticoSubagentsSettings />, { wrapper: wrap(backend) });
+        const analyst = await waitFor(() => document.querySelector('[data-subagent="delivery__analyst"]')!.closest('tr')!);
+        await waitFor(() => expect(analyst.querySelector('[data-installed-on="r1"]')?.textContent).toContain('v22.0.0'));
+        // Read again with the rest (CR-079: after a move a workflow is in another package).
+        expect((client as unknown as { installed: ReturnType<typeof vi.fn> }).installed).toHaveBeenCalledTimes(1);
+    });
+
     it('the sheet of an agent of the app and of one of another app: the same sections, the same order', async () => {
         const { backend } = declared();
         const onOpenTool = vi.fn();
@@ -450,6 +495,8 @@ describe('CR-078: the workflows on GitHub issues', () => {
 
     it('the admin sees the connections as state, the address of the GitHub App, the events nobody took; moves step by step', async () => {
         const { backend, client } = moving();
+        const installed = vi.fn(async () => ({ installed: {}, unread: [] }));
+        Object.assign(client, { installed });
         render(<AgenticoWorkflowsSettings />, { wrapper: wrap(backend) });
         const panel = await found('[data-section="github-issues"]');
         await waitFor(() => expect(panel.querySelector('[data-connection="memory"]')?.textContent).toContain('Missing: url, key'));
@@ -466,6 +513,8 @@ describe('CR-078: the workflows on GitHub issues', () => {
         fireEvent.click(within(panel).getAllByRole('button', { name: 'Move to the workflows on GitHub issues' })[0]);
         await waitFor(() => expect(client.migrateGitHubIssues).toHaveBeenCalled());
         await waitFor(() => expect(panel.querySelector('[data-migration="done"]')).toBeTruthy());
+        // CR-079: the workflows and where they are installed read again, without reloading the page.
+        await waitFor(() => expect(installed).toHaveBeenCalledTimes(2));
         expect(panel.querySelector('[data-step="webhook"]')!.textContent).toContain('put this address in its settings');
         expect(panel.textContent).toContain('moved to the workflows on GitHub issues');
     });
@@ -485,5 +534,22 @@ describe('CR-078: the workflows on GitHub issues', () => {
         await screen.findAllByText('Software delivery');
         expect(document.querySelector('[data-section="github-issues"]')).toBeNull();
         expect(member.client.githubIssues).not.toHaveBeenCalled();
+    });
+
+    it('CR-079: the warning of the contract says what to do and on which repositories, and goes once they are put right', async () => {
+        const { backend, client } = moving();
+        const base = await client.githubIssues();
+        client.githubIssues.mockResolvedValue({ ...base, events: { unrouted: 0, contract: 5, last: { repository: 'acme/old', reason: 'contract', at: '2026-12-18T10:00:00.000Z' } }, repositoriesToUpdate: ['acme/old', 'acme/older'] });
+        render(<AgenticoWorkflowsSettings />, { wrapper: wrap(backend) });
+        const panel = await found('[data-section="github-issues"]');
+        const line = await waitFor(() => panel.querySelector('[data-contract-repositories]')!);
+        expect(line.textContent).toBe('These repositories name a version of the contract the runner does not know, and their events are not taken: acme/old, acme/older. Reinstall the workflow on each from its app.');
+        cleanup();
+        // Put right: the count since the runner started stays, the warning goes.
+        client.githubIssues.mockResolvedValue({ ...base, events: { unrouted: 0, contract: 5, last: { repository: 'acme/old', reason: 'contract', at: '2026-12-18T10:00:00.000Z' } }, repositoriesToUpdate: [] });
+        render(<AgenticoWorkflowsSettings />, { wrapper: wrap(backend) });
+        const again = await found('[data-section="github-issues"]');
+        await waitFor(() => expect(again.querySelector('[data-connection="github"]')).toBeTruthy());
+        expect(again.querySelector('[data-section="github-issues-events"]')).toBeNull();
     });
 });
