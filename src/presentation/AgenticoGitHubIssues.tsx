@@ -104,6 +104,8 @@ export function AgenticoGitHubIssues({ t, onChanged }: { t: AgenticoDict; onChan
         try {
             const migration = await client.migrateGitHubIssues!();
             setState((current) => (current ? { ...current, migration } : current));
+            // CR-079: over at once: the workflows of the page (and where they are installed) changed with it.
+            if (migration.status !== 'running') onChanged?.();
         } catch (failure) {
             setError(errorOf(failure));
         }
@@ -111,6 +113,9 @@ export function AgenticoGitHubIssues({ t, onChanged }: { t: AgenticoDict; onChan
 
     const migration = state?.migration;
     const events = state?.events;
+    // CR-079: the contract is a problem while repositories name one the runner does not know now; without that list (a
+    // runner that could not say), the count says it as before.
+    const contractNow = Boolean(events && events.contract > 0 && (state?.repositoriesToUpdate ? state.repositoriesToUpdate.length > 0 : true));
     return (
         <SheetSection id="github-issues" title={t.githubIssuesTitle} help={t.githubIssuesHelp}>
             <div className="flex flex-col gap-3" data-section="github-issues">
@@ -138,12 +143,15 @@ export function AgenticoGitHubIssues({ t, onChanged }: { t: AgenticoDict; onChan
                             </div>
                             <p className="text-xs text-muted-foreground">{t.githubIssuesWebhookHelp}</p>
                         </div>
-                        {events && (events.unrouted > 0 || events.contract > 0) && (
+                        {events && (events.unrouted > 0 || contractNow) && (
                             <Alert variant="warning">
                                 <div className="flex flex-col gap-1" data-section="github-issues-events">
                                     {events.unrouted > 0 && <span>{interpolate(t.githubIssuesUnrouted, { count: String(events.unrouted) })}</span>}
-                                    {events.contract > 0 && <span>{interpolate(t.githubIssuesContract, { count: String(events.contract) })}</span>}
-                                    {events.last && <span className="text-xs">{interpolate(t.githubIssuesLast, { repository: events.last.repository, at: when(events.last.at) })}</span>}
+                                    {/* CR-079: what to do, and on which repositories; gone once they are put right. */}
+                                    {contractNow && (state.repositoriesToUpdate?.length
+                                        ? <span data-contract-repositories>{interpolate(t.githubIssuesContractRepositories, { repositories: state.repositoriesToUpdate.join(', ') })}</span>
+                                        : <span>{interpolate(t.githubIssuesContract, { count: String(events.contract) })}</span>)}
+                                    {events.last && (events.last.reason === 'unrouted' || contractNow) && <span className="text-xs">{interpolate(t.githubIssuesLast, { repository: events.last.repository, at: when(events.last.at) })}</span>}
                                 </div>
                             </Alert>
                         )}

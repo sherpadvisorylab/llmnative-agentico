@@ -11,8 +11,12 @@ import { useAgenticoI18n, type AgenticoDict } from '../i18n';
 
 const keyOf = (item: { kind: string; name: string }) => `${item.kind}:${item.name}`;
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-/** The names of packages, given as names or with their kind. */
-const namesOf = (value: unknown) => list(value).map((item) => (item && typeof item === 'object' ? String((item as { name?: unknown }).name ?? '') : String(item))).join(', ');
+/**
+ * The packages named for people, given as ids or with their kind: CR-079, by their name when the sheet knows them
+ * (`label`), else by the id.
+ */
+const namesOf = (value: unknown, label: (name: string) => string = (name) => name) => list(value)
+    .map((item) => label(item && typeof item === 'object' ? String((item as { name?: unknown }).name ?? '') : String(item))).join(', ');
 
 /** Who has a package on: the organizations by name, the others by number. */
 function usersOf(t: AgenticoDict, details: Record<string, unknown>): string {
@@ -24,12 +28,12 @@ function usersOf(t: AgenticoDict, details: Record<string, unknown>): string {
 }
 
 /** Why a package is not installed or uninstalled, in the words of the person. */
-export function packageRefusal(t: AgenticoDict, failure: unknown): string {
+export function packageRefusal(t: AgenticoDict, failure: unknown, label?: (name: string) => string): string {
     if (!(failure instanceof AgenticoBackendError)) return failure instanceof Error ? failure.message : String(failure);
     const { code, details } = failure;
-    if (code === 'needed-by') return interpolate(t.runnerPackagesNeededBy, { packages: namesOf(details.packages) });
+    if (code === 'needed-by') return interpolate(t.runnerPackagesNeededBy, { packages: namesOf(details.packages, label) });
     if (code === 'workflow-active') return interpolate(t.runnerPackagesWorkflowOn, { who: usersOf(t, details) });
-    if (code === 'needs-other-app') return interpolate(t.runnerPackagesOtherApp, { packages: namesOf(details.packages) });
+    if (code === 'needs-other-app') return interpolate(t.runnerPackagesOtherApp, { packages: namesOf(details.packages, label) });
     if (code === 'refused') return interpolate(t.runnerPackagesRefused, { problems: `${details.package ? `${String(details.package)}: ` : ''}${list(details.problems).map(String).join('; ')}` });
     if (code === 'runner-unreachable') return t.runnerPackagesUnreachable;
     if (code === 'runner-too-old') return t.runnerPackagesTooOld;
@@ -44,6 +48,15 @@ const STATE = {
 } as const;
 
 type Asking = { item: RunnerPackageItem; action: 'install' | 'uninstall'; text: string; used?: string };
+
+/** CR-079: why one cannot be uninstalled now, as the sheet of the runner said it. */
+export function blockedText(t: AgenticoDict, blocked: NonNullable<RunnerPackageItem['blocked']>): string {
+    if (blocked.on) return interpolate(t.runnerPackagesWorkflowOn, { who: usersOf(t, blocked.on as unknown as Record<string, unknown>) });
+    const others = blocked.others ?? 0;
+    return interpolate(t.runnerPackagesNeededBy, {
+        packages: [...(blocked.neededBy ?? []), ...(others ? [others === 1 ? t.runnerPackagesOtherPackage : interpolate(t.runnerPackagesOtherPackages, { count: String(others) })] : [])].join(', '),
+    });
+}
 
 export function AgenticoRunnerPackages({ backend, runnerId }: { backend: AgenticoBackend; runnerId: string }) {
     const t = useAgenticoI18n();
@@ -64,6 +77,8 @@ export function AgenticoRunnerPackages({ backend, runnerId }: { backend: Agentic
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [client, runnerId]);
     if (!client || (!state && !error)) return null;
+    // CR-079: a package by its name, when it is in the sheet.
+    const label = (name: string) => state?.packages.find((item) => item.name === name)?.label ?? name;
 
     const change = async (item: RunnerPackageItem, action: 'install' | 'uninstall', confirm = false) => {
         setRefused(null);
@@ -76,12 +91,12 @@ export function AgenticoRunnerPackages({ backend, runnerId }: { backend: Agentic
                 const used = usersOf(t, failure.details);
                 setAsking({
                     item, action,
-                    text: interpolate(action === 'install' ? t.runnerPackagesInstallConfirm : t.runnerPackagesUninstallConfirm, { items: namesOf(failure.details[action]) }),
+                    text: interpolate(action === 'install' ? t.runnerPackagesInstallConfirm : t.runnerPackagesUninstallConfirm, { items: namesOf(failure.details[action], label) }),
                     ...(used ? { used: interpolate(t.runnerPackagesInUse, { who: used }) } : {}),
                 });
                 return;
             }
-            setRefused({ key: keyOf(item), text: packageRefusal(t, failure) });
+            setRefused({ key: keyOf(item), text: packageRefusal(t, failure, label) });
         }
     };
 
@@ -109,15 +124,19 @@ export function AgenticoRunnerPackages({ backend, runnerId }: { backend: Agentic
                                         <span className="text-xs font-normal text-muted-foreground">v{item.version}</span>
                                     </div>
                                     {item.problem && <div className="text-xs text-warning">{item.problem}</div>}
+                                    {/* CR-079: why it cannot be uninstalled, before the click. */}
+                                    {item.blocked && <div className="text-xs text-muted-foreground" data-blocked>{blockedText(t, item.blocked)}</div>}
                                     {refused?.key === keyOf(item) && <Alert variant="warning">{refused.text}</Alert>}
                                 </div>
                             );
                             case 'owner': return item.own ? <Badge variant="light">{t.packagesOwn}</Badge> : <span className="font-mono text-xs">{item.owner}</span>;
-                            case 'state': return <Badge variant={STATE[item.state].variant}>{t[STATE[item.state].label]}</Badge>;
+                            // CR-079: one not updated says the version the app has.
+                            case 'state': return <Badge variant={STATE[item.state].variant}>{item.state === 'outdated' && item.latest ? interpolate(t.packagesLatestBadge, { version: item.latest }) : t[STATE[item.state].label]}</Badge>;
                             case 'action': {
                                 if (!item.own) return null;
                                 const action = item.state === 'not-installed' ? 'install' : 'uninstall';
-                                return <LoadingButton variant="link" label={action === 'install' ? t.runnerPackagesInstall : t.runnerPackagesUninstall} onClick={() => change(item, action)} />;
+                                const blocked = action === 'uninstall' && item.blocked ? blockedText(t, item.blocked) : undefined;
+                                return <LoadingButton variant="link" label={action === 'install' ? t.runnerPackagesInstall : t.runnerPackagesUninstall} disabled={Boolean(blocked)} {...(blocked ? { title: blocked } : {})} onClick={() => change(item, action)} />;
                             }
                             default: return null;
                         }
@@ -140,6 +159,10 @@ export function AgenticoRunnerPackages({ backend, runnerId }: { backend: Agentic
                 <ModalYesNo
                     title={`${asking.action === 'install' ? t.runnerPackagesInstall : t.runnerPackagesUninstall}: ${asking.item.label}`}
                     danger={asking.action === 'uninstall'}
+                    // CR-079: the action by its name, and a way back.
+                    yesLabel={asking.action === 'install' ? t.runnerPackagesInstall : t.runnerPackagesUninstall}
+                    noLabel={t.cancelEdit}
+                    onNo={async () => { setAsking(null); return true; }}
                     onClose={() => setAsking(null)}
                     onYes={async () => {
                         await change(asking.item, asking.action, true);

@@ -220,6 +220,6 @@ export { mcpKeyExpired, mcpReach } from './domain/mcpAccess';
 // CR-054: the packages of an app for its runners (declared here, brought to the runners by the server).
 export type { MissingPackages, PackageInstalledOn, PackageRef, PackagesInstalled, PackageUsers, RunnerPackageItem, RunnerPackagesState } from './domain/runnerInstalled';
 export type { AppWorkflow, AppWorkflows, AppWorkflowView, WorkflowOff } from './domain/appWorkflows';
-export { activationKey, defineAgentPackage, defineGitHubIssuesPackage, defineToolPackage, defineWorkflowPackage, GITHUB_ISSUES, isActive, isGitHubIssues, MIGRATION_STEPS } from './domain/runnerPackages';
+export { activationKey, defineAgentPackage, defineGitHubIssuesPackage, defineToolPackage, defineWorkflowPackage, GITHUB_ISSUES, isActive, isGitHubIssues, MIGRATION_STEPS, switchOnEffects } from './domain/runnerPackages';
 export type { AgentPackage, AppPackage, GitHubIssuesConnection, GitHubIssuesMigration, GitHubIssuesPackage, GitHubIssuesState, MigrationStep, PackageKind, PackageSyncReport, PackageView, PackagesState, ToolConfigField, ToolPackage, ToolRuntime, WorkflowPackage, WorkflowRuleName, WorkflowRulesPatch, WorkflowRulesState, WorkflowState, WorkflowTrigger, WebhookFollowed } from './domain/runnerPackages';
 export type { McpAccessItems, McpAccessView, McpCatalog, McpClientKind, McpKeyInput, McpKeyView, McpPublicAccess } from './domain/mcpAccess';

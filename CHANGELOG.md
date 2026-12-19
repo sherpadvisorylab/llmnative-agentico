@@ -9,6 +9,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- CR-079 (#72): switching a workflow on in one click. The sheet says what switching it on brings next to the switch
+  (the container of its agents it prepares, its agents and tools that are off, by name) and Save switches it on with
+  that confirmed, saying "Switching on…" until the runner answers; a refusal stays in the sheet. A confirmation the
+  sheet could not foresee is asked as before, with "Confirm and switch on". Switching off what other workflows use
+  still asks first.
+- CR-079: the warning of the contract of the workflows on GitHub issues names the repositories that name a contract
+  the runner does not know now (`GitHubIssuesState.repositoriesToUpdate`, from its last round), says to reinstall the
+  workflow on each from its app, and goes once they are put right (the count of the runner never goes down).
+- CR-079: uninstalling from the sheet of a runner: why one cannot be uninstalled is said on its row before the click
+  and its button is off (`RunnerPackageItem.blocked`); messages name packages by their name; the window has Cancel
+  and "Uninstall".
+- CR-079: the rules of a workflow say one and many apart ("Error at the first failed run", not "1 times").
+
+### Added
+
+- CR-079: the rules of process of a workflow on GitHub issues in its sheet (`maxChanges`, `failuresToBlock`).
+- CR-079: an update of a package of the app is a badge in every table (`PackageView.latest`) and says its version in
+  the sheet of a runner (`RunnerPackageItem.latest`).
+- CR-079: `switchOnEffects(pkg, packages)`: what switching a workflow on brings, as the server confirms it.
+
+### Fixed
+
+- CR-079: "Installed on" is read again with the packages (after the move to the workflows on GitHub issues a
+  workflow is in its own package): no "On no runner" until the page is reloaded; a move over at once reads the page
+  again too.
+- CR-079: the sub agents of a workflow on GitHub issues say the runner and version of the package of their workflow
+  in "Installed on", not "—".
+
+### Documentation
+
+- CR-079: when the packages reach the runners (start of the server, a runner that connects, `POST packages/sync`,
+  "Update"; not a reload) and `server.packages(app).syncAll()` for an app that changes a workflow while it runs.
+
 ## [0.95.0] - 2026-12-18
 
 ### Added

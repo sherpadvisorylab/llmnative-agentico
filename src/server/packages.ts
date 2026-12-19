@@ -132,8 +132,11 @@ const ofRunner = (ref: PackageRef) => ref.name.startsWith('runner/');
 const sleep = (ms: number) => new Promise((done) => { setTimeout(done, ms).unref?.(); });
 
 /** CR-059: what a workflow shows of `prepare` and of its rules of groups, failures and time. */
-const workflowExtras = (hooks: { prepare?: string[] }, rules: { maxPerGroup?: number; failuresToError?: number; runMinutes?: number } | undefined): Pick<PackageView, 'prepares' | 'workflowRules'> => {
+const workflowExtras = (hooks: { prepare?: string[] }, rules: { maxPerGroup?: number; failuresToError?: number; runMinutes?: number; maxChanges?: number; failuresToBlock?: number } | undefined): Pick<PackageView, 'prepares' | 'workflowRules'> => {
     const kept = {
+        // CR-079: the rules of process of a workflow on GitHub issues, decided by the studio that made it.
+        ...(rules?.maxChanges !== undefined ? { maxChanges: rules.maxChanges } : {}),
+        ...(rules?.failuresToBlock !== undefined ? { failuresToBlock: rules.failuresToBlock } : {}),
         ...(rules?.maxPerGroup !== undefined ? { maxPerGroup: rules.maxPerGroup } : {}),
         ...(rules?.failuresToError !== undefined && rules.failuresToError > 1 ? { failuresToError: rules.failuresToError } : {}),
         ...(rules?.runMinutes !== undefined ? { runMinutes: rules.runMinutes } : {}),
@@ -458,7 +461,8 @@ export function createPackages(deps: {
                 const declared = own ? mine.find((one) => one.pkg.kind === kind && one.fullName === name) : undefined;
                 const outdated = !!declared && declared.digest !== item.digest;
                 const why = problem ?? (outdated ? refused.find((one) => one.name === name)?.problems.join('; ') : undefined);
-                return { kind, name, owner, own, label, description, version, state: status === 'broken' ? 'broken' : outdated ? 'outdated' : 'ready', ...(why ? { problem: why } : {}) };
+                // CR-079: the version the app has, said where the state is.
+                return { kind, name, owner, own, label, description, version, state: status === 'broken' ? 'broken' : outdated ? 'outdated' : 'ready', ...(outdated ? { latest: declared!.pkg.version } : {}), ...(why ? { problem: why } : {}) };
             });
             for (const item of mine) {
                 const { kind, name, owner, label, description, version } = declaredView(item, {});
@@ -466,6 +470,21 @@ export function createPackages(deps: {
                 const why = refused.find((one) => one.name === name)?.problems.join('; ');
                 const chosen = out[activationKey(kind, name)];
                 list.push({ kind, name, owner, own: true, label, description, version, state: 'not-installed', ...(chosen ? { uninstalled: chosen } : why ? { problem: why } : {}) });
+            }
+            // CR-079: why one of the app cannot be uninstalled, said before the click: what needs it (by name; those of
+            // an organization the viewer does not see only counted), who has it on.
+            const views = read.items.map((item) => ({ item, view: viewOf(item, {}) }));
+            const isOwn = (item: PackageRef) => item.name.startsWith(`${app}/`);
+            for (const entry of list) {
+                if (!entry.own || entry.state === 'not-installed') continue;
+                const { remove, blockedBy } = uninstallPlan(entry, views.map((one) => one.view), isOwn);
+                if (blockedBy.length) {
+                    const seen = blockedBy.map((ref) => views.find((one) => samePackage(one.view, ref))).filter((one) => one && seenBy(one.item, viewer));
+                    entry.blocked = { neededBy: seen.map((one) => one!.view.label), ...(blockedBy.length > seen.length ? { others: blockedBy.length - seen.length } : {}) };
+                    continue;
+                }
+                const flows = await usersOn(runnerId, remove.filter((item) => item.kind === 'workflow'), viewer ?? { platform: true });
+                if (flows.organizations.length || flows.others) entry.blocked = { on: flows };
             }
             list.sort((a, b) => Number(b.own) - Number(a.own) || a.name.localeCompare(b.name));
             return { reach: 'ok', packages: list };
@@ -852,9 +871,13 @@ export function createPackages(deps: {
             try {
                 const github = await withTenant(namespace, (one) => one.connection!('github'));
                 const memory = await withTenant(namespace, (one) => one.connection!('memory'));
+                // CR-079: the repositories that name a contract the runner does not know now (its last round), not the
+                // count of every event since it started: the warning goes once they are put right.
+                const repositoriesToUpdate = await contractRepositories(namespace, all, moved);
                 return {
                     reach: 'ok', runner, connections: { github: connectionView(github), memory: connectionView(memory) },
-                    webhook: github.webhook ?? null, events: github.events ?? { unrouted: 0, contract: 0 }, ...base,
+                    webhook: github.webhook ?? null, events: github.events ?? { unrouted: 0, contract: 0 },
+                    ...(repositoriesToUpdate ? { repositoriesToUpdate } : {}), ...base,
                 };
             } catch (failure) {
                 // A runner before 2.19 does not know the address.
@@ -1594,6 +1617,23 @@ export function createPackages(deps: {
         for (const other of others) {
             await withTenant(namespace, (runner, id) => giveActive(namespace, runner, id), other).catch((failure: unknown) => log('packages not given to the runner', { namespace, runner: other, error: String(failure) }));
         }
+    }
+
+    /**
+     * CR-079: the repositories of the workflows on GitHub issues an organization runs in their own packages that name a
+     * version of the contract the runner does not know, as its last round saw them. Undefined when none could be read.
+     */
+    async function contractRepositories(namespace: string, workflows: AppWorkflow[], moved: boolean): Promise<string[] | undefined> {
+        const names = workflows.filter((item) => runsOwn(item, moved)).map((item) => fullNameOf(app, item.package!));
+        let read = false;
+        const repositories = new Set<string>();
+        for (const name of names) {
+            const view = await withTenant(namespace, (runner) => (runner.tenantWorkflow ? runner.tenantWorkflow(name) : Promise.resolve(null))).catch(() => null);
+            if (!view) continue;
+            read = true;
+            for (const repository of view.githubIssues?.contract ?? []) repositories.add(repository);
+        }
+        return read ? [...repositories].sort() : undefined;
     }
 
     /** The packages an organization sees: those of the app (declared) and those on its runner. */

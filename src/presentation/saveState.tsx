@@ -17,18 +17,20 @@ export function useDirty(value: unknown, ready = true): boolean {
 }
 
 /** The foot of a window: Save (on only when `dirty`), then Cancel. `onSave` closes the window itself when it is done. */
-export function SaveFooter({ dirty, onSave, onCancel, label, disabled }: {
+export function SaveFooter({ dirty, onSave, onCancel, label, loadingLabel, disabled }: {
     dirty: boolean;
     onSave: () => Promise<unknown> | unknown;
     onCancel: () => void;
     label?: string;
+    /** CR-079: what Save says while it waits (e.g. "Switching on…"). */
+    loadingLabel?: string;
     /** Off for another reason too (a field missing). */
     disabled?: boolean;
 }) {
     const t = useAgenticoI18n();
     return (
         <>
-            <LoadingButton variant="primary" label={label ?? t.settingsSave} disabled={!dirty || Boolean(disabled)} onClick={async () => { await onSave(); }} />
+            <LoadingButton variant="primary" label={label ?? t.settingsSave} {...(loadingLabel ? { loadingLabel } : {})} disabled={!dirty || Boolean(disabled)} onClick={async () => { await onSave(); }} />
             <ActionButton variant="link" label={t.cancelEdit} onClick={onCancel} />
         </>
     );
