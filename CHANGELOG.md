@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.96.0] - 2026-12-19
+
 ### Changed
 
 - CR-079 (#72): switching a workflow on in one click. The sheet says what switching it on brings next to the switch

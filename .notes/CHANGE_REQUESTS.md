@@ -84,13 +84,13 @@
 | [CR-076](https://github.com/sherpadvisorylab/llmnative-agentico/issues/66) | Workflow con identità e interruttore, una tabella e una scheda per i sotto agenti, tool leggibili | Alta | CR-054, CR-057, CR-075 | ✅ rilasciata (0.93.0) |
 | [CR-077](https://github.com/sherpadvisorylab/llmnative-agentico/issues/68) | Regole del workflow dal workflow, in sola lettura in Agentico, "Aggiorna" dalla scheda | Alta | CR-057, CR-075, CR-076 | ✅ rilasciata (0.94.0) |
 | [CR-078](https://github.com/sherpadvisorylab/llmnative-agentico/issues/70) | Il workflow su issue di GitHub in Agentico: pacchetti per organizzazione, interruttore, connessioni, migrazione | Alta | CR-073, CR-075, CR-076, CR-077 | ✅ rilasciata (0.95.0) |
-| [CR-079](https://github.com/sherpadvisorylab/llmnative-agentico/issues/72) | Ritocchi dalle prove su un runner vero: scheda del workflow, accensione in un clic, avvisi del contratto, disinstallazione, sincronizzazione | Media | CR-075, CR-076, CR-077, CR-078 | 🔄 in corso |
+| [CR-079](https://github.com/sherpadvisorylab/llmnative-agentico/issues/72) | Ritocchi dalle prove su un runner vero: scheda del workflow, accensione in un clic, avvisi del contratto, disinstallazione, sincronizzazione | Media | CR-075, CR-076, CR-077, CR-078 | ✅ rilasciata (0.96.0) |
 
 ---
 
 ## CR-079 — Ritocchi dalle prove su un runner vero
 
-**Stato:** 🔄 in corso · Issue #72
+**Stato:** ✅ rilasciata il 19/12/2026 (0.96.0) · Issue #72 · PR #73
 **Piano:** Playbook #33, step 12 (prove di sherpadvisorylab/llmnative-playbook#50 sul runner dell'organizzazione di prova)
 
 Scope e criteri di accettazione nell'issue #72: "Installed on" dopo il passaggio, regole di processo nella scheda,
