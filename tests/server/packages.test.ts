@@ -1507,6 +1507,12 @@ describe('CR-078: the workflows on GitHub issues (runner 2.19)', () => {
         expect(cms.followed[0]).toMatchObject({ namespace: 'acme', workflow: 'github-issues', trigger: 'github' });
         cms.runner.githubEvents.set('acme', { unrouted: 3, contract: 1 });
         expect((await cms.call(cms.admin, 'GET', '/packages/github-issues')).json.events).toEqual({ unrouted: 3, contract: 1 });
+        // CR-083: seen by the organization, kept for all who see it; only the admin.
+        expect((await cms.call(cms.member, 'POST', '/packages/github-issues/events/seen', {})).status).toBe(403);
+        const seen = await cms.call(cms.admin, 'POST', '/packages/github-issues/events/seen', {});
+        expect(seen.json.eventsSeen).toMatchObject({ unrouted: 3 });
+        cms.runner.githubEvents.set('acme', { unrouted: 5, contract: 1 });
+        expect((await cms.call(cms.admin, 'GET', '/packages/github-issues')).json).toMatchObject({ events: { unrouted: 5 }, eventsSeen: { unrouted: 3 } });
         // CR-079: the repositories that name a contract the runner does not know now, not the count since it started.
         cms.runner.contract.set('acme|cms/acme--delivery', ['acme/old']);
         expect((await cms.call(cms.admin, 'GET', '/packages/github-issues')).json.repositoriesToUpdate).toEqual(['acme/old']);

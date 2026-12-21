@@ -837,6 +837,10 @@ export interface AgenticoDict {
     githubIssuesWebhookNone: string;
     githubIssuesRotate: string;
     githubIssuesUnrouted: string;
+    githubIssuesUnroutedNew: string;
+    githubIssuesSeen: string;
+    githubIssuesMovedOn: string;
+    githubIssuesMoveDetails: string;
     githubIssuesContract: string;
     githubIssuesContractRepositories: string;
     githubIssuesLast: string;

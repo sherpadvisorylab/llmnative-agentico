@@ -1676,6 +1676,8 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                     return json(200, { state: await service.githubIssues(own), ...(followed ? { followed } : {}) });
                 }
                 if (sub === 'migrate' && !subId && method === 'POST') return json(202, { migration: await service.migrate(own, { by: identity.user.id }) });
+                // CR-083: the events nobody took, seen by the organization.
+                if (sub === 'events' && subId === 'seen' && !parts[4] && method === 'POST') return json(200, await service.seeGitHubIssuesEvents(own, identity.user.id));
             }
             if (id === 'sync' && !sub && method === 'POST') {
                 need(identity, 'platform');

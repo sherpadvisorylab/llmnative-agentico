@@ -182,6 +182,8 @@ export interface AgenticoPackagesClient {
     rotateGitHubIssuesWebhook?(): Promise<{ state: GitHubIssuesState; followed?: WebhookFollowed }>;
     /** CR-078: starts the move from the engine of before (`migration-running`, `already-moved`, `nothing-to-move`). */
     migrateGitHubIssues?(): Promise<GitHubIssuesMigration>;
+    /** CR-083: the events nobody took, seen for the organization: the warning comes back with new ones. */
+    seeGitHubIssuesEvents?(): Promise<GitHubIssuesState>;
     /**
      * CR-056: launches a package on the runner without waiting (`queued`/`running`, or its outcome from a runner before
      * 2.8). `chat`: the chat it is launched from (the work area of an agent); `background`: a work area of its own;
@@ -601,6 +603,7 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
             githubIssues: () => call<GitHubIssuesState>('GET', '/packages/github-issues'),
             rotateGitHubIssuesWebhook: () => call<{ state: GitHubIssuesState; followed?: WebhookFollowed }>('POST', '/packages/github-issues/webhook/rotate', {}),
             migrateGitHubIssues: async () => (await call<{ migration: GitHubIssuesMigration }>('POST', '/packages/github-issues/migrate', {})).migration,
+            seeGitHubIssuesEvents: () => call<GitHubIssuesState>('POST', '/packages/github-issues/events/seen', {}),
             launch: async (request) => (await call<{ run: AgentRun }>('POST', '/packages/runs', request)).run,
             getRun: async (runId) => (await call<{ run: AgentRun }>('GET', `/packages/runs/${encodeURIComponent(runId)}`)).run,
             runEvents: (runId, after, signal) => runEvents(runId, after, signal),
