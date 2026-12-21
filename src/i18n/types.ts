@@ -226,6 +226,25 @@ export interface AgenticoDict {
     workflowRunsNext: string;
     /** CR-068: the box of a run whose turn the app did not tell yet (`{agent}`). */
     workflowRunAtWork: string;
+    /** CR-080: the boxes of the workers of an organization (`{n}`: the number of a worker of a runner). */
+    workersSlot: string;
+    workersFree: string;
+    workersLoading: string;
+    workersNone: string;
+    workersOffline: string;
+    workersRunnerUnknown: string;
+    workersQueued: string;
+    workersRunning: string;
+    workersEnded: string;
+    workersAgent: string;
+    workersRole: string;
+    workersObject: string;
+    workersWorkflow: string;
+    workersProject: string;
+    workersRunner: string;
+    workersStatus: string;
+    workersStarted: string;
+    workersModel: string;
     activityTrial: string;
     activityFallback: string;
     /** `{agent}` = agent */

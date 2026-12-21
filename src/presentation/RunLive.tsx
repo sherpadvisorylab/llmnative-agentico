@@ -1,6 +1,7 @@
 // CR-068: what an agent at work writes and does, live, in its box: the last lines of its text and the steps and tools it
 // runs, from the events of its run on the runner (through Agentico). Gone once its turn is over (the summary stays).
 import React, { useEffect, useRef, useState } from 'react';
+import type { AgenticoBackend } from '../backend/agenticoBackend';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 
 type Line = { kind: 'text'; text: string } | { kind: 'step'; text: string };
@@ -23,8 +24,9 @@ export function liveLines(lines: readonly Line[], event: { type: string; text?: 
 }
 
 /** The live events of run `runId`, compact. Nothing without the packages of the backend. */
-export function RunLive({ runId }: { runId: string }) {
-    const { backend } = useAgenticoSettings();
+export function RunLive({ runId, backend: given }: { runId: string; /** CR-080: outside the provider of Agentico. */ backend?: AgenticoBackend }) {
+    const settings = useAgenticoSettings();
+    const backend = given ?? settings.backend;
     const [lines, setLines] = useState<Line[]>([]);
     const box = useRef<HTMLDivElement>(null);
     useEffect(() => {

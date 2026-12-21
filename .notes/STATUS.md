@@ -17,6 +17,7 @@
 
 | CR | State | Evidence |
 |----|-------|----------|
+| CR-080 | In progress | The workers of an organization in real time: `GET agents/-/workers/stream` (state, then each turn; only what the viewer sees; the runner read again only while a stream is open), `useAgenticoWorkers`, `<AgenticoWorkers>`. Issue #74. |
 | CR-079 | Done | Touch-ups from the tests on a real runner (Playbook #50): switching a workflow on in one click with what it brings said first, `maxChanges` and `failuresToBlock` in its sheet, updates as badges, "installed on" read again and for the sub agents of a workflow on GitHub issues, the contract warning on the repositories to put right now (`repositoriesToUpdate`), uninstall blocked before the click (`blocked`) and by name, sync documented. Released in 0.96.0. Issue #72, PR #73. |
 | CR-063 | Done | The Guidelines tab of the panel (the approved guidelines of each agent, the proposals of the Reviewer to approve or reject; opened by the proposals of the overview), `AgenticoGuidelinesTab`. Released in 0.77.0; in use in the CRM in place of its Revisore (consuletica/crm#450, released 2026-12-14), checked in production by its Admin on 2026-12-15. |
 | CR-062 | Done | "Copy the key" of a memory (`memoryKeyCopy`, `POST /memories/:id/key`, button in the Memory tab), for Playbook #9 (Brain → Agentico). Released in 0.76.0. |

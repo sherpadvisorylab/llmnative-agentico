@@ -1124,6 +1124,42 @@ describe('CR-057: the workflows on the runner', () => {
         expect((await cms.call(cms.member, 'GET', '/agents/-/activity/stream')).status).toBe(400);
     });
 
+    it('CR-080: the workers of the organization: its runners and the turns at work first, then each turn that starts or ends', async () => {
+        // The runs of the fake runner start on 12/12: the stream looks a few hours back.
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-12T11:00:00.000Z'));
+        try {
+            const { runner, cms, entry, tell } = await ready();
+            const working = runner.drive.workflow('acme', 'cms/triage', 'acme/site#7', 'github', { project: 'acme/site', agent: 'architect' });
+            expect(await tell({ event: 'started', runId: working })).toBe(204);
+            const abort = new AbortController();
+            const response = await cms.server.handle(new Request('https://cms.example/api/agents/-/workers/stream', { signal: abort.signal }));
+            expect(response.headers.get('content-type')).toBe('text/event-stream');
+            const reader = response.body!.getReader();
+            const decoder = new TextDecoder();
+            let text = '';
+            const events = async (count: number) => {
+                while ((text.match(/^event: /gm) ?? []).length < count) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    text += decoder.decode(value);
+                }
+                return text.split('\n\n').filter((block) => block.startsWith('event: ')).map((block) => ({ type: block.slice(7, block.indexOf('\n')), data: JSON.parse(block.slice(block.indexOf('data: ') + 6)) }));
+            };
+            const [state] = await events(1);
+            expect(state.type).toBe('state');
+            expect(state.data.runners).toEqual([expect.objectContaining({ id: entry.id })]);
+            expect(state.data.turns).toEqual([expect.objectContaining({ object: 'acme/site#7', role: 'architect', runId: working, runnerId: entry.id, status: 'queued' })]);
+            runner.drive.finish(working);
+            expect(await tell({ event: 'finished', runId: working })).toBe(204);
+            const all = await events(2);
+            expect(all[1]).toMatchObject({ type: 'turn', data: { runId: working, status: 'ok' } });
+            abort.abort();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('CR-068: the runner read again every few seconds while a chat of the organization listens, once for all', async () => {
         vi.useFakeTimers();
         try {
