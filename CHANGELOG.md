@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CR-084: the skills of an agent package can be folders of many files: `skills: { <name>: '<SKILL.md>' | { 'SKILL.md',
+  '<path>': string | Uint8Array } }`, and `skillsFiles` for files of the folder of the skills beside them (`LICENSE`,
+  `SOURCE`). Paths are checked (relative, parts `A-Z a-z 0-9 . _ @ + -`, a skill folder needs `SKILL.md`), 2000
+  files and 20 MB at most a package (`PACKAGE_MAX_FILES`, `PACKAGE_MAX_BYTES`).
+- CR-084: `session: true` on an agent package: an agent of the sessions of the app, `harness`, written `chat: false`
+  in its manifest (never a sub agent of the chats nor of a workflow), "Only in the sessions of the app" in Agents.
+- CR-084: `server.packages(app).agentChats` (runner 2.20): `start`, `send`, `stop`, `files`, `file`, `close({ forget })`,
+  `list`. An agent chat of the runner with an agent of the app, on the runner of the background work of the
+  organization with its key; its package installed there when missing; kept in `agentico_agent_chats` and answered
+  only by its runner. `agents.onAgentChatsMoved({ namespace, from, to, chats })` tells the app the chats left on the
+  runner of before when the organization moves; `connectAgentChats` replaces the client (tests).
+
+### Changed
+
+- `@llmnative/runner` ^2.21.1.
+
 ## [0.99.0] - 2026-12-21
 
 ### Added

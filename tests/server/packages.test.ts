@@ -5,9 +5,9 @@
 import { createHash, createHmac } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
-import { RunnerError, type RunnerPackage, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord, type RunnerRunRequest } from '@llmnative/runner/client';
+import { RunnerError, type RunnerChatEvent, type RunnerPackage, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord, type RunnerRunRequest } from '@llmnative/runner/client';
 import {
-    agentPackageOf, checkPackage, createAgenticoServer, defineGitHubIssuesPackage, isActive, defineToolPackage, defineWorkflowPackage, memoryStores, packPackage, packageFiles, packageVersion,
+    agentPackageOf, checkPackage, defineAgentPackage, createAgenticoServer, defineGitHubIssuesPackage, isActive, defineToolPackage, defineWorkflowPackage, memoryStores, packPackage, packageFiles, packageVersion,
     type AgentPackage, type AgentSpec, type AgenticoIdentity, type AppPackage, type RunnerConnection, type AppWorkflow, type AppWorkflows,
 } from '../../src/server';
 import { choiceContext } from '../../src/server/packages';
@@ -367,7 +367,7 @@ function filesOf(archive: Uint8Array): Record<string, string> {
     return out;
 }
 
-function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { code?: AgentSpec[]; packages?: AppPackage[] }, stores = memoryStores(), extra: { workflows?: AppWorkflows; projects?: string[]; tenantOwned?: { runners?: boolean }; publicUrl?: string; onWebhookRotated?: NonNullable<Parameters<typeof createAgenticoServer>[0]['agents']>['onWebhookRotated']; migrationWait?: { maxMs: number; pollMs: number } } = {}) {
+function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { code?: AgentSpec[]; packages?: AppPackage[] }, stores = memoryStores(), extra: { workflows?: AppWorkflows; projects?: string[]; tenantOwned?: { runners?: boolean }; publicUrl?: string; onWebhookRotated?: NonNullable<Parameters<typeof createAgenticoServer>[0]['agents']>['onWebhookRotated']; migrationWait?: { maxMs: number; pollMs: number }; connectAgentChats?: Parameters<typeof createAgenticoServer>[0]['connectAgentChats']; onAgentChatsMoved?: NonNullable<Parameters<typeof createAgenticoServer>[0]['agents']>['onAgentChatsMoved'] } = {}) {
     let who: AgenticoIdentity = { user: { id: 'ops' }, role: 'platform', app };
     const lines: string[] = [];
     const server = createAgenticoServer({
@@ -384,7 +384,9 @@ function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { 
         ...(extra.tenantOwned ? { tenantOwned: extra.tenantOwned } : {}),
         ...(extra.publicUrl ? { publicUrl: extra.publicUrl } : {}),
         ...(extra.migrationWait ? { migrationWait: extra.migrationWait } : {}),
+        ...(extra.connectAgentChats ? { connectAgentChats: extra.connectAgentChats } : {}),
         agents: {
+            ...(extra.onAgentChatsMoved ? { onAgentChatsMoved: extra.onAgentChatsMoved } : {}),
             ...(extra.onWebhookRotated ? { onWebhookRotated: extra.onWebhookRotated } : {}),
             code: (agents.code ?? []).map((spec) => ({ spec })),
             ...(agents.packages ? { packages: agents.packages } : {}),
@@ -1595,5 +1597,139 @@ describe('CR-078: the workflows on GitHub issues (runner 2.19)', () => {
             const webhook = (await other.call(other.admin, 'GET', '/packages/github-issues')).json.migration.steps.find((item: any) => item.step === 'webhook');
             expect(webhook).toMatchObject({ status: 'skipped', detail: `https://runner.test/hooks/${other.runner.connectionHooks.get('acme')}` });
         });
+    });
+});
+
+describe('CR-084: the agents of the sessions and their agent chats (runner 2.21.1)', () => {
+    /** An agent of the sessions of the app: harness, its skills folders of many files, files of the folder of the skills. */
+    const designer = (extra: Partial<AgentPackage> = {}) => defineAgentPackage({
+        name: 'designer', version: '1.0.0', label: 'Designer', description: 'Designs a workflow.', execution: 'harness', session: true,
+        commands: [{ name: 'design', summary: 'Designs', instruction: 'Design it.', inputSchema: { type: 'object' }, outputSchema: { type: 'object' } }],
+        skills: { brief: '# Brief', spec: { 'SKILL.md': '# Spec', 'scripts/check.py': 'print(1)', 'assets/logo.png': new Uint8Array([137, 80, 78, 71]) } },
+        skillsFiles: { LICENSE: 'MIT', SOURCE: 'https://example.test/skills' },
+        ...extra,
+    });
+
+    /** The chats of a runner for agent chats: what each call got, a first start refused with a code when asked. */
+    function fakeChats() {
+        const calls: Array<{ url: string; key: string; headers: Record<string, string>; op: string; id: string; input?: unknown }> = [];
+        const refusals: string[] = [];
+        const connect = (target: { url: string; key: string; headers: Record<string, string> }) => {
+            const note = (op: string, id: string, input?: unknown) => calls.push({ ...target, op, id, ...(input !== undefined ? { input } : {}) });
+            return {
+                async start(id: string, options: unknown) {
+                    note('start', id, options);
+                    const code = refusals.shift();
+                    if (code) throw new RunnerError(code === 'no-package' ? 404 : 409, code);
+                    return { id };
+                },
+                async *send(id: string, message: unknown): AsyncGenerator<RunnerChatEvent> {
+                    note('send', id, message);
+                    yield { type: 'text', text: 'Which repository?' };
+                    yield { type: 'question', id: 'q1', questions: [] } as unknown as RunnerChatEvent;
+                },
+                async stop(id: string) { note('stop', id); return true; },
+                async files(id: string) { note('files', id); return { files: [{ path: 'workflow.yaml', status: 'new' as const, bytes: 4 }], cut: false, live: true }; },
+                async file(id: string, path: string) { note('file', id, path); return { path, status: 'new' as const, content: 'name' }; },
+                async close(id: string, options?: { forget?: boolean }) { note('close', id, options ?? {}); return true; },
+            };
+        };
+        return { calls, refusals, connect: connect as never };
+    }
+
+    it('a skill is a folder of files, the files of the folder of the skills beside them; what is wrong is said first', () => {
+        const pkg = designer();
+        expect(checkPackage(pkg)).toEqual([]);
+        const files = packageFiles(pkg);
+        const manifest = JSON.parse(String(files[0].data));
+        expect(manifest).toMatchObject({ kind: 'agent', execution: 'harness', chat: false });
+        expect(manifest).not.toHaveProperty('session');
+        expect(files.slice(2).map((file) => file.path)).toEqual(['skills/brief/SKILL.md', 'skills/spec/SKILL.md', 'skills/spec/scripts/check.py', 'skills/spec/assets/logo.png', 'skills/LICENSE', 'skills/SOURCE']);
+        expect(files.find((file) => file.path === 'skills/spec/assets/logo.png')!.data).toBeInstanceOf(Uint8Array);
+
+        expect(checkPackage(designer({ skills: { spec: { 'README.md': 'x' } } }))).toEqual(['designer: skill spec: SKILL.md']);
+        expect(checkPackage(designer({ skills: { spec: { 'SKILL.md': 'x', '../out': 'x', 'a//b': 'x', 'a b': 'x', './c': 'x' } } }))).toHaveLength(4);
+        expect(checkPackage(designer({ skillsFiles: { 'brief/extra.md': 'x', '/etc/passwd': 'x' } }))).toEqual(['designer: skills file brief/extra.md: inside the skill brief', 'designer: skills file /etc/passwd: a relative path, its parts A-Z a-z 0-9 . _ @ + -']);
+        expect(checkPackage(designer({ execution: 'model' }))).toEqual(['designer: an agent of the sessions is execution "harness"']);
+        expect(checkPackage(designer({ chat: false }))).toEqual(['designer: session or chat: false, not both']);
+        const many = Object.fromEntries(Array.from({ length: 2001 }, (_, index) => [`f${index}.md`, 'x']));
+        expect(checkPackage(designer({ skills: { spec: { 'SKILL.md': 'x', ...many } } })).at(-1)).toMatch(/2000 files at most/);
+        // A chat: false agent of a workflow stays as it was.
+        expect(JSON.parse(String(packageFiles(designer({ session: undefined, chat: false }))[0].data))).toMatchObject({ chat: false });
+    });
+
+    it('an agent chat: on the runner of the background work, as the organization; its package installed when missing; its files; closed and forgotten', async () => {
+        const runner = fakeRunner();
+        const chats = fakeChats();
+        const cms = serverOf('cms', runner, { packages: [designer()] }, memoryStores(), { connectAgentChats: chats.connect });
+        const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+        await cms.server.fleet('cms').assign('acme', entry.id);
+        expect(runner.packages.has('agent:cms/designer')).toBe(true);
+        const agentChats = cms.server.packages('cms').agentChats;
+
+        // Not on the runner (kept off it): installed in the same step, then started.
+        chats.refusals.push('no-package');
+        const started = await agentChats.start('acme', { id: 'a1b2c3d4', agent: 'designer', repo: 'acme/shop', project: 'shop' } as never);
+        expect(started).toEqual({ id: 'a1b2c3d4', runnerId: entry.id });
+        expect(chats.calls.map((call) => call.op)).toEqual(['start', 'start']);
+        expect(chats.calls[1]).toMatchObject({ url: 'https://runner.test', key: 'rk_tenant_acme_1', headers: { 'x-runner-app': 'cms', 'x-runner-project': 'shop' }, input: { agent: 'cms/designer', repo: 'acme/shop' } });
+        expect(chats.calls[1].input).not.toHaveProperty('project');
+        await expect(agentChats.start('acme', { id: 'bad', agent: 'designer' } as never)).rejects.toThrow('invalid chat id');
+        await expect(agentChats.start('acme', { id: 'a1b2c3d4', agent: 'other' } as never)).rejects.toThrow('exists');
+
+        // Its copy of what is on behind: given again, once.
+        chats.refusals.push('not-active');
+        await agentChats.start('acme', { id: 'e5f6a7b8', agent: 'cms/designer' } as never);
+        expect(chats.calls.slice(-2).map((call) => call.op)).toEqual(['start', 'start']);
+
+        const events: RunnerChatEvent[] = [];
+        for await (const event of agentChats.send('acme', 'a1b2c3d4', { text: 'Design the triage', project: 'shop' })) events.push(event);
+        expect(events.map((event) => event.type)).toEqual(['text', 'question']);
+        expect(chats.calls.at(-1)).toMatchObject({ op: 'send', headers: { 'x-runner-project': 'shop' }, input: { text: 'Design the triage' } });
+        expect((await agentChats.files('acme', 'a1b2c3d4')).files).toEqual([{ path: 'workflow.yaml', status: 'new', bytes: 4 }]);
+        expect(await agentChats.file('acme', 'a1b2c3d4', 'workflow.yaml')).toMatchObject({ content: 'name' });
+        expect(await agentChats.stop('acme', 'a1b2c3d4')).toBe(true);
+        expect((await agentChats.list('acme')).map((item) => [item.id, item.agent, item.moved])).toEqual([['a1b2c3d4', 'cms/designer', false], ['e5f6a7b8', 'cms/designer', false]]);
+        // Another organization does not reach it.
+        await expect(agentChats.send('globex', 'a1b2c3d4', { text: 'x' })[Symbol.asyncIterator]().next()).rejects.toThrow('no-chat');
+
+        expect(await agentChats.close('acme', 'a1b2c3d4')).toBe(true);
+        expect((await agentChats.list('acme')).length).toBe(2);
+        await agentChats.close('acme', 'a1b2c3d4', { forget: true });
+        expect(chats.calls.at(-1)).toMatchObject({ op: 'close', input: { forget: true } });
+        expect((await agentChats.list('acme')).map((item) => item.id)).toEqual(['e5f6a7b8']);
+        await expect(agentChats.files('acme', 'a1b2c3d4')).rejects.toThrow('no-chat');
+        expect(cms.lines.some((line) => line.includes('agent chat started'))).toBe(true);
+    });
+
+    it('an agent of the sessions: said on its page, never an agent of the chats; the runner of before told to the app at a move', async () => {
+        const one = fakeRunner();
+        const two = fakeRunner();
+        const both = { ...one, connection: ((url: string, key?: string) => (url.includes('two') ? two : one).connection(url, key as never)) as typeof one.connection };
+        const chats = fakeChats();
+        const moved: unknown[] = [];
+        const cms = serverOf('cms', both, { packages: [designer()] }, memoryStores(), { tenantOwned: { runners: true }, connectAgentChats: chats.connect, onAgentChatsMoved: async (item) => { moved.push(item); } });
+        const ids: Record<string, string> = {};
+        for (const name of ['one', 'two']) {
+            ids[name] = (await cms.call(cms.platform, 'POST', '/runners', { url: `https://${name}.test`, code: 'Y' })).json.runner.id;
+            await cms.stores.records.put('agentico_runners', { ...(await cms.stores.records.get<{ id: string }>('agentico_runners', ids[name]))!, owners: ['acme'] });
+        }
+        await cms.server.fleet('cms').assign('acme', ids.one);
+        const view = (await cms.call(cms.admin, 'GET', '/packages')).json.packages.find((item: any) => item.name === 'cms/designer');
+        expect(view).toMatchObject({ kind: 'agent', chat: false, session: true });
+
+        const agentChats = cms.server.packages('cms').agentChats;
+        await agentChats.start('acme', { id: 'a1b2c3d4', agent: 'designer' } as never);
+        expect(moved).toEqual([]);
+        expect((await cms.call(cms.admin, 'PUT', '/organization', { background: { runnerId: ids.two }, install: true })).status).toBe(200);
+        expect(moved).toMatchObject([{ namespace: 'acme', from: ids.one, to: ids.two, chats: [{ id: 'a1b2c3d4', agent: 'cms/designer' }] }]);
+        expect((await agentChats.list('acme'))[0]).toMatchObject({ id: 'a1b2c3d4', runnerId: ids.one, moved: true });
+        // Its runner still answers for it (the app closes it there, with its work).
+        expect((await agentChats.files('acme', 'a1b2c3d4')).files.length).toBe(1);
+        expect(chats.calls.at(-1)).toMatchObject({ url: 'https://one.test' });
+        await agentChats.close('acme', 'a1b2c3d4', { forget: true });
+        expect(await agentChats.list('acme')).toEqual([]);
+        // A new one opens on the runner of now.
+        expect((await agentChats.start('acme', { id: 'b1b2c3d4', agent: 'designer' } as never)).runnerId).toBe(ids.two);
     });
 });

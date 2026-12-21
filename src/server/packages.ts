@@ -5,10 +5,10 @@
 // it says otherwise); Agentico keeps its choices and gives the runner a copy, which the runner enforces. A package runs
 // on the runner of the organization, and its outcome is an `AgentRun` like any other.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { RunnerError, type RunnerPackage, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord } from '@llmnative/runner/client';
+import { RunnerClient, RunnerError, type RunnerAgentChatFile, type RunnerAgentChatFiles, type RunnerAgentChatOptions, type RunnerChatEvent, type RunnerChatModel, type RunnerPackage, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord } from '@llmnative/runner/client';
 import { isRunSettled, type AgentRun, type AgentRunRequest, type AgentRunStatus, type AgentWrite } from '../domain/agentRun';
 import {
-    activationKey, checkPackage, GITHUB_ISSUES, GITHUB_ISSUES_AGENT, GITHUB_ISSUES_TRIGGERS, GITHUB_ISSUES_WEBHOOK, isActive, isGitHubIssues, MIGRATION_STEPS, toolLabel,
+    activationKey, checkPackage, GITHUB_ISSUES, GITHUB_ISSUES_AGENT, GITHUB_ISSUES_TRIGGERS, GITHUB_ISSUES_WEBHOOK, isActive, isGitHubIssues, MIGRATION_STEPS, PACKAGE_MAX_BYTES, toolLabel,
     type AppPackage, type GitHubIssuesConnection, type GitHubIssuesMigration, type GitHubIssuesPackage, type GitHubIssuesState, type MigrationStep, type PackageKind,
     type PackageSyncReport, type PackageView, type PackagesState, type WebhookFollowed, type WorkflowRulesPatch, type WorkflowState,
 } from '../domain/runnerPackages';
@@ -26,6 +26,29 @@ import { CLOUD_PLACE } from '../domain/projectSettings';
 export const PACKAGE_ACTIVATION = 'agentico_package_activation';
 /** How the packages of the app last went to a runner (id: the runner). */
 export const PACKAGE_SYNC = 'agentico_package_sync';
+/** CR-084: the agent chats of the organizations (id: `<app>_<namespace>_<chat>`): on which runner, with which agent. */
+export const AGENT_CHATS = 'agentico_agent_chats';
+
+/** CR-084: an agent chat as Agentico keeps it: never what it says, never a secret. */
+export interface AgentChatRecord {
+    id: string;
+    app: string;
+    namespace: string;
+    chat: string;
+    runnerId: string;
+    /** `<app>/<name>`. */
+    agent: string;
+    at: string;
+}
+
+/** CR-084: what the app gives to start an agent chat (the agent by its name in the app, or `<app>/<name>`). */
+export type AgentChatStart = Omit<RunnerAgentChatOptions, 'agent'> & { id: string; agent: string; project?: string };
+/** CR-084: a message of an agent chat. */
+export type AgentChatMessage = { text: string; model?: RunnerChatModel; answers?: Record<string, string[][]>; attachments?: Array<{ name: string; mimeType: string; base64: string }>; project?: string };
+/** CR-084: the agent chats of an organization left on the runner it worked on before (told to the app, which closes them). */
+export type AgentChatsMoved = { namespace: string; from: string; to?: string; chats: Array<{ id: string; agent: string; at: string }> };
+/** CR-084: what Agentico asks of a runner for an agent chat (`RunnerClient.chats`; a fake in the tests). */
+export type AgentChatClient = Pick<RunnerClient['chats'], 'start' | 'send' | 'stop' | 'close' | 'files' | 'file'>;
 
 /** CR-075: the packages of the app somebody took off a runner (id: the runner; `out` by `activationKey`): no sync brings them back. */
 export const PACKAGE_CHOICES = 'agentico_runner_packages';
@@ -177,6 +200,10 @@ export function createPackages(deps: {
     followWebhook?: (input: { namespace: string; workflow: string; trigger: string; url: string; by?: string }) => Promise<WebhookFollowed | undefined>;
     /** CR-078: how long the move waits for the runs of the engine of before, and how often it looks (ms). */
     migrationWait?: { maxMs: number; pollMs: number };
+    /** CR-084: the agent chats of an organization left on its runner of before (`agents.onAgentChatsMoved`). */
+    agentChatsMoved?: (moved: AgentChatsMoved) => Promise<void>;
+    /** CR-084: the chats of a runner for an agent chat, with its key and labels; by default its `RunnerClient`. */
+    agentChatClient?: (target: { url: string; key: string; headers: Record<string, string> }) => AgentChatClient;
     now?: () => Date;
     log?: (event: string, details?: Record<string, unknown>) => void;
 }) {
@@ -185,6 +212,8 @@ export function createPackages(deps: {
     const log = deps.log ?? (() => undefined);
 
     const toolLabels = new Map(deps.declared().packages.flatMap((pkg) => (pkg.kind === 'tool' && pkg.label ? [[fullNameOf(app, pkg.name), pkg.label] as const] : [])));
+    // CR-084: the agents of the sessions of the app (the runner keeps only their `chat: false`).
+    const sessionAgents = new Set(deps.declared().packages.flatMap((pkg) => (pkg.kind === 'agent' && pkg.session ? [fullNameOf(app, pkg.name)] : [])));
     let packing: Promise<{ packed: Packed[]; skipped: Array<{ name: string; reason: string }> }> | null = null;
     /** The packages of the app with their archive and digest, made once. */
     const packed = () => {
@@ -199,7 +228,13 @@ export function createPackages(deps: {
                         refused.push({ name: pkg.name, reason: problems.join('; ') });
                         continue;
                     }
-                    out.push({ pkg, fullName: fullNameOf(app, pkg.name), ...(await packPackage(pkg)) });
+                    const made = await packPackage(pkg);
+                    // CR-084: as the runner refuses it (its skills may be large).
+                    if (made.archive.byteLength > PACKAGE_MAX_BYTES) {
+                        refused.push({ name: pkg.name, reason: `${pkg.name}: ${Math.round(PACKAGE_MAX_BYTES / 1024 / 1024)} MB at most packed (${(made.archive.byteLength / 1024 / 1024).toFixed(1)} MB)` });
+                        continue;
+                    }
+                    out.push({ pkg, fullName: fullNameOf(app, pkg.name), ...made });
                 }
                 return { packed: out, skipped: refused };
             })();
@@ -732,6 +767,8 @@ export function createPackages(deps: {
         /** CR-074: what the organization switched on, given to the runners it was just put on. */
         async moved(namespace: string): Promise<void> {
             await push(namespace).catch((failure: unknown) => log('packages not given to the runner', { namespace, error: String(failure) }));
+            // CR-084: the agent chats left on the runner of before: the app closes them (with their work, when there is some).
+            await agentChatsLeft(namespace).catch((failure: unknown) => log('agent chats moved not told', { namespace, error: String(failure) }));
         },
 
         /** The packages on every runner of the app (the page MCP chooses among them): none switched on here. */
@@ -1188,6 +1225,81 @@ export function createPackages(deps: {
             return settling;
         },
 
+        /**
+         * CR-084: the agent chats of the organizations (runner 2.20): a chat of the runner with an agent of the app (its
+         * sessions: `session: true`), a repository cloned, its work area kept, its questions, its files. Opened on the
+         * runner of the background work of the organization with its key, as the organization (no person): the app
+         * decides who sees it. Never a route for the browser.
+         */
+        agentChats: {
+            /** Starts one (or opens the one there again: `resumed`); its package installed on the runner when missing. */
+            async start(namespace: string, given: AgentChatStart): Promise<{ id: string; resumed?: true; runnerId: string }> {
+                const { id, agent, project, ...options } = given;
+                if (!/^[a-f0-9]{8}$/.test(id ?? '')) throw new PackagesError('invalid', 'invalid chat id');
+                const name = agent.includes('/') ? agent : fullNameOf(app, agent);
+                const kept = await records.get<AgentChatRecord>(AGENT_CHATS, agentChatKey(namespace, id));
+                if (kept && kept.agent !== name) throw new PackagesError('conflict', 'exists');
+                const target = await agentChatTarget(namespace, kept?.runnerId, project);
+                const ask = () => target.client.start(id, { ...options, agent: name });
+                let started: { id: string; resumed?: true };
+                try {
+                    started = await ask();
+                } catch (failure) {
+                    if (!(failure instanceof RunnerError)) throw failure;
+                    if (failure.code === 'no-package' && name.startsWith(`${app}/`)) {
+                        // Not on this runner yet (kept off it, or not synced): the agent and what it needs, as a run would.
+                        await packages.install(target.runnerId, { kind: 'agent', name }, { confirm: true, by: 'agent-chat' });
+                        started = await ask();
+                    } else if (failure.code === 'not-active') {
+                        // Its copy of what is on may be behind: given again, once; never switched on here.
+                        const tenant = await fleet.tenant(namespace, target.runnerId);
+                        if (tenant) await giveActive(namespace, tenant.connection, target.runnerId);
+                        started = await ask();
+                    } else throw failure;
+                }
+                if (!kept) await records.put<AgentChatRecord>(AGENT_CHATS, { id: agentChatKey(namespace, id), app, namespace, chat: id, runnerId: target.runnerId, agent: name, at: now().toISOString() });
+                log('agent chat started', { app, namespace, chat: id, agent: name, runner: target.runnerId, ...(started.resumed ? { resumed: true } : {}) });
+                return { ...started, runnerId: target.runnerId };
+            },
+            /** A message: its events as the runner gives them (`question` among them). */
+            async *send(namespace: string, id: string, message: AgentChatMessage, signal?: AbortSignal): AsyncIterable<RunnerChatEvent> {
+                const { project, ...rest } = message;
+                const target = await agentChatTarget(namespace, (await agentChatOf(namespace, id)).runnerId, project);
+                yield* target.client.send(id, rest, signal);
+            },
+            async stop(namespace: string, id: string): Promise<boolean> {
+                return (await agentChatTarget(namespace, (await agentChatOf(namespace, id)).runnerId)).client.stop(id);
+            },
+            /** The files it wrote or changed, and one of them. */
+            async files(namespace: string, id: string): Promise<RunnerAgentChatFiles> {
+                return (await agentChatTarget(namespace, (await agentChatOf(namespace, id)).runnerId)).client.files(id);
+            },
+            async file(namespace: string, id: string, path: string): Promise<RunnerAgentChatFile> {
+                return (await agentChatTarget(namespace, (await agentChatOf(namespace, id)).runnerId)).client.file(id, path);
+            },
+            /** Closes it: its work kept on the runner for its next message, or (`forget`) taken away, and forgotten here. */
+            async close(namespace: string, id: string, options: { forget?: boolean } = {}): Promise<boolean> {
+                const record = await agentChatOf(namespace, id);
+                const target = await agentChatTarget(namespace, record.runnerId).catch((failure: unknown) => {
+                    // Its runner gone: nothing left to close there.
+                    if (options.forget && failure instanceof PackagesError) return null;
+                    throw failure;
+                });
+                const closed = target ? await target.client.close(id, options).catch((failure: unknown) => {
+                    if (options.forget && failure instanceof RunnerError && failure.status === 404) return false;
+                    throw failure;
+                }) : false;
+                if (options.forget) await records.delete(AGENT_CHATS, record.id);
+                log('agent chat closed', { app, namespace, chat: id, ...(options.forget ? { forgotten: true } : {}) });
+                return closed;
+            },
+            /** The agent chats of an organization, and whether each is still on its runner of the background work. */
+            async list(namespace: string): Promise<Array<{ id: string; agent: string; runnerId: string; at: string; moved: boolean }>> {
+                const background = (await records.get<NamespaceRecord>(NAMESPACES, namespace).catch(() => null))?.runnerId;
+                return (await agentChatsOf(namespace)).map((item) => ({ id: item.chat, agent: item.agent, runnerId: item.runnerId, at: item.at, moved: item.runnerId !== background }));
+            },
+        },
+
         /** Runs a package on the runner of the organization: its outcome as an `AgentRun`, in the activity log. */
         async run(namespace: string, given: { kind: PackageKind; name: string; request: AgentRunRequest; runnerId?: string }): Promise<AgentRun> {
             const started = Date.now();
@@ -1239,6 +1351,40 @@ export function createPackages(deps: {
             ...(request.context?.project ? { project: request.context.project } : {}),
             ...(request.runId ? { runId: request.runId.slice(0, 120) } : {}),
         };
+    }
+
+    // ── CR-084: the agent chats ──
+
+    const agentChatKey = (namespace: string, chat: string) => `${app}_${namespace}_${chat}`;
+    async function agentChatsOf(namespace: string): Promise<AgentChatRecord[]> {
+        return (await records.list<AgentChatRecord>(AGENT_CHATS)).filter((item) => item.app === app && item.namespace === namespace);
+    }
+    async function agentChatOf(namespace: string, chat: string): Promise<AgentChatRecord> {
+        const record = await records.get<AgentChatRecord>(AGENT_CHATS, agentChatKey(namespace, chat));
+        if (!record) throw new PackagesError('not-found', 'no-chat');
+        return record;
+    }
+    /** The runner of an agent chat with the key of the organization: the one it is on, or the one of the background work. */
+    async function agentChatTarget(namespace: string, runnerId?: string, project?: string): Promise<{ runnerId: string; client: AgentChatClient }> {
+        const target = await fleet.route(namespace, runnerId ? { runnerId } : {});
+        if (!target) throw noRunner();
+        // A chat stays on its runner: one no longer usable is not another's to answer.
+        if (runnerId && target.runnerId !== runnerId) throw new PackagesError('conflict', 'moved');
+        const headers: Record<string, string> = { 'x-runner-app': app, ...(project ? { 'x-runner-project': project.slice(0, 120) } : {}) };
+        const client = deps.agentChatClient ? deps.agentChatClient({ url: target.url, key: target.key, headers }) : new RunnerClient({ url: target.url, key: target.key, headers: () => headers }).chats;
+        return { runnerId: target.runnerId, client };
+    }
+    /** CR-084: the agent chats of an organization not on its runner of the background work now, told to the app. */
+    async function agentChatsLeft(namespace: string) {
+        if (!deps.agentChatsMoved) return;
+        const background = (await records.get<NamespaceRecord>(NAMESPACES, namespace).catch(() => null))?.runnerId;
+        const left = (await agentChatsOf(namespace)).filter((item) => item.runnerId !== background);
+        const byRunner = new Map<string, AgentChatRecord[]>();
+        for (const item of left) byRunner.set(item.runnerId, [...(byRunner.get(item.runnerId) ?? []), item]);
+        for (const [from, chats] of byRunner) {
+            await deps.agentChatsMoved({ namespace, from, ...(background ? { to: background } : {}), chats: chats.map((item) => ({ id: item.chat, agent: item.agent, at: item.at })) });
+            log('agent chats moved told', { app, namespace, from, chats: chats.length });
+        }
     }
 
     async function choicesOf(namespace: string): Promise<Record<string, boolean>> {
@@ -1778,7 +1924,7 @@ export function createPackages(deps: {
             };
         }
         if (pkg.kind === 'workflow') return { ...base, writes: false, runtime: pkg.runtime, agents: pkg.agents.map(full), ...(pkg.tools?.length ? { tools: pkg.tools.map(full) } : {}), triggers: pkg.triggers.map(({ description: _d, ...trigger }) => trigger), ...(pkg.config?.length ? { config: pkg.config } : {}), ...workflowExtras(pkg.hooks, pkg.rules) };
-        if (pkg.kind === 'agent') return { ...base, writes: false, commands: pkg.commands.map(({ instruction: _i, ...command }) => command), ...(pkg.defaults ? { defaults: pkg.defaults } : {}), ...(pkg.execution === 'harness' ? { execution: 'harness' as const } : {}), ...(pkg.tools?.length ? { tools: pkg.tools.map(full) } : {}), ...(pkg.chat === false ? { chat: false as const } : {}) };
+        if (pkg.kind === 'agent') return { ...base, writes: false, commands: pkg.commands.map(({ instruction: _i, ...command }) => command), ...(pkg.defaults ? { defaults: pkg.defaults } : {}), ...(pkg.execution === 'harness' ? { execution: 'harness' as const } : {}), ...(pkg.tools?.length ? { tools: pkg.tools.map(full) } : {}), ...(pkg.chat === false || pkg.session ? { chat: false as const } : {}), ...(pkg.session ? { session: true as const } : {}) };
         return { ...base, writes: pkg.effect === 'write', runtime: pkg.runtime, inputSchema: pkg.inputSchema, outputSchema: pkg.outputSchema, ...(pkg.config?.length ? { config: pkg.config } : {}) };
     }
 
@@ -1799,7 +1945,7 @@ export function createPackages(deps: {
             return { ...base, writes: false, runtime: manifest.runtime, agents: manifest.agents.map(full), ...(manifest.tools.length ? { tools: manifest.tools.map(full) } : {}), triggers: manifest.triggers, ...(manifest.config.length ? { config: manifest.config } : {}), ...workflowExtras(manifest.hooks, manifest.rules), ...typed };
         }
         if (manifest.kind === 'agent') {
-            return { ...base, writes: false, commands: manifest.commands.map(({ instruction: _i, ...command }) => command) as PackageView['commands'], ...((manifest as { defaults?: PackageView['defaults'] }).defaults ? { defaults: (manifest as { defaults?: PackageView['defaults'] }).defaults! } : {}), ...(manifest.execution === 'harness' ? { execution: 'harness' as const } : {}), tools: manifest.tools.map((tool) => (tool.includes('/') ? tool : `${item.owner}/${tool}`)), ...((manifest as { chat?: boolean }).chat === false ? { chat: false as const } : {}) };
+            return { ...base, writes: false, commands: manifest.commands.map(({ instruction: _i, ...command }) => command) as PackageView['commands'], ...((manifest as { defaults?: PackageView['defaults'] }).defaults ? { defaults: (manifest as { defaults?: PackageView['defaults'] }).defaults! } : {}), ...(manifest.execution === 'harness' ? { execution: 'harness' as const } : {}), tools: manifest.tools.map((tool) => (tool.includes('/') ? tool : `${item.owner}/${tool}`)), ...((manifest as { chat?: boolean }).chat === false ? { chat: false as const } : {}), ...(item.owner === app && sessionAgents.has(item.name) ? { session: true as const } : {}) };
         }
         return { ...base, writes: manifest.effect === 'write', runtime: manifest.runtime, inputSchema: manifest.inputSchema as PackageView['inputSchema'], outputSchema: manifest.outputSchema as PackageView['outputSchema'], ...(manifest.config.length ? { config: manifest.config } : {}) };
     }

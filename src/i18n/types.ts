@@ -817,6 +817,8 @@ export interface AgenticoDict {
     agentsAlwaysActive: string;
     agentsWhereMenu: string;
     agentsWhereWorkflow: string;
+    /** CR-084: an agent of the sessions of the app (an agent chat of the runner the app opens). */
+    agentsWhereSessions: string;
     agentsWhereOff: string;
     workflowColProjects: string;
     workflowNoProjects: string;

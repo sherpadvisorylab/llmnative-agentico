@@ -321,7 +321,7 @@ function engineAgents(state: PackagesState | null): Set<string> {
     if (!state?.workflows) return new Set();
     const engines = new Set(state.workflows.map((workflow) => workflow.engine));
     // Before the organization has any workflow too: its agent is for workflows only (`chat: false`).
-    const alone = new Set(state.packages.filter((pkg) => pkg.own && pkg.chat === false).map((pkg) => pkg.name));
+    const alone = new Set(state.packages.filter((pkg) => pkg.own && pkg.chat === false && !pkg.session).map((pkg) => pkg.name));
     return new Set(state.packages.filter((pkg) => pkg.kind === 'workflow' && pkg.own).flatMap((pkg) => (pkg.agents ?? []).filter((name) => engines.has(pkg.name) || alone.has(name))));
 }
 
@@ -391,6 +391,8 @@ export function AgenticoSubagentsSettings({ onStack, onOpenRunner, onOpenTool }:
         .map((rule) => (rule === FALLBACK_RULE_ID ? t.routingFallbackLabel : state.pages.find((item) => item.id === rule)?.label ?? rule));
     const whereOf = ({ subagent, pkg }: AgentRow) => {
         if (subagent) return subagent.onlyWhenAnchored ? t.routingOnlyAnchored : rulesOf(subagent.id).join(', ') || t.routingNowhere;
+        // CR-084: an agent of the sessions of the app is no agent of a workflow either.
+        if (pkg!.session) return t.agentsWhereSessions;
         if (pkg!.chat === false) return t.agentsWhereWorkflow;
         if (!pkg!.active || pkg!.status !== 'ready') return t.agentsWhereOff;
         return [t.agentsWhereMenu, ...rulesOf(chatPackageId(pkg!.name))].join(', ');
