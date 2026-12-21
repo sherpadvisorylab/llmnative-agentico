@@ -90,16 +90,21 @@ export const toolLines = (names: readonly string[], packages: readonly PackageVi
 });
 
 /** The workflows: those the app declares, and those on the runner; nothing without packages (an app without runner 2.7). */
-export function AgenticoWorkflowsSettings({ onStack, onOpenRunner }: {
+export function AgenticoWorkflowsSettings({ onStack, onOpenRunner, openWorkflow, onWorkflowOpened }: {
     onStack?: (open: boolean) => void;
     /** CR-075: opens the sheet of a runner. */
     onOpenRunner?: (id: string) => void;
+    /**
+     * CR-082: a workflow to open at once (`#agentico/workflows/<id>`): the id the app declares it with, or the name of a
+     * package workflow the app does not declare. One nobody sees here opens nothing: the tab stays as it is.
+     */
+    openWorkflow?: string;
+    onWorkflowOpened?: () => void;
 }) {
     const t = useAgenticoI18n();
     const { client, state, setState, error, reload, installed } = usePackages();
     const [editing, setEditing] = useState<string | null>(null);
     const open = (name: string | null) => { setEditing(name); onStack?.(name !== null); };
-    if (!client) return null;
     // CR-076: the workflows the app declares, in place of the package that runs them (its engine).
     const declared = state?.workflows ?? [];
     // CR-078: nor its own package before its organization moves, nor the engine it ran on after.
@@ -111,6 +116,15 @@ export function AgenticoWorkflowsSettings({ onStack, onOpenRunner }: {
         }),
         ...packages.map((pkg) => ({ key: pkg.name, label: pkg.label, description: pkg.description, pkg })),
     ];
+    // CR-082: the sheet of the workflow the link names, once the workflows are known; an id nobody sees here: only the tab.
+    const wanted = openWorkflow && state ? rows.find((row) => (row.workflow ? row.workflow.id === openWorkflow : row.key === openWorkflow)) ?? null : undefined;
+    useEffect(() => {
+        if (wanted === undefined) return;
+        if (wanted) open(wanted.key);
+        onWorkflowOpened?.();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [wanted === undefined ? undefined : wanted?.key ?? null]);
+    if (!client) return null;
     if (!error && !state) return null;
     const onOf = (pkg: PackageView) => installed?.installed[activationKey(pkg.kind, pkg.name)] ?? [];
     const current = rows.find((row) => row.key === editing);

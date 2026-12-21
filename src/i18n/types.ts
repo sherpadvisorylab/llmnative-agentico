@@ -458,11 +458,12 @@ export interface AgenticoDict {
     runnerWorkersEmpty: string;
     runnerWorkersSuggested: string;
     runnerWorkersSuggest: string;
-    runnerWorkersSave: string;
-    runnerWorkersSaved: string;
     runnerWorkersReset: string;
     runnerWorkersTooOld: string;
     runnerWorkersInvalid: string;
+    runnerWorkersCountInvalid: string;
+    runnerWorkersMemoryInvalid: string;
+    runnerWorkersCpusInvalid: string;
     runnerDisconnectTitle: string;
     runnerDisconnectUsed: string;
     runnerDisconnectFree: string;

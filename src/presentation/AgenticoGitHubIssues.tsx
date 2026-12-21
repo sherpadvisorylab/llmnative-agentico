@@ -132,14 +132,15 @@ export function AgenticoGitHubIssues({ t, onChanged }: { t: AgenticoDict; onChan
                         {!state.connections.github.complete && state.moved && <Alert variant="warning">{t.githubIssuesConnectionMissing}</Alert>}
                         <div className="flex flex-col gap-1" data-section="github-issues-webhook">
                             <span className="text-sm font-medium">{t.githubIssuesWebhook}</span>
-                            <div className="flex flex-wrap items-center gap-2">
-                                {state.webhook ? (
-                                    <>
-                                        <code className="break-all text-xs">{state.webhook.url ?? state.webhook.path}</code>
-                                        <CopyButton text={state.webhook.url ?? state.webhook.path} label={t.mcpCopy} copiedLabel={t.mcpCopied} />
-                                    </>
-                                ) : <span className="text-xs text-muted-foreground">{t.githubIssuesWebhookNone}</span>}
-                                <LoadingButton variant="outline-secondary" label={t.githubIssuesRotate} onClick={rotate} />
+                            {/* CR-082: the address, and on its line the two things done with it, as icons (their text as tooltip). */}
+                            <div className="flex items-center gap-2">
+                                {state.webhook
+                                    ? <code className="min-w-0 flex-1 break-all text-xs">{state.webhook.url ?? state.webhook.path}</code>
+                                    : <span className="min-w-0 flex-1 text-xs text-muted-foreground">{t.githubIssuesWebhookNone}</span>}
+                                <div className="flex shrink-0 items-center gap-1">
+                                    {state.webhook && <CopyButton iconOnly text={state.webhook.url ?? state.webhook.path} label={t.mcpCopy} copiedLabel={t.mcpCopied} />}
+                                    <LoadingButton variant="outline-secondary" icon="refresh-cw" ariaLabel={t.githubIssuesRotate} title={t.githubIssuesRotate} onClick={rotate} />
+                                </div>
                             </div>
                             <p className="text-xs text-muted-foreground">{t.githubIssuesWebhookHelp}</p>
                         </div>
