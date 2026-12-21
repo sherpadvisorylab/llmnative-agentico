@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `<AgenticoWorkers value>`: the value of `useAgenticoWorkers` of the host, for a page that reads the turns too
+  (Playbook #61): one stream for both, none of the component's own.
+
 ## [0.97.0] - 2026-12-21
 
 ### Added

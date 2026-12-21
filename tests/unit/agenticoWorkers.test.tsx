@@ -86,6 +86,17 @@ describe('the workers of an organization', () => {
         }
     });
 
+    it('with the value of the host: its boxes, no stream of its own', async () => {
+        const { backend, counts } = feed();
+        const value = { state: { runners: [{ id: 'r1', name: 'One', slots: 2 }], turns: [turn()] }, offline: false, seen: new Map([['t1', turn()]]) };
+        const view = render(<I18nProvider><AgenticoWorkers backend={backend} value={value} /></I18nProvider>);
+        expect(view.container.querySelectorAll('[data-worker]')).toHaveLength(2);
+        expect(screen.getByText('architect')).toBeTruthy();
+        await new Promise((done) => setTimeout(done, 20));
+        expect(counts.opened).toBe(0);
+        view.unmount();
+    });
+
     it('nothing without a stream', () => {
         const view = render(<I18nProvider><AgenticoWorkers backend={{ activity: {} } as unknown as AgenticoBackend} /></I18nProvider>);
         expect(view.container.innerHTML).toBe('');
