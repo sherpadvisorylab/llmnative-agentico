@@ -89,13 +89,13 @@
 | [CR-081](https://github.com/sherpadvisorylab/llmnative-agentico/issues/77) | Una riga dell'activity chiusa che resta in coda e occupa un worker | Media | CR-056, CR-080 | ✅ rilasciata (0.97.2) |
 | [CR-082](https://github.com/sherpadvisorylab/llmnative-agentico/issues/79) | Un link alla scheda di un workflow, un solo Salva nella scheda del runner e le icone dell'indirizzo del webhook | Bassa | CR-037, CR-075, CR-076, CR-078 | ✅ rilasciata (0.98.0) |
 | [CR-083](https://github.com/sherpadvisorylab/llmnative-agentico/issues/81) | Gli avvisi del riquadro GitHub issues: la migrazione fatta in una riga, gli eventi non smistati già visti | Bassa | CR-078, CR-079, CR-082 | ✅ rilasciata (0.99.0) |
-| [CR-084](https://github.com/sherpadvisorylab/llmnative-agentico/issues/83) | I kit di Playbook come agenti delle sessioni: skill di più file e chat d'agente dal server | Alta | CR-056, CR-060, CR-074 | 🟡 implementata |
+| [CR-084](https://github.com/sherpadvisorylab/llmnative-agentico/issues/83) | I kit di Playbook come agenti delle sessioni: skill di più file e chat d'agente dal server | Alta | CR-056, CR-060, CR-074 | ✅ rilasciata (0.100.0) |
 
 ---
 
 ## CR-084 — I kit di Playbook come agenti delle sessioni: skill di più file e chat d'agente dal server
 
-**Stato:** 🟡 implementata · Issue #83
+**Stato:** ✅ rilasciata il 22/12/2026 (0.100.0) · Issue #83 · PR #84
 **Origine:** Playbook #74, secondo tempo: una sessione di progettazione diventa una chat d'agente del runner (2.20).
 
 - Skill come cartelle di file (`SKILL.md` obbligatorio, script, template, binari) e `skillsFiles` per i file accanto

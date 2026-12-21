@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.100.0] - 2026-12-22
+
 ### Added
 
 - CR-084: the skills of an agent package can be folders of many files: `skills: { <name>: '<SKILL.md>' | { 'SKILL.md',
