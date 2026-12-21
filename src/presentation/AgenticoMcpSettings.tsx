@@ -73,9 +73,10 @@ async function copy(text: string): Promise<boolean> {
     }
 }
 
-export function CopyButton({ text, label, copiedLabel, variant = 'outline-secondary' }: { text: string; label: string; copiedLabel: string; variant?: 'outline-secondary' | 'primary' }) {
+export function CopyButton({ text, label, copiedLabel, variant = 'outline-secondary', iconOnly = false }: { text: string; label: string; copiedLabel: string; variant?: 'outline-secondary' | 'primary'; /** CR-082: the icon alone, the text as its tooltip and name. */ iconOnly?: boolean }) {
     const [copied, setCopied] = useState(false);
-    return <ActionButton icon={copied ? 'check' : 'copy'} variant={variant} label={copied ? copiedLabel : label} onClick={async () => { setCopied(await copy(text)); }} />;
+    const shown = copied ? copiedLabel : label;
+    return <ActionButton icon={copied ? 'check' : 'copy'} variant={variant} {...(iconOnly ? { ariaLabel: shown, title: shown } : { label: shown })} onClick={async () => { setCopied(await copy(text)); }} />;
 }
 
 /**

@@ -75,6 +75,7 @@ export function AgenticoSettingsModal() {
     const { updates, reload: reloadUpdates } = useAgenticoUpdates(isOpen ? backend : undefined, me);
     const [runnerToOpen, setRunnerToOpen] = useState<string | undefined>(undefined);
     const [toolToOpen, setToolToOpen] = useState<string | undefined>(undefined);
+    const [workflowToOpen, setWorkflowToOpen] = useState<string | undefined>(undefined);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -83,6 +84,8 @@ export function AgenticoSettingsModal() {
         setActive(wanted === 'guidelines' ? 'reviews' : wanted);
         // CR-075: `#agentico/connections/<runner>` opens its sheet.
         if (wanted === 'connections' && target) setRunnerToOpen(target);
+        // CR-082: `#agentico/workflows/<id>` opens the sheet of that workflow.
+        if (wanted === 'workflows' && target) setWorkflowToOpen(target);
         setTurn((value) => value + 1);
     }, [isOpen, wanted, target]);
     useEffect(() => {
@@ -173,7 +176,7 @@ export function AgenticoSettingsModal() {
         { id: 'subagents', label: t.settingsSubagents, node: <AgenticoSubagentsSettings onStack={setStacked} onOpenRunner={openRunner} onOpenTool={openTool} /> },
         { id: 'tools', label: t.settingsTools, node: <AgenticoToolsSettings onStack={setStacked} onOpenRunner={openRunner} {...(toolToOpen ? { openTool: toolToOpen } : {})} onToolOpened={() => setToolToOpen(undefined)} /> },
         // CR-057: the workflows of the app and of the runner (when the server of Agentico has the packages).
-        ...(backend?.packages ? [{ id: 'workflows' as const, label: t.settingsWorkflows, node: <AgenticoWorkflowsSettings onStack={setStacked} onOpenRunner={openRunner} /> }] : []),
+        ...(backend?.packages ? [{ id: 'workflows' as const, label: t.settingsWorkflows, node: <AgenticoWorkflowsSettings onStack={setStacked} onOpenRunner={openRunner} {...(workflowToOpen ? { openWorkflow: workflowToOpen } : {})} onWorkflowOpened={() => setWorkflowToOpen(undefined)} /> }] : []),
         { id: 'pages', label: t.settingsPages, node: <AgenticoPagesSettings onStack={setStacked} /> },
         // CR-052: the MCP server of the app and who reaches it.
         ...(backend?.mcpAccess ? [{ id: 'mcp' as const, label: t.settingsMcp, node: <AgenticoMcpSettings onStack={setStacked} /> }] : []),

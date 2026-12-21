@@ -26,7 +26,7 @@ import {
 import type { AIConnectionsProps } from '@llmnative/react';
 import { AgenticoKeySpend } from './AgenticoKeySpend';
 import { AgenticoRunnerPackages } from './AgenticoRunnerPackages';
-import { AgenticoRunnerWorkers } from './AgenticoRunnerWorkers';
+import { AgenticoRunnerWorkers, type RunnerWorkersDraft } from './AgenticoRunnerWorkers';
 import { RUNNER_KEY_PROVIDERS, type RunnerProvider, type RunnerStatus } from '@llmnative/runner/client';
 
 /** CR-040: what a person and a workspace connect on a runner: the subscriptions, then the keys by use. */
@@ -529,7 +529,10 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
     const urlChanged = url.trim().replace(/\/+$/, '') !== runner.url;
     const pickedBefore = initial ? `${initial.provider}::${initial.model}` : undefined;
     const defaultChanged = Boolean(runnerDefault) && ((pick.model ?? undefined) !== pickedBefore || (pick.reasoning ?? undefined) !== (initial?.reasoning ?? undefined));
-    const dirty = name.trim() !== nameBefore || urlChanged || defaultChanged;
+    // CR-082: the workers too, saved with the rest; a value the runner would refuse keeps Save off.
+    const [workers, setWorkers] = useState<RunnerWorkersDraft | null>(null);
+    const dirty = name.trim() !== nameBefore || urlChanged || defaultChanged || !!workers?.dirty;
+    const blocked = !!workers?.dirty && !workers.valid;
     const [urlCheck, setUrlCheck] = useState<{ ok: boolean; text: string } | null>(null);
     const checkUrl = async () => {
         try {
@@ -543,7 +546,17 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
 
     const save = async () => {
         setError(null);
+        if (blocked) return false;
         try {
+            // The workers first, on the address the runner answers on now.
+            if (workers?.dirty) {
+                try {
+                    await backend.runnerLimits.set(runner.id, workers.patch);
+                } catch (failure) {
+                    setError(reason(failure) === 'invalid' ? t.runnerWorkersInvalid : reason(failure));
+                    return false;
+                }
+            }
             const nextUrl = url.trim().replace(/\/+$/, '');
             if (nextUrl && nextUrl !== runner.url) {
                 try {
@@ -586,7 +599,7 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
             onClose={onClose}
             footer={(
                 <>
-                    <LoadingButton variant="primary" label={t.settingsSave} disabled={!dirty} onClick={async () => { await save(); }} />
+                    <LoadingButton variant="primary" label={t.settingsSave} disabled={!dirty || blocked} onClick={async () => { await save(); }} />
                     <ActionButton variant="link" label={t.cancelEdit} onClick={onClose} />
                 </>
             )}
@@ -628,7 +641,7 @@ function RunnerModal({ backend, runner, platform, projects, runnerDefault, onClo
                     </div>
                 )}
                 {/* #44 (runner 2.14): the workers of the machine, for whoever administers the runner (its sheet is theirs only). */}
-                {status && !running && !asking && <AgenticoRunnerWorkers backend={backend} runnerId={runner.id} machine={status.machine} />}
+                {status && !running && !asking && <AgenticoRunnerWorkers backend={backend} runnerId={runner.id} machine={status.machine} onChange={setWorkers} />}
                 {/* CR-075: what is installed on it; also when it does not answer, which the section says. */}
                 {!running && !asking && <AgenticoRunnerPackages backend={backend} runnerId={runner.id} />}
                 {(running || asking) && update && <Alert variant="info">{interpolate(t.runnerUpdating, { from: update.from, to: update.to })}</Alert>}

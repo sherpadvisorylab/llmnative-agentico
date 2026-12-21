@@ -246,22 +246,33 @@ describe('the settings on the server of Agentico', () => {
         expect(within(sheet).getByText('Suggested by the machine: 2 workers of 3g and 2.5 cores.')).toBeInTheDocument();
         expect((sheet.querySelector('input[name="agentMemory"]') as HTMLInputElement).value).toBe('2g');
         expect(within(sheet).getByText('from the environment of the runner')).toBeInTheDocument();
-        expect(within(sheet).getByRole('button', { name: 'Save the workers' })).toBeDisabled();
+        // CR-082: no Save of their own; the Save of the sheet, off while nothing changed.
+        expect(within(sheet).queryByRole('button', { name: 'Save the workers' })).toBeNull();
+        const saveOf = (where: HTMLElement) => within(where).getByRole('button', { name: 'Save' });
+        expect(saveOf(sheet)).toBeDisabled();
         fireEvent.click(within(sheet).getByRole('button', { name: 'Use the suggested values' }));
         await waitFor(() => expect((sheet.querySelector('input[name="maxRuns"]') as HTMLInputElement).value).toBe('2'));
-        fireEvent.click(within(sheet).getByRole('button', { name: 'Save the workers' }));
-        expect(await within(sheet).findByText('Saved: they hold from the next agent, without restarting the runner.')).toBeInTheDocument();
-        expect(patches).toEqual([{ maxRuns: 2, agentMemory: '3g', agentCpus: 2.5 }]);
-        // A wrong value is not sent.
-        fireEvent.change(sheet.querySelector('input[name="agentMemory"]')!, { target: { value: '3 GB' } });
-        expect(await within(sheet).findByText(/Check the values/)).toBeInTheDocument();
-        expect(within(sheet).getByRole('button', { name: 'Save the workers' })).toBeDisabled();
-        // Back to the environment: every field null.
-        fireEvent.click(within(sheet).getByRole('button', { name: 'Back to the environment' }));
+        expect(patches).toEqual([]);
+        await waitFor(() => expect(saveOf(sheet)).toBeEnabled());
+        fireEvent.click(saveOf(sheet));
+        await waitFor(() => expect(patches).toEqual([{ maxRuns: 2, agentMemory: '3g', agentCpus: 2.5 }]));
+        await waitFor(() => expect(screen.queryByRole('dialog', { name: /Runner · Runner/ })).toBeNull());
+        // Again: a wrong value stops the Save, with its error on the field.
+        fireEvent.click(await within(dialog).findByRole('button', { name: /Runner · Runner/ }));
+        const again = await screen.findByRole('dialog', { name: /Runner · Runner/ });
+        await waitFor(() => expect((again.querySelector('input[name="agentMemory"]') as HTMLInputElement).value).toBe('3g'));
+        fireEvent.change(again.querySelector('input[name="agentMemory"]')!, { target: { value: '3 GB' } });
+
+        expect(await within(again).findByText('Memory: a number with m or g (512m, 3g).')).toBeInTheDocument();
+        expect(saveOf(again)).toBeDisabled();
+        // Back to the environment: the fields empty, every field null once saved.
+        fireEvent.click(within(again).getByRole('button', { name: 'Back to the environment' }));
+        await waitFor(() => expect((again.querySelector('input[name="agentMemory"]') as HTMLInputElement).value).toBe(''));
+        expect(patches).toHaveLength(1);
+        await waitFor(() => expect(saveOf(again)).toBeEnabled());
+        fireEvent.click(saveOf(again));
         await waitFor(() => expect(patches).toHaveLength(2));
         expect(patches[1]).toEqual({ maxRuns: null, agentMemory: null, agentCpus: null });
-        await waitFor(() => expect((sheet.querySelector('input[name="agentMemory"]') as HTMLInputElement).value).toBe('2g'));
-        expect(within(sheet).queryByRole('button', { name: 'Back to the environment' })).toBeNull();
     });
 
     it('#44: a runner before 2.14 says it is to be updated; the admin of an organization that does not own it neither reads nor sets them', async () => {

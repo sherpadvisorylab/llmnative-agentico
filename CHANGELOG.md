@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CR-082: `#agentico/workflows/<id>` and `useAgenticoSettings().open('workflows', id)` open the sheet of that
+  workflow (the id the app declares, or the name of a package workflow it does not declare). An id the person does
+  not see there opens only the tab. `AgenticoWorkflowsSettings` takes `openWorkflow` and `onWorkflowOpened`.
+
+### Changed
+
+- CR-082: the sheet of a runner has one Save. The workers (count, memory, cores per worker) are saved with it, no
+  more "Save the workers". "Use the suggested values" and "Back to the environment" only change the fields. A value
+  the runner would refuse keeps Save off, with what is wrong under its field.
+- CR-082: in the GitHub issues box, Copy and New address are icons on the line of the webhook address, their text
+  as tooltip and accessible name. `CopyButton` takes `iconOnly`.
+
 ## [0.97.2] - 2026-12-21
 
 ### Fixed

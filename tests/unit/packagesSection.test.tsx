@@ -456,6 +456,20 @@ describe('CR-076: one table and one sheet, the workflows of the app', () => {
         await waitFor(() => expect(client.setWorkflow).toHaveBeenCalledWith('delivery', false, false));
         expect(client.setActive).not.toHaveBeenCalled();
     });
+
+    it('CR-082: a link opens the sheet of the workflow it names; an id nobody sees here opens only the tab', async () => {
+        const { backend } = declared();
+        const opened = vi.fn();
+        const { unmount } = render(<AgenticoWorkflowsSettings openWorkflow="delivery" onWorkflowOpened={opened} />, { wrapper: wrap(backend) });
+        expect(await screen.findByRole('dialog', { name: 'Software delivery' })).toBeTruthy();
+        expect(opened).toHaveBeenCalledTimes(1);
+        unmount();
+        const unknown = vi.fn();
+        render(<AgenticoWorkflowsSettings openWorkflow="nobody" onWorkflowOpened={unknown} />, { wrapper: wrap(declared().backend) });
+        await screen.findByText('Software delivery');
+        await waitFor(() => expect(unknown).toHaveBeenCalledTimes(1));
+        expect(screen.queryByRole('dialog')).toBeNull();
+    });
 });
 
 describe('CR-078: the workflows on GitHub issues', () => {
@@ -507,6 +521,13 @@ describe('CR-078: the workflows on GitHub issues', () => {
         // Its own package is not a row of its own before the move.
         expect(screen.getAllByText('Software delivery').length).toBeGreaterThan(0);
         expect(rowsOf().length).toBe(1);
+        // CR-082: Copy and New address on the line of the address, icons with their text as tooltip.
+        const line = panel.querySelector('[data-section="github-issues-webhook"] code')!.parentElement!;
+        for (const name of ['Copy', 'New address']) {
+            const button = within(line).getByRole('button', { name });
+            expect(button.getAttribute('title')).toBe(name);
+            expect(button.textContent?.trim()).toBe('');
+        }
         fireEvent.click(within(panel).getByRole('button', { name: 'New address' }));
         await waitFor(() => expect(client.rotateGitHubIssuesWebhook).toHaveBeenCalled());
         expect(await within(panel).findByText(/the source of the events now sends them there/)).toBeTruthy();
