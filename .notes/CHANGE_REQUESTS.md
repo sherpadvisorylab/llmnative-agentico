@@ -88,13 +88,13 @@
 | [CR-080](https://github.com/sherpadvisorylab/llmnative-agentico/issues/74) | I worker di un'organizzazione in tempo reale: stream, hook e componente | Media | CR-068, CR-078 | ✅ rilasciata (0.97.0) |
 | [CR-081](https://github.com/sherpadvisorylab/llmnative-agentico/issues/77) | Una riga dell'activity chiusa che resta in coda e occupa un worker | Media | CR-056, CR-080 | ✅ rilasciata (0.97.2) |
 | [CR-082](https://github.com/sherpadvisorylab/llmnative-agentico/issues/79) | Un link alla scheda di un workflow, un solo Salva nella scheda del runner e le icone dell'indirizzo del webhook | Bassa | CR-037, CR-075, CR-076, CR-078 | ✅ rilasciata (0.98.0) |
-| [CR-083](https://github.com/sherpadvisorylab/llmnative-agentico/issues/81) | Gli avvisi del riquadro GitHub issues: la migrazione fatta in una riga, gli eventi non smistati già visti | Bassa | CR-078, CR-079, CR-082 | 🔄 in corso |
+| [CR-083](https://github.com/sherpadvisorylab/llmnative-agentico/issues/81) | Gli avvisi del riquadro GitHub issues: la migrazione fatta in una riga, gli eventi non smistati già visti | Bassa | CR-078, CR-079, CR-082 | ✅ rilasciata (0.99.0) |
 
 ---
 
 ## CR-083 — Gli avvisi del riquadro GitHub issues: la migrazione fatta in una riga, gli eventi visti
 
-**Stato:** 🔄 in corso · Issue #81
+**Stato:** ✅ rilasciata il 21/12/2026 (0.99.0) · Issue #81 · PR #82
 **Origine:** a migrazione finita per tutte le organizzazioni (Playbook #59) il riquadro resta pieno di avvisi che non chiedono più niente.
 
 - I conteggi visti stanno nel record delle migrazioni dell'organizzazione (`agentico_github_issues_moves`, campo
