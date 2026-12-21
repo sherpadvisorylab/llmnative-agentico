@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- CR-081: a row of the activity log a write missed no longer stays in line, holding a worker of `AgenticoWorkers`
+  long after its run ended (seen on Windows: `EPERM` renaming `records.json.tmp`, the file held a moment by
+  another program).
+  - The file stores try the rename again for a moment on `EPERM`, `EACCES` and `EBUSY`.
+  - A run whose row was not written is marked (`rowPending`) and written at the next read of the runner, from the
+    run as the runner keeps it (or with the state Agentico kept, when the runner no longer has it).
+  - Once since the start of the server, a row still in line or at work whose run ended is put right the same way: the
+    rows left wrong before this version mend by themselves.
+  - A row with its outcome never goes back to `queued` or `running`.
+  - The runs of an organization are read again one read at a time: who asks meanwhile waits for it.
+
 ## [0.97.1] - 2026-12-21
 
 ### Added

@@ -14,7 +14,8 @@ import {
 } from '../domain/runnerPackages';
 import { neededBy, samePackage, uninstallPlan, withNeeds, type MissingPackages, type PackageInstalledOn, type PackageRef, type PackagesInstalled, type PackageUsers, type RunnerPackageItem, type RunnerPackagesState } from '../domain/runnerInstalled';
 import { objectOf, runsOwn, switchedWorkflows, workflowsOff, type AppWorkflow, type AppWorkflows, type AppWorkflowView } from '../domain/appWorkflows';
-import type { AgentActivityLog } from './activity';
+import type { AgentActivity } from '../domain/agentActivity';
+import { ACTIVITY, type AgentActivityLog } from './activity';
 import { packPackage } from './packing';
 import type { AgenticoRecords, AgenticoSecrets } from './ports';
 import { NAMESPACES, type Fleet, type NamespaceRecord, type RunnerConnection, type RunnerViewer } from './runners';
@@ -51,6 +52,8 @@ export const WORKFLOW_FAILURES = 'agentico_workflow_failures';
 
 /** CR-057: until when the runs of the workflows of an organization on a runner were read (id: `<namespace>|<runner>`). */
 export const WORKFLOW_SYNC = 'agentico_workflow_sync';
+/** CR-081: the rows a read writes again at most. */
+const REPAIR_BATCH = 20;
 /** CR-057: the secret a runner signs its notifications to the app with. */
 export const notifySecret = (app: string, runnerId: string) => `runner/${runnerId}/notify/${app}`;
 /** CR-057: how old a notification may be (its timestamp), seconds. */
@@ -88,6 +91,8 @@ export interface PackageLaunch {
     awaitingApply?: boolean;
     /** CR-059: it failed: the failures in a row of its object, and how many the workflow takes before `onError`. */
     failures?: { count: number; of: number };
+    /** CR-081: its state is not on its row of the activity log yet (the write failed): written at the next read. */
+    rowPending?: boolean;
 }
 
 /** CR-056: what a stream of a run gives: an event of the runner as it is, then the outcome as Agentico says it. */
@@ -990,35 +995,15 @@ export function createPackages(deps: {
          * may have been told: no public address, a notification lost). At most once a minute; never throws.
          */
         async resync(namespace: string, force = false): Promise<void> {
+            // CR-081: one read at a time for an organization; who asks meanwhile waits for it.
+            const going = resyncing.get(namespace);
+            if (going) return going;
             const last = resyncAt.get(namespace) ?? 0;
             if (!force && now().getTime() - last < RESYNC_MS) return;
             resyncAt.set(namespace, now().getTime());
-            try {
-                const tenant = await fleet.tenant(namespace).catch(() => null);
-                if (!tenant?.connection.runs) return;
-                const key = `${namespace}|${tenant.runner.id}`;
-                const kept = await records.get<{ id: string; since: string }>(WORKFLOW_SYNC, key);
-                const since = kept?.since ?? new Date(now().getTime() - 86_400_000).toISOString();
-                const started = now();
-                const listed = await withTenant(namespace, (runner) => runner.runs!({ origin: 'workflow', since, limit: 500 }));
-                const pending = new Map<string, Set<string>>();
-                for (const record of listed) {
-                    const flow = record.origin?.workflow;
-                    let waiting: boolean | undefined;
-                    if (flow && (record.status === 'ok' || record.status === 'below-threshold') && tenant.connection.tenantWorkflow) {
-                        if (!pending.has(flow)) {
-                            const view = await withTenant(namespace, (runner) => runner.tenantWorkflow!(flow)).catch(() => null);
-                            pending.set(flow, new Set(view?.pendingApplies.map((item) => item.runId) ?? []));
-                        }
-                        waiting = pending.get(flow)!.has(record.runId);
-                    }
-                    await trackRun(namespace, tenant.runner.id, record, waiting).catch(() => undefined);
-                }
-                // A minute back: a run that changed while this read was under way is read again next time.
-                await records.put(WORKFLOW_SYNC, { id: key, since: new Date(started.getTime() - 60_000).toISOString() });
-            } catch (failure) {
-                log('workflow runs not read again', { app, namespace, error: String(failure) });
-            }
+            const reading = readRunsAgain(namespace).finally(() => resyncing.delete(namespace));
+            resyncing.set(namespace, reading);
+            return reading;
         },
 
         /**
@@ -1318,11 +1303,15 @@ export function createPackages(deps: {
         if (decidedBy) launch.decidedBy = decidedBy;
         if (ends(record.status) && !launch.settled) await countFailures(launch, record.status).catch(() => undefined);
         const run = launchedRun(launch, record.result, record.status);
-        const changed = run.status !== launch.status || (ends(record.status) && !launch.settled);
+        const changed = run.status !== launch.status || (ends(record.status) && !launch.settled) || Boolean(launch.rowPending);
         if (changed || decidedBy) {
-            const row = launch.activityId && deps.activity ? await deps.activity.update(launch.activityId, run, launch.decidedBy) : null;
-            const next: PackageLaunch = { ...launch, status: run.status, settled: isRunSettled(run.status) && run.status !== 'needs-approval' };
+            const writes = Boolean(launch.activityId && deps.activity);
+            const row = writes ? await deps.activity!.update(launch.activityId!, run, launch.decidedBy) : null;
+            // CR-081: a row not written stays to write, or nobody would write it again (the state is the same next time).
+            const { rowPending: _pending, ...kept } = launch;
+            const next: PackageLaunch = { ...kept, status: run.status, settled: isRunSettled(run.status) && run.status !== 'needs-approval', ...(writes && !row ? { rowPending: true } : {}) };
             await records.put(PACKAGE_RUNS, next).catch(() => undefined);
+            delete launch.rowPending;
             Object.assign(launch, next);
             if (row?.reviewId) return { ...run, reviewId: row.reviewId };
         }
@@ -1348,6 +1337,80 @@ export function createPackages(deps: {
 
     let settling: Promise<void> | null = null;
     const resyncAt = new Map<string, number>();
+    const resyncing = new Map<string, Promise<void>>();
+    /** CR-081: the organizations whose rows were checked once since the server started. */
+    const rowsChecked = new Set<string>();
+
+    /**
+     * The runs of the workflows of an organization the runner made since the last read, on the activity log (nobody
+     * may have been told: no public address, a notification lost). Never throws.
+     */
+    async function readRunsAgain(namespace: string): Promise<void> {
+        try {
+            const tenant = await fleet.tenant(namespace).catch(() => null);
+            if (!tenant?.connection.runs) return;
+            const key = `${namespace}|${tenant.runner.id}`;
+            const kept = await records.get<{ id: string; since: string }>(WORKFLOW_SYNC, key);
+            const since = kept?.since ?? new Date(now().getTime() - 86_400_000).toISOString();
+            const started = now();
+            const listed = await withTenant(namespace, (runner) => runner.runs!({ origin: 'workflow', since, limit: 500 }));
+            const pending = new Map<string, Set<string>>();
+            for (const record of listed) {
+                const flow = record.origin?.workflow;
+                let waiting: boolean | undefined;
+                if (flow && (record.status === 'ok' || record.status === 'below-threshold') && tenant.connection.tenantWorkflow) {
+                    if (!pending.has(flow)) {
+                        const view = await withTenant(namespace, (runner) => runner.tenantWorkflow!(flow)).catch(() => null);
+                        pending.set(flow, new Set(view?.pendingApplies.map((item) => item.runId) ?? []));
+                    }
+                    waiting = pending.get(flow)!.has(record.runId);
+                }
+                await trackRun(namespace, tenant.runner.id, record, waiting).catch(() => undefined);
+            }
+            // A minute back: a run that changed while this read was under way is read again next time.
+            await records.put(WORKFLOW_SYNC, { id: key, since: new Date(started.getTime() - 60_000).toISOString() });
+            await repairRows(namespace);
+        } catch (failure) {
+            log('workflow runs not read again', { app, namespace, error: String(failure) });
+        }
+    }
+
+    /**
+     * CR-081: the rows of the activity log a write missed (the file held a moment by another program). Once since the
+     * start, a row still in line or at work whose run has ended is marked to write; then each read writes those marked,
+     * from the run as the runner keeps it. A run the runner no longer has gets the state Agentico kept; a row gone is
+     * forgotten.
+     */
+    async function repairRows(namespace: string): Promise<void> {
+        const launches = (await records.list<PackageLaunch>(PACKAGE_RUNS)).filter((item) => item.app === app && item.namespace === namespace && item.activityId);
+        if (!rowsChecked.has(namespace)) {
+            rowsChecked.add(namespace);
+            const live = new Set((await records.list<AgentActivity>(ACTIVITY)).filter((row) => !isRunSettled(row.status)).map((row) => row.id));
+            for (const launch of launches) {
+                if (!launch.settled || launch.rowPending || !live.has(launch.activityId!)) continue;
+                launch.rowPending = true;
+                await records.put(PACKAGE_RUNS, launch);
+            }
+        }
+        for (const launch of launches.filter((item) => item.rowPending).slice(0, REPAIR_BATCH)) {
+            if (!(await records.get<AgentActivity>(ACTIVITY, launch.activityId!))) {
+                const { rowPending: _pending, ...kept } = launch;
+                await records.put(PACKAGE_RUNS, kept);
+                continue;
+            }
+            const record = await withTenant(namespace, (runner) => {
+                if (!runner.getRun) throw new PackagesError('conflict', 'runner-too-old');
+                return runner.getRun(launch.id);
+            }, launch.runnerId).catch((failure: unknown) => (failure instanceof RunnerError && failure.status === 404 ? 'gone' as const : null));
+            if (record === 'gone') {
+                const { rowPending: _pending, ...kept } = launch;
+                const run = { ...launchedRun(launch, undefined, 'queued'), status: launch.status };
+                if (await deps.activity?.update(launch.activityId!, run, launch.decidedBy)) await records.put(PACKAGE_RUNS, kept);
+            } else if (record) {
+                await trackRun(namespace, launch.runnerId, record).catch(() => undefined);
+            }
+        }
+    }
 
     /**
      * What the organization switched on, as the runner keeps it (CR-057: its workflows too). CR-074: the workflows only

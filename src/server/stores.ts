@@ -103,10 +103,22 @@ function readJson<T>(file: string, empty: T): T {
     }
 }
 
+/** CR-081: on Windows another program (an antivirus, an indexer) may hold the file a moment: the rename is tried again. */
+const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
+const RENAME_TRIES = 8;
+
 function writeJson(file: string, value: unknown) {
     const temporary = `${file}.tmp`;
     writeFileSync(temporary, JSON.stringify(value, null, 2), { mode: 0o600 });
-    renameSync(temporary, file);
+    for (let attempt = 1; ; attempt += 1) {
+        try {
+            renameSync(temporary, file);
+            return;
+        } catch (failure) {
+            if (attempt >= RENAME_TRIES || !BUSY.has((failure as NodeJS.ErrnoException).code ?? '')) throw failure;
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15 * attempt);
+        }
+    }
 }
 
 /** Documents in `records.json` and secrets in `secrets.json` of a folder, both 0600: the folder stays out of git. */

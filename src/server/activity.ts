@@ -5,7 +5,7 @@
 // two cases are, what makes two answers the same choice, what it does with an alert or a decision.
 import { canonicalJson, type AgentSpec, type AgentSpecCommand } from '../domain/agentSpec';
 import { agentSchemaError } from '../domain/agentSchema';
-import { isWorkflowWait, type AgentPaidBy, type AgentRun, type AgentRunContext, type AgentRunRequest } from '../domain/agentRun';
+import { isRunSettled, isWorkflowWait, type AgentPaidBy, type AgentRun, type AgentRunContext, type AgentRunRequest } from '../domain/agentRun';
 import {
     dayOf, fallbackRates, learningScope, learningSections, monthOf, monthlySpend, paidByKey, pickExamples, projectBudgetKey, runCost, withSubscriptionCost,
     type AgentActivity, type AgentAlert, type AgentBudgets, type AgentCorrection, type AgentGuidelines, type AgentPricing, type AgentProposal, type AgentReview,
@@ -17,6 +17,8 @@ import { queryRecords } from './stores';
 import type { AgentServerTool } from './agents';
 
 export const ACTIVITY = 'agentico_activity';
+/** CR-081: the outcomes a row keeps (a write held, `needs-approval`, can still run on). */
+const ENDED = new Set<string>(['ok', 'below-threshold', 'error', 'cancelled']);
 export const REVIEWS = 'agentico_reviews';
 export const CORRECTIONS = 'agentico_corrections';
 export const GUIDELINES = 'agentico_guidelines';
@@ -268,6 +270,8 @@ export function createActivity(options: AgentActivityOptions) {
         try {
             const row = await records.get<AgentActivity>(ACTIVITY, id);
             if (!row) return null;
+            // CR-081: a row with its outcome never goes back in line (an old copy of the run read late).
+            if (ENDED.has(row.status) && !isRunSettled(run.status)) return row;
             const { preview: _preview, replayed: _replayed, activityId: _activityId, reviewId: _reviewId, ...kept } = run;
             const next: AgentActivity = json({ ...row, ...kept, id, at: row.at, caller: row.caller, context: row.context, input: row.input, ...runCost(run, options.pricing) });
             if (!row.trial && !row.reviewId && queued(run, row.caller)) {
