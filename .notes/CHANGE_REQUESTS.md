@@ -85,13 +85,13 @@
 | [CR-077](https://github.com/sherpadvisorylab/llmnative-agentico/issues/68) | Regole del workflow dal workflow, in sola lettura in Agentico, "Aggiorna" dalla scheda | Alta | CR-057, CR-075, CR-076 | ✅ rilasciata (0.94.0) |
 | [CR-078](https://github.com/sherpadvisorylab/llmnative-agentico/issues/70) | Il workflow su issue di GitHub in Agentico: pacchetti per organizzazione, interruttore, connessioni, migrazione | Alta | CR-073, CR-075, CR-076, CR-077 | ✅ rilasciata (0.95.0) |
 | [CR-079](https://github.com/sherpadvisorylab/llmnative-agentico/issues/72) | Ritocchi dalle prove su un runner vero: scheda del workflow, accensione in un clic, avvisi del contratto, disinstallazione, sincronizzazione | Media | CR-075, CR-076, CR-077, CR-078 | ✅ rilasciata (0.96.0) |
-| [CR-080](https://github.com/sherpadvisorylab/llmnative-agentico/issues/74) | I worker di un'organizzazione in tempo reale: stream, hook e componente | Media | CR-068, CR-078 | 🔨 in corso |
+| [CR-080](https://github.com/sherpadvisorylab/llmnative-agentico/issues/74) | I worker di un'organizzazione in tempo reale: stream, hook e componente | Media | CR-068, CR-078 | ✅ rilasciata (0.97.0) |
 
 ---
 
 ## CR-080 — I worker di un'organizzazione in tempo reale
 
-**Stato:** 🔨 in corso · Issue #74
+**Stato:** ✅ rilasciata il 21/12/2026 (0.97.0) · Issue #74 · PR #75
 **Origine:** prove di Playbook #59: la pagina Activity di Playbook leggeva ogni 10 s il workflow del motore di prima.
 
 - `GET agents/-/workers/stream` (SSE, sotto la sessione come gli altri stream, non `/<namespace>/workers/events`

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.97.0] - 2026-12-21
+
 ### Added
 
 - CR-080 (#74): the workers of an organization in real time. `GET agents/-/workers/stream` (server-sent events) gives
