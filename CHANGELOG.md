@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CR-083: `POST packages/github-issues/events/seen` (admin): the events nobody took are seen for the organization, the
+  count kept on the server of the app (`GitHubIssuesState.eventsSeen`). The warning of the GitHub issues sheet shows
+  only the new ones, with a "Seen" button; a count lower than the one seen (a runner counting from zero again) is new
+  again. The warning of the contract does not change. Client: `packages.seeGitHubIssuesEvents()`.
+
+### Changed
+
+- CR-083: a move to the workflows on GitHub issues that ended before the sheet opened is one line, with the date and
+  "Details" for its steps. While it runs, and once it ends in the open sheet, it stays whole; a failed one stays open.
+
 ## [0.98.0] - 2026-12-21
 
 ### Added

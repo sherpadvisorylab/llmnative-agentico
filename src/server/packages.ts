@@ -42,7 +42,8 @@ type ActivationRecord = { id: string; choices: Record<string, boolean>; updatedA
  * their packages', the workflows that were on, and how the move went.
  */
 export const GITHUB_ISSUES_MOVES = 'agentico_github_issues_moves';
-type MovesRecord = { id: string; moved?: boolean; wasOn?: string[]; migration?: GitHubIssuesMigration };
+/** CR-083: `seen`, the count of the events nobody took that the organization has seen ("Seen"), for all who see it. */
+type MovesRecord = { id: string; moved?: boolean; wasOn?: string[]; migration?: GitHubIssuesMigration; seen?: { unrouted: number; at: string; by?: string } };
 
 /** CR-056: the runs launched on a runner (id: the runId there), until their outcome is on the activity log. */
 export const PACKAGE_RUNS = 'agentico_package_runs';
@@ -868,6 +869,7 @@ export function createPackages(deps: {
                 toMove: moved ? [] : all.filter((item) => item.package && item.engine).map(({ id, name }) => ({ id, name })),
                 moved: all.some((item) => runsOwn(item, moved)),
                 ...(kept?.migration ? { migration: kept.migration } : {}),
+                ...(kept?.seen ? { eventsSeen: { unrouted: kept.seen.unrouted, at: kept.seen.at } } : {}),
             };
             const tenant = await fleet.tenant(namespace).catch(() => null);
             if (!tenant) return { reach: 'no-runner', ...base };
@@ -888,6 +890,22 @@ export function createPackages(deps: {
                 // A runner before 2.19 does not know the address.
                 return { reach: failure instanceof RunnerError && failure.status === 404 ? 'too-old' : 'unreachable', runner, ...base };
             }
+        },
+
+        /**
+         * CR-083: the events nobody took, seen: their count now is kept for the organization, and the warning comes back
+         * only with new ones (or, once the runner counts from zero again, with the first one).
+         */
+        async seeGitHubIssuesEvents(namespace: string, by?: string): Promise<GitHubIssuesState> {
+            const github = await withTenant(namespace, (runner) => {
+                if (!runner.connection) throw new PackagesError('conflict', 'runner-too-old');
+                return runner.connection('github');
+            }).catch(tooOld);
+            const unrouted = github.events?.unrouted ?? 0;
+            const kept = await records.get<MovesRecord>(GITHUB_ISSUES_MOVES, namespace).catch(() => null);
+            await records.put<MovesRecord>(GITHUB_ISSUES_MOVES, { ...(kept ?? {}), id: namespace, seen: { unrouted, at: now().toISOString(), ...(by ? { by } : {}) } });
+            log('events seen', { app, namespace, unrouted, ...(by ? { by } : {}) });
+            return packages.githubIssues(namespace);
         },
 
         /**

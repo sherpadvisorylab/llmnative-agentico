@@ -557,6 +557,49 @@ describe('CR-078: the workflows on GitHub issues', () => {
         expect(member.client.githubIssues).not.toHaveBeenCalled();
     });
 
+    it('CR-083: a move over before the panel opened is one line, its steps behind Details', async () => {
+        const done: GitHubIssuesMigration = { status: 'done', startedAt: '2026-12-21T09:00:00.000Z', endedAt: '2026-12-21T09:05:00.000Z', steps: MIGRATION_STEPS.map((step) => ({ step, status: 'done' })) };
+        const { backend, client } = moving(done);
+        const base = await client.githubIssues();
+        client.githubIssues.mockResolvedValue({ ...base, toMove: [], moved: true });
+        render(<AgenticoWorkflowsSettings />, { wrapper: wrap(backend) });
+        const line = await found('[data-section="github-issues-move"][data-folded]');
+        expect(line.textContent).toContain('Moved to the workflows on GitHub issues on');
+        expect(document.querySelector('[data-migration]')).toBeNull();
+        fireEvent.click(within(line).getByRole('button', { name: 'Details' }));
+        await found('[data-migration="done"]');
+        expect(document.querySelector('[data-folded]')).toBeNull();
+    });
+
+    it('CR-083: Seen hides the events nobody took until new ones come; a count from zero again brings it back', async () => {
+        const { backend, client } = moving();
+        const base = await client.githubIssues();
+        const last = { repository: 'acme/off', reason: 'unrouted' as const, at: '2026-12-21T10:00:00.000Z' };
+        let now: GitHubIssuesState = { ...base, events: { unrouted: 2, contract: 0, last } };
+        client.githubIssues.mockImplementation(async () => now);
+        const seeGitHubIssuesEvents = vi.fn(async () => (now = { ...now, eventsSeen: { unrouted: 2, at: '2026-12-21T11:00:00.000Z' } }));
+        Object.assign(client, { seeGitHubIssuesEvents });
+        render(<AgenticoWorkflowsSettings />, { wrapper: wrap(backend) });
+        const panel = await found('[data-section="github-issues"]');
+        const warning = await waitFor(() => panel.querySelector('[data-section="github-issues-events"]')!);
+        expect(warning.textContent).toContain('2 events from repositories whose workflow is off');
+        expect(warning.textContent).toContain('acme/off');
+        fireEvent.click(within(warning as HTMLElement).getByRole('button', { name: 'Seen' }));
+        await waitFor(() => expect(seeGitHubIssuesEvents).toHaveBeenCalled());
+        await waitFor(() => expect(panel.querySelector('[data-section="github-issues-events"]')).toBeNull());
+        cleanup();
+        // Three more: only those.
+        now = { ...now, events: { unrouted: 5, contract: 0, last } };
+        render(<AgenticoWorkflowsSettings />, { wrapper: wrap(backend) });
+        const more = await found('[data-section="github-issues-events"]');
+        expect(more.textContent).toContain('3 new events');
+        cleanup();
+        // The runner counts from zero again: its first event is new.
+        now = { ...now, events: { unrouted: 1, contract: 0, last } };
+        render(<AgenticoWorkflowsSettings />, { wrapper: wrap(backend) });
+        expect((await found('[data-section="github-issues-events"]')).textContent).toContain('1 new events');
+    });
+
     it('CR-079: the warning of the contract says what to do and on which repositories, and goes once they are put right', async () => {
         const { backend, client } = moving();
         const base = await client.githubIssues();

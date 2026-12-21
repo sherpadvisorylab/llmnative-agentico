@@ -520,6 +520,11 @@ export interface GitHubIssuesState {
      * warning of the contract names them, and goes once they are put right. Absent when the runner could not say.
      */
     repositoriesToUpdate?: string[];
+    /**
+     * CR-083: the count of the events nobody took that the organization has seen, and when: the warning shows only those
+     * beyond it (all of them, once the runner counts from zero again).
+     */
+    eventsSeen?: { unrouted: number; at: string };
     /** Its workflows still run by the engine of before: the move takes them to their own packages. */
     toMove: Array<{ id: string; name: string }>;
     /** Whether it has workflows on GitHub issues that run in their own packages already. */
