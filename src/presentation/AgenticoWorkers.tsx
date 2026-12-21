@@ -119,19 +119,23 @@ export interface AgenticoWorkersProps {
     objectHref?: (object: string) => string | undefined;
     /** A click on a box at work, in place of the detail of Agentico (e.g. the page of the object on the host). */
     onSelect?: (turn: WorkerTurn) => void;
-    /** A turn started or ended (e.g. the host reads its other boxes again). */
+    /** A turn started or ended (e.g. the host reads its other boxes again). Not used with `value`. */
     onChange?: (turn: WorkerTurn) => void;
+    /** What `useAgenticoWorkers` gives, when the host reads the turns too: no stream of its own. */
+    value?: AgenticoWorkersValue;
     className?: string;
 }
 
-export function AgenticoWorkers({ backend: given, objectLabel, objectHref, onSelect, onChange, className }: AgenticoWorkersProps) {
+export function AgenticoWorkers({ backend: given, objectLabel, objectHref, onSelect, onChange, value, className }: AgenticoWorkersProps) {
     const t = useAgenticoI18n();
     const settings = useAgenticoSettings();
     const backend = given ?? settings.backend;
-    const { state, offline, seen } = useAgenticoWorkers(backend, onChange);
+    // Given the value of the host, its stream: none here.
+    const own = useAgenticoWorkers(value ? undefined : backend, onChange);
+    const { state, offline, seen } = value ?? own;
     const [open, setOpen] = useState<string | null>(null);
     const now = useNow(!!state?.turns.length);
-    if (!backend?.activity?.workers) return null;
+    if (!value && !backend?.activity?.workers) return null;
 
     const label = (object: string) => objectLabel?.(object) ?? object;
     const who = (turn: WorkerTurn) => turn.role ?? turn.agent;
@@ -192,7 +196,7 @@ export function AgenticoWorkers({ backend: given, objectLabel, objectHref, onSel
 
 function WorkerTurnModal({ turn, backend, now, runnerName, objectLabel, objectHref, onClose }: {
     turn: WorkerTurn;
-    backend: AgenticoBackend;
+    backend?: AgenticoBackend;
     now: number;
     runnerName?: string;
     objectLabel: (object: string) => string;
