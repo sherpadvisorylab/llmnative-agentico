@@ -86,6 +86,28 @@
 | [CR-078](https://github.com/sherpadvisorylab/llmnative-agentico/issues/70) | Il workflow su issue di GitHub in Agentico: pacchetti per organizzazione, interruttore, connessioni, migrazione | Alta | CR-073, CR-075, CR-076, CR-077 | ✅ rilasciata (0.95.0) |
 | [CR-079](https://github.com/sherpadvisorylab/llmnative-agentico/issues/72) | Ritocchi dalle prove su un runner vero: scheda del workflow, accensione in un clic, avvisi del contratto, disinstallazione, sincronizzazione | Media | CR-075, CR-076, CR-077, CR-078 | ✅ rilasciata (0.96.0) |
 | [CR-080](https://github.com/sherpadvisorylab/llmnative-agentico/issues/74) | I worker di un'organizzazione in tempo reale: stream, hook e componente | Media | CR-068, CR-078 | ✅ rilasciata (0.97.0) |
+| [CR-081](https://github.com/sherpadvisorylab/llmnative-agentico/issues/77) | Una riga dell'activity chiusa che resta in coda e occupa un worker | Media | CR-056, CR-080 | 🚧 in corso |
+
+---
+
+## CR-081 — Una riga dell'activity chiusa che resta in coda
+
+**Stato:** 🚧 in corso · Issue #77
+**Origine:** prove di Playbook #59: `AgenticoWorkers` mostrava "architect testt #50" in coda a turno finito.
+
+- Causa (log dello studio su Windows): `agent activity not updated … EPERM: operation not permitted, rename
+  records.json.tmp -> records.json`. La riga non era scritta, il record della run sì (`ok`, `settled`): alla
+  lettura dopo lo stato era lo stesso e `settle` non riscriveva la riga. Le ipotesi dell'issue (letture sovrapposte,
+  una riga rifatta da zero) non erano la causa; la lettura una alla volta resta come protezione.
+- `fileStores`: la rinomina riprova fino a 8 volte (15 ms × tentativo) su `EPERM`, `EACCES`, `EBUSY`.
+- `PackageLaunch.rowPending`: la riga non scritta resta da scrivere; `settle` la riscrive anche a stato uguale.
+- `repairRows` a ogni lettura del runner: una volta dall'avvio segna le righe `queued`/`running` di run chiuse;
+  poi scrive le segnate (al più 20 per lettura) da `getRun`, o con lo stato tenuto da Agentico se il runner risponde
+  404; una riga che non c'è più è dimenticata.
+- `activity.update` non riporta in coda una riga con un esito (`ok`, `below-threshold`, `error`, `cancelled`).
+- `resync` una lettura alla volta per organizzazione: chi chiede intanto aspetta quella.
+- Il punto 5 dell'issue (lo stream che scarta i turni con la run chiusa) non serve: le righe si correggono e lo
+  stream riceve la riga corretta come ogni altra.
 
 ---
 

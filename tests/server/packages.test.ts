@@ -104,6 +104,8 @@ function fakeRunner() {
             return runId;
         },
         awaitApply: (runId: string) => { pendingApplies.add(runId); },
+        /** CR-081: a run the runner no longer has. */
+        forget: (runId: string) => { background.delete(runId); },
         /** CR-059: a run that failed. */
         fail: (runId: string) => emit(runId, { type: 'status', status: 'error', result: { runId, status: 'error', error: 'invalid-output' } }),
         /** A run out of credit (runner 2.11: no failure of a workflow). */
@@ -1064,6 +1066,52 @@ describe('CR-057: the workflows on the runner', () => {
         // Told twice: one row.
         expect(await tell({ event: 'finished', runId })).toBe(204);
         expect((await cms.stores.records.list<any>('agentico_activity')).filter((item) => item.caller?.id?.startsWith('workflow:'))).toHaveLength(1);
+    });
+
+    it('CR-081: a row a write missed is written at the next read, and a row with its outcome never goes back in line', async () => {
+        const { runner, cms, tell, rowOfRun } = await ready();
+        const runId = runner.drive.workflow('acme', 'cms/triage', 'issue-8');
+        expect(await tell({ event: 'started', runId })).toBe(204);
+        expect(await rowOfRun(runId)).toMatchObject({ status: 'queued' });
+        // The file of the records held a moment by another program: the row of the outcome is not written.
+        const put = cms.stores.records.put.bind(cms.stores.records);
+        let refused = 0;
+        cms.stores.records.put = async (collection: string, record: any) => {
+            if (collection === 'agentico_activity' && record.status === 'ok' && !refused++) throw new Error('EPERM: operation not permitted, rename');
+            return put(collection, record);
+        };
+        runner.drive.finish(runId);
+        expect(await tell({ event: 'finished', runId })).toBe(204);
+        expect(refused).toBe(1);
+        expect(await rowOfRun(runId)).toMatchObject({ status: 'queued' });
+        expect(await cms.stores.records.get<any>('agentico_package_runs', runId)).toMatchObject({ status: 'ok', settled: true, rowPending: true });
+        // The next read writes it, though the state of the run is the same.
+        await cms.call(cms.admin, 'GET', '/agents/-/activity');
+        expect(await rowOfRun(runId)).toMatchObject({ status: 'ok', usage: { inputTokens: 20, outputTokens: 5 } });
+        expect(await cms.stores.records.get<any>('agentico_package_runs', runId)).not.toHaveProperty('rowPending');
+        // An old copy of the run, still in line: the row keeps its outcome.
+        const row = await rowOfRun(runId);
+        await cms.server.activity!.update(row.id, { ...row, status: 'queued' });
+        expect(await rowOfRun(runId)).toMatchObject({ status: 'ok' });
+    });
+
+    it('CR-081: the rows left in line by a missed write are put right once at the first read, also of a run the runner no longer has', async () => {
+        const { runner, cms, tell, rowOfRun } = await ready();
+        const kept = runner.drive.workflow('acme', 'cms/triage', 'issue-9');
+        const gone = runner.drive.workflow('acme', 'cms/triage', 'issue-10');
+        for (const runId of [kept, gone]) {
+            runner.drive.finish(runId);
+            expect(await tell({ event: 'finished', runId })).toBe(204);
+            // As a missed write left them before this version: the run ended, its row in line.
+            const row = await rowOfRun(runId);
+            await cms.stores.records.put('agentico_activity', { ...row, status: 'queued' });
+        }
+        runner.drive.forget(gone);
+        await cms.call(cms.admin, 'GET', '/agents/-/activity');
+        expect(await rowOfRun(kept)).toMatchObject({ status: 'ok', usage: { inputTokens: 20, outputTokens: 5 } });
+        // The runner no longer has it: the state Agentico kept.
+        expect(await rowOfRun(gone)).toMatchObject({ status: 'ok' });
+        for (const runId of [kept, gone]) expect(await cms.stores.records.get<any>('agentico_package_runs', runId)).not.toHaveProperty('rowPending');
     });
 
     it('CR-064: a run whose object named a choice (runner 2.17) has its project and role on the log, and is filtered on them', async () => {
