@@ -87,13 +87,13 @@
 | [CR-079](https://github.com/sherpadvisorylab/llmnative-agentico/issues/72) | Ritocchi dalle prove su un runner vero: scheda del workflow, accensione in un clic, avvisi del contratto, disinstallazione, sincronizzazione | Media | CR-075, CR-076, CR-077, CR-078 | ✅ rilasciata (0.96.0) |
 | [CR-080](https://github.com/sherpadvisorylab/llmnative-agentico/issues/74) | I worker di un'organizzazione in tempo reale: stream, hook e componente | Media | CR-068, CR-078 | ✅ rilasciata (0.97.0) |
 | [CR-081](https://github.com/sherpadvisorylab/llmnative-agentico/issues/77) | Una riga dell'activity chiusa che resta in coda e occupa un worker | Media | CR-056, CR-080 | ✅ rilasciata (0.97.2) |
-| [CR-082](https://github.com/sherpadvisorylab/llmnative-agentico/issues/79) | Un link alla scheda di un workflow, un solo Salva nella scheda del runner e le icone dell'indirizzo del webhook | Bassa | CR-037, CR-075, CR-076, CR-078 | 🔧 in corso |
+| [CR-082](https://github.com/sherpadvisorylab/llmnative-agentico/issues/79) | Un link alla scheda di un workflow, un solo Salva nella scheda del runner e le icone dell'indirizzo del webhook | Bassa | CR-037, CR-075, CR-076, CR-078 | ✅ rilasciata (0.98.0) |
 
 ---
 
 ## CR-082 — Un link alla scheda di un workflow, un solo Salva nella scheda del runner, le icone del webhook
 
-**Stato:** 🔧 in corso · Issue #79
+**Stato:** ✅ rilasciata il 21/12/2026 (0.98.0) · Issue #79 · PR #80
 **Origine:** prove di Playbook #59: il tab Impostazioni del workflow nello studio porta al punto dove si accende.
 
 - `#agentico/workflows/<id>`: il modale passa il target ad `AgenticoWorkflowsSettings` (`openWorkflow`), che apre
