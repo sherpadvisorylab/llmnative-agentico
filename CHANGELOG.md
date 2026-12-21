@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CR-080 (#74): the workers of an organization in real time. `GET agents/-/workers/stream` (server-sent events) gives
+  the runners of the organization with how many turns each runs at once and the turns at work, then each turn that
+  starts, changes or ends, only those the viewer sees. While a stream is open the runs are read again from the
+  runner every few seconds (a studio without a public address), nothing when none is open.
+  `backend.activity.workers(signal)`, `useAgenticoWorkers` (open only while mounted and the page is visible, asked
+  again after a drop) and `<AgenticoWorkers>`: a box per worker, free or with the agent, the object and its time; the
+  summary on hover, the detail with what the agent writes live on click (or `onSelect`), `onChange` when a turn
+  starts or ends. `RunLive` takes a `backend` outside the provider.
+
 ## [0.96.0] - 2026-12-19
 
 ### Changed

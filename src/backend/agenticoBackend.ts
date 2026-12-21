@@ -3,6 +3,7 @@
 // a client of the runner of the namespace (the person's chats and subscriptions), the memories and the projects.
 // No key ever comes here: the server keeps them.
 import type { ObjectRun } from '../domain/objectRuns';
+import type { WorkersState, WorkersStreamItem, WorkerTurn } from '../domain/workerTurns';
 import type { AIConnectionResult, AIConnectionsSnapshot, AIConnectionStore, AIModelDescriptor } from '@llmnative/react';
 import { RunnerClient, type RunnerModels, type RunnerStatus } from '@llmnative/runner/client';
 import type { RunnerEntry, RunnerFleet, RunnerPairingStart, RunnerPairingState, RunnerSshAccess } from '@llmnative/runner/ui';
@@ -371,6 +372,11 @@ export interface AgenticoActivityClient {
      * written. Ends when `signal` aborts or the connection drops (ask again).
      */
     stream?(objects: readonly string[], signal?: AbortSignal): AsyncIterable<ObjectRun>;
+    /**
+     * CR-080: the workers of the organization in real time: the state first (its runners, their workers, the turns at
+     * work), then each turn that starts, changes or ends. Ends when `signal` aborts or the connection drops (ask again).
+     */
+    workers?(signal?: AbortSignal): AsyncIterable<WorkersStreamItem>;
     get(id: string): Promise<AgentActivity>;
     rerun(id: string, options?: { model?: string; confirmOverBudget?: boolean }): Promise<AgentRun>;
     correct(id: string, corrected: unknown): Promise<AgentCorrection>;
@@ -441,6 +447,15 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
         for (const object of objects.slice(0, 20)) query.append('object', object);
         for await (const { name, data } of serverEvents(`/agents/-/activity/stream?${query.toString()}`, signal)) {
             if (name === 'run' && data && typeof data === 'object') yield data as ObjectRun;
+        }
+    }
+
+    /** CR-080: the workers of the organization, from `GET agents/-/workers/stream`. */
+    async function* workersOf(signal?: AbortSignal): AsyncGenerator<WorkersStreamItem> {
+        for await (const { name, data } of serverEvents('/agents/-/workers/stream', signal)) {
+            if (!data || typeof data !== 'object') continue;
+            if (name === 'state') yield { type: 'state', state: data as WorkersState };
+            else if (name === 'turn') yield { type: 'turn', turn: data as WorkerTurn };
         }
     }
 
@@ -663,7 +678,7 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
             resolve: (project, agents) => call('POST', '/projects/resolve', { project, agents }),
             syncChoices: async () => (await call<{ projects: Record<string, 'ok' | 'unsupported' | 'failed' | 'cloud'> }>('POST', '/projects/choices/sync')).projects,
         },
-        activity: { ...activityClient(call), stream: objectRunsOf },
+        activity: { ...activityClient(call), stream: objectRunsOf, workers: workersOf },
     };
 }
 

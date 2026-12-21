@@ -20,6 +20,8 @@ import type { AgentRunRequest } from '../domain/agentRun';
 import type { AgentSpec } from '../domain/agentSpec';
 import { checkAgentSchema } from '../domain/agentSchema';
 import { liveResync, MAX_OBJECTS, objectRunsStream } from './objectRuns';
+import { workersStream } from './workersStream';
+import type { WorkersRunner } from '../domain/workerTurns';
 import { AgentActivityError, createActivity, MODELS, REVIEWER_AGENT, type AgentActivityFilter, type AgentActivityOptions, type AgentActivityViewer } from './activity';
 import { createFleet, FleetError, NAMESPACES, type NamespaceRecord, type RunnerConnection, type RunnerDefault, type RunnerEntry, type RunnerViewer } from './runners';
 import { CLOUD_PLACE, cleanProjectSettings, type MemoryPlace, type ProjectSettings } from '../domain/projectSettings';
@@ -727,6 +729,27 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
         const where = { ...(scope.organization ? { organization: scope.organization } : {}), ...(scope.project ? { project: scope.project } : {}) };
         const by = identity.user.id;
         const query = (name: string) => url.searchParams.get(name) ?? undefined;
+
+        // CR-080: the workers of the organization in real time: its runners and their workers, then every turn of its
+        // workflows that starts, changes or ends. Every member sees them (the turns of the organization, never of
+        // another on the same runner); the runs are read again from the runner only while a stream is open.
+        if (sub === 'workers' && subId === 'stream' && !action && method === 'GET') {
+            const release = live.hold(`${scope.app}\n${scope.key}`);
+            void packagesOf(scope.app).resync(scope.key, true).catch(() => undefined);
+            const runners = async (): Promise<WorkersRunner[]> => {
+                const fleet = fleetOf(scope.app);
+                const record = await namespaceRecord(scope.key);
+                const ids = [...new Set([record.runnerId, ...Object.keys(record.keys ?? {})].filter((id): id is string => !!id))];
+                const known = await fleet.list();
+                return Promise.all(ids.map(async (id) => ({
+                    id,
+                    name: known.find((runner) => runner.id === id)?.name ?? id,
+                    // How many turns the machine runs at once (its workers); not known on a runner before 2.14.
+                    slots: await fleet.limits(id).then((limits) => limits.maxRuns ?? null, () => null),
+                })));
+            };
+            return workersStream(activity, orgViewer, runners, { signal: request.signal, onClose: release });
+        }
 
         if (sub === 'activity') {
             // CR-068: the runs on the objects a chat follows, as they start, change and end.
