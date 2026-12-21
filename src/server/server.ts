@@ -29,7 +29,7 @@ import { planPlaces, type OrganizationPlace, type PlaceDefault } from '../domain
 import { resolveAgentModel, runnerDefaultModel, type AgentEffort, type AgentProjectModels } from '../domain/projectModels';
 import { agentPackageOf, GITHUB_ISSUES, GITHUB_ISSUES_WEBHOOK, packageName, type AppPackage, type PackageKind, type PackagesState, type WebhookFollowed } from '../domain/runnerPackages';
 import type { AppWorkflows } from '../domain/appWorkflows';
-import { createPackages, PACKAGE_RUNS, PackagesError, type AgenticoPackages, type PackageLaunch, type PackageRunStreamItem } from './packages';
+import { createPackages, PACKAGE_RUNS, PackagesError, type AgentChatClient, type AgentChatsMoved, type AgenticoPackages, type PackageLaunch, type PackageRunStreamItem } from './packages';
 import { latestImageRelease } from './imageReleases';
 
 /** CR-047: where each project works (its key `organization/project`, as its budget and its models). */
@@ -90,6 +90,8 @@ export type AgenticoServerOptions = {
     adapter?: AdapterFactory;
     fetch?: typeof fetch;
     connectRunner?: (url: string, key?: string) => RunnerConnection;
+    /** CR-084: the chats of a runner for an agent chat (its key, its labels); by default its `RunnerClient`. */
+    connectAgentChats?: (target: { url: string; key: string; headers: Record<string, string> }) => AgentChatClient;
     install?: Parameters<typeof createFleet>[0]['install'];
     log?: (event: string, details?: Record<string, unknown>) => void;
     now?: () => number;
@@ -128,6 +130,11 @@ export type AgenticoServerOptions = {
          * GitHub App): `{ ok: true }`, or `{ ok: false, detail }` when it could not. Absent: the source is the person's.
          */
         onWebhookRotated?: (input: { namespace: string; workflow: string; trigger: string; url: string; by?: string }) => Promise<WebhookFollowed | undefined>;
+        /**
+         * CR-084: the agent chats of an organization left on the runner of its background work of before, once it moved
+         * to another: the app closes them (`packages(app).agentChats.close`), with their work when there is some.
+         */
+        onAgentChatsMoved?: (moved: AgentChatsMoved) => Promise<void>;
         // CR-078: for the one address of the GitHub App of an organization (its workflows on GitHub issues), `workflow` is
         // `github-issues` and `trigger` is `github`.
         /**
@@ -277,6 +284,8 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                 },
                 ...(options.agents?.workflows ? { workflows: options.agents.workflows } : {}),
                 ...(options.agents?.onWebhookRotated ? { followWebhook: options.agents.onWebhookRotated } : {}),
+                ...(options.agents?.onAgentChatsMoved ? { agentChatsMoved: options.agents.onAgentChatsMoved } : {}),
+                ...(options.connectAgentChats ? { agentChatClient: options.connectAgentChats } : {}),
                 ...(options.migrationWait ? { migrationWait: options.migrationWait } : {}),
                 ...(options.now ? { now: () => new Date(options.now!()) } : {}), log,
             });

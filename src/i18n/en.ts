@@ -732,6 +732,7 @@ export const agenticoEn: AgenticoDict = {
     agentsAlwaysActive: "The sub agents of this app are always active.",
     agentsWhereMenu: "In the chat, from the menu /",
     agentsWhereWorkflow: "Only in its workflow",
+    agentsWhereSessions: "Only in the sessions of the app",
     agentsWhereOff: "Nowhere until it is active",
     workflowColProjects: "Projects",
     workflowNoProjects: "No project uses it",

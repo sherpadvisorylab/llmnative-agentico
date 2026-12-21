@@ -61,12 +61,33 @@ export interface AgentPackage {
     execution?: 'model' | 'harness';
     /** CR-056: the tool packages it uses: `<name>` of the app, or `<app>/<name>` of another (20 at most). */
     tools?: string[];
-    /** CR-056: its skills, by name: the text of `skills/<name>/SKILL.md`. */
-    skills?: Record<string, string>;
+    /**
+     * CR-056: its skills, by name: the text of `skills/<name>/SKILL.md`. CR-084: or the files of the folder of the skill,
+     * by their path in it (`SKILL.md` among them; scripts, templates, binary files too).
+     */
+    skills?: Record<string, string | AgentSkillFiles>;
+    /** CR-084: files of the folder of the skills besides the skills (`LICENSE`, `SOURCE`), by their path in it. */
+    skillsFiles?: AgentSkillFiles;
     /** CR-060 (runner 2.12): `false` = an agent of a workflow only (it works in the container its workflow prepares):
      * no chat offers it. Absent = offered. */
     chat?: false;
+    /**
+     * CR-084: an agent of the sessions of the app: an agent chat of the runner the app opens for its work (a design
+     * session of Playbook, with its repository), never a sub agent of the chat of Agentico nor an agent of a workflow.
+     * `chat: false` in its manifest (runner 2.21.1 opens it in an agent chat). An agent `harness`.
+     */
+    session?: true;
 }
+
+/** CR-084: the files of a skill (or of the folder of the skills), by their path in it. */
+export type AgentSkillFiles = Record<string, string | Uint8Array>;
+
+/** CR-084: the limits of a package on the runner (2.7): files, and the archive (gzip). */
+export const PACKAGE_MAX_FILES = 2000;
+export const PACKAGE_MAX_BYTES = 20 * 1024 * 1024;
+/** CR-084: a path in a skill: relative, its parts plain. */
+const SKILL_PATH_PART = /^[A-Za-z0-9._@+-]{1,100}$/;
+const skillPathOk = (path: string) => path.length <= 200 && path.split('/').every((part) => SKILL_PATH_PART.test(part) && part !== '.' && part !== '..');
 
 /** CR-056: the tools an agent of the runner may use at most. */
 export const MAX_AGENT_TOOLS = 20;
@@ -293,11 +314,15 @@ export function packageFiles(pkg: AppPackage): Array<{ path: string; data: strin
         return [{ path: 'agentico.json', data: JSON.stringify(manifest, null, 2) }, ...Object.entries(files).map(([path, data]) => ({ path, data }))];
     }
     const commands = pkg.commands.map(({ instruction, ...command }) => ({ ...command, instruction: `prompts/${command.name}.md` }));
-    const manifest = { kind: 'agent', name: pkg.name, version: pkg.version, label: pkg.label, description: pkg.description, execution: pkg.execution ?? 'model', defaults: pkg.defaults ?? {}, commands, tools: pkg.tools ?? [], ...(pkg.chat === false ? { chat: false } : {}) };
+    // CR-084: an agent of the sessions is no agent of the chats either.
+    const manifest = { kind: 'agent', name: pkg.name, version: pkg.version, label: pkg.label, description: pkg.description, execution: pkg.execution ?? 'model', defaults: pkg.defaults ?? {}, commands, tools: pkg.tools ?? [], ...(pkg.chat === false || pkg.session ? { chat: false } : {}) };
     return [
         { path: 'agentico.json', data: JSON.stringify(manifest, null, 2) },
         ...pkg.commands.map((command) => ({ path: `prompts/${command.name}.md`, data: command.instruction })),
-        ...Object.entries(pkg.skills ?? {}).map(([skill, text]) => ({ path: `skills/${skill}/SKILL.md`, data: text })),
+        ...Object.entries(pkg.skills ?? {}).flatMap(([skill, given]) => (typeof given === 'string'
+            ? [{ path: `skills/${skill}/SKILL.md`, data: given }]
+            : Object.entries(given).map(([path, data]) => ({ path: `skills/${skill}/${path}`, data })))),
+        ...Object.entries(pkg.skillsFiles ?? {}).map(([path, data]) => ({ path: `skills/${path}`, data })),
     ];
 }
 
@@ -320,7 +345,26 @@ export function checkPackage(pkg: AppPackage): string[] {
         if (tools.length && pkg.execution !== 'harness') problems.push(`${pkg.name}: an agent with tools is execution "harness"`);
         if (tools.length > MAX_AGENT_TOOLS) problems.push(`${pkg.name}: ${MAX_AGENT_TOOLS} tools at most`);
         for (const tool of tools) if (!/^([a-z0-9][a-z0-9-]{0,62}\/)?[a-z][a-z0-9_-]{0,62}$/.test(tool)) problems.push(`${pkg.name}: tool ${tool}: <name> or <app>/<name>`);
-        for (const skill of Object.keys(pkg.skills ?? {})) if (!NAME.test(skill)) problems.push(`${pkg.name}: skill ${skill}: a-z, 0-9, _ and -`);
+        for (const [skill, given] of Object.entries(pkg.skills ?? {})) {
+            if (!NAME.test(skill)) problems.push(`${pkg.name}: skill ${skill}: a-z, 0-9, _ and -`);
+            // CR-084: the folder of a skill: SKILL.md in it, its paths plain.
+            if (typeof given !== 'string') {
+                if (!('SKILL.md' in given)) problems.push(`${pkg.name}: skill ${skill}: SKILL.md`);
+                for (const path of Object.keys(given)) if (!skillPathOk(path)) problems.push(`${pkg.name}: skill ${skill}: ${path.slice(0, 120)}: a relative path, its parts A-Z a-z 0-9 . _ @ + -`);
+            }
+        }
+        for (const path of Object.keys(pkg.skillsFiles ?? {})) {
+            const top = path.split('/')[0]!;
+            if (!skillPathOk(path)) problems.push(`${pkg.name}: skills file ${path.slice(0, 120)}: a relative path, its parts A-Z a-z 0-9 . _ @ + -`);
+            else if (pkg.skills && top in pkg.skills) problems.push(`${pkg.name}: skills file ${path}: inside the skill ${top}`);
+        }
+        // CR-084: an agent of the sessions works in a chat of the runner, with its tools and skills.
+        if (pkg.session) {
+            if (pkg.execution !== 'harness') problems.push(`${pkg.name}: an agent of the sessions is execution "harness"`);
+            if (pkg.chat === false) problems.push(`${pkg.name}: session or chat: false, not both`);
+        }
+        const files = packageFiles(pkg);
+        if (files.length > PACKAGE_MAX_FILES) problems.push(`${pkg.name}: ${PACKAGE_MAX_FILES} files at most (${files.length})`);
     }
     return problems;
 }
@@ -429,6 +473,8 @@ export interface PackageView {
     execution?: 'model' | 'harness';
     /** CR-060: an agent of a workflow only: no chat offers it. */
     chat?: false;
+    /** CR-084: an agent of the sessions of the app (an agent chat of the runner); `chat` is false too. */
+    session?: true;
     /** CR-076: what an agent recommends. */
     defaults?: { effort?: string; threshold?: number };
     /** CR-056: the tools of an agent, `<owner>/<name>`. CR-057: those a workflow needs besides its agents'. */

@@ -89,6 +89,25 @@
 | [CR-081](https://github.com/sherpadvisorylab/llmnative-agentico/issues/77) | Una riga dell'activity chiusa che resta in coda e occupa un worker | Media | CR-056, CR-080 | ✅ rilasciata (0.97.2) |
 | [CR-082](https://github.com/sherpadvisorylab/llmnative-agentico/issues/79) | Un link alla scheda di un workflow, un solo Salva nella scheda del runner e le icone dell'indirizzo del webhook | Bassa | CR-037, CR-075, CR-076, CR-078 | ✅ rilasciata (0.98.0) |
 | [CR-083](https://github.com/sherpadvisorylab/llmnative-agentico/issues/81) | Gli avvisi del riquadro GitHub issues: la migrazione fatta in una riga, gli eventi non smistati già visti | Bassa | CR-078, CR-079, CR-082 | ✅ rilasciata (0.99.0) |
+| [CR-084](https://github.com/sherpadvisorylab/llmnative-agentico/issues/83) | I kit di Playbook come agenti delle sessioni: skill di più file e chat d'agente dal server | Alta | CR-056, CR-060, CR-074 | 🟡 implementata |
+
+---
+
+## CR-084 — I kit di Playbook come agenti delle sessioni: skill di più file e chat d'agente dal server
+
+**Stato:** 🟡 implementata · Issue #83
+**Origine:** Playbook #74, secondo tempo: una sessione di progettazione diventa una chat d'agente del runner (2.20).
+
+- Skill come cartelle di file (`SKILL.md` obbligatorio, script, template, binari) e `skillsFiles` per i file accanto
+  alle skill (licenza, fonte). Percorsi controllati come li prende il runner; 2000 file e 20 MB al massimo.
+- `session: true`: nel manifest diventa `chat: false` (runner 2.21.1 apre in una chat d'agente anche un agente
+  `chat: false`), quindi nessuna chat di Agentico né workflow lo offre; nella pagina Agenti "Solo nelle sessioni dell'app".
+- `server.packages(app).agentChats`: sul runner del lavoro in background dell'organizzazione, con la sua chiave e senza
+  persona; il pacchetto installato lì se manca (`no-package`), gli interruttori ridati una volta (`not-active`).
+  Nessuna route per il browser: chi vede una chat lo decide l'app.
+- Una chat resta sul suo runner (`agentico_agent_chats`): cambiato il runner, `agents.onAgentChatsMoved` dice all'app
+  quelle rimaste su quello di prima, che le chiude lì (con la PR se c'è lavoro).
+- Il `context` di lancio non è mandato: le chat d'agente del runner lo ignorano.
 
 ---
 
