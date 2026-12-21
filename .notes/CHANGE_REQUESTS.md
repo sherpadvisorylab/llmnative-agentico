@@ -86,13 +86,13 @@
 | [CR-078](https://github.com/sherpadvisorylab/llmnative-agentico/issues/70) | Il workflow su issue di GitHub in Agentico: pacchetti per organizzazione, interruttore, connessioni, migrazione | Alta | CR-073, CR-075, CR-076, CR-077 | ✅ rilasciata (0.95.0) |
 | [CR-079](https://github.com/sherpadvisorylab/llmnative-agentico/issues/72) | Ritocchi dalle prove su un runner vero: scheda del workflow, accensione in un clic, avvisi del contratto, disinstallazione, sincronizzazione | Media | CR-075, CR-076, CR-077, CR-078 | ✅ rilasciata (0.96.0) |
 | [CR-080](https://github.com/sherpadvisorylab/llmnative-agentico/issues/74) | I worker di un'organizzazione in tempo reale: stream, hook e componente | Media | CR-068, CR-078 | ✅ rilasciata (0.97.0) |
-| [CR-081](https://github.com/sherpadvisorylab/llmnative-agentico/issues/77) | Una riga dell'activity chiusa che resta in coda e occupa un worker | Media | CR-056, CR-080 | 🚧 in corso |
+| [CR-081](https://github.com/sherpadvisorylab/llmnative-agentico/issues/77) | Una riga dell'activity chiusa che resta in coda e occupa un worker | Media | CR-056, CR-080 | ✅ rilasciata (0.97.2) |
 
 ---
 
 ## CR-081 — Una riga dell'activity chiusa che resta in coda
 
-**Stato:** 🚧 in corso · Issue #77
+**Stato:** ✅ rilasciata il 21/12/2026 (0.97.2) · Issue #77 · PR #78
 **Origine:** prove di Playbook #59: `AgenticoWorkers` mostrava "architect testt #50" in coda a turno finito.
 
 - Causa (log dello studio su Windows): `agent activity not updated … EPERM: operation not permitted, rename
