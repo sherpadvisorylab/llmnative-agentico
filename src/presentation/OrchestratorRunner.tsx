@@ -231,7 +231,7 @@ export function OrchestratorRunner({ userGoal, resume, note }: {
         if (reasoningRef.current && !resume) agent.setReasoning(reasoningRef.current);
         // CR-033: a session reopened from the history: its chat goes on from where it was, with where the person is now.
         if (resume) {
-            void agent.resume(paramsNow(), { history: resume.history, activity: resume.activity as never, ...(resume.reasoning ? { reasoning: resume.reasoning } : {}) }).then(() => {
+            void agent.resume(paramsNow(), { history: resume.history, activity: resume.activity as never, ...(resume.reasoning ? { reasoning: resume.reasoning } : {}), ...(resume.model ? { model: resume.model } : {}) }).then(() => {
                 if (note) agent.absorb([], note);
             });
             return;
@@ -330,6 +330,8 @@ export function OrchestratorRunner({ userGoal, resume, note }: {
             history: snap.history, activity,
             // CR-065: the effort chosen for the chat.
             ...(snap.reasoning ? { reasoning: snap.reasoning } : {}),
+            // CR-089: and its model.
+            ...(snap.model ? { model: snap.model } : {}),
         });
     };
 

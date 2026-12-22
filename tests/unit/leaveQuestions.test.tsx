@@ -72,3 +72,47 @@ describe('a message of the person instead of the answers (CR-088)', () => {
         expect(result.current.activity.at(-1)?.detail).toBe('Searching the memory.');
     });
 });
+
+describe('the model chosen for a chat (CR-089)', () => {
+    const models = [{ label: 'Claude Opus', value: 'h:opus' }, { label: 'Claude Sonnet', value: 'h:sonnet' }];
+    const definition = (offered = models): Definition => ({
+        buildContext: (params) => params,
+        buildPrompt: () => '',
+        buildFollowUpPrompt: (text) => text,
+        parseResponse: () => null,
+        fallback: () => ({ text: 'no model' }),
+        conversational: true,
+        executor: {
+            models: () => offered,
+            // The project chose Opus for the agent.
+            projectModel: () => 'h:opus',
+            turn: async () => ({ text: 'ok' }),
+        },
+    });
+
+    it('is saved with the chat and chosen again when it reopens, before the project', async () => {
+        const first = renderHook(() => useAgent(definition(), { defaultEnabled: true }), { wrapper });
+        await act(async () => { await first.result.current.resume({ project: 'shop' }, { history: [], activity: [] }); });
+        expect(first.result.current.selectedModel).toBe('h:opus');
+        act(() => { first.result.current.setSelectedModel('h:sonnet'); });
+        const saved = first.result.current.snapshot()!;
+        expect(saved.model).toBe('h:sonnet');
+
+        const again = renderHook(() => useAgent(definition(), { defaultEnabled: true }), { wrapper });
+        await act(async () => { await again.result.current.resume({ project: 'shop' }, saved); });
+        expect(again.result.current.selectedModel).toBe('h:sonnet');
+        expect(again.result.current.snapshot()?.model).toBe('h:sonnet');
+    });
+
+    it('gives way to the usual order when the model saved is no longer offered', async () => {
+        const { result } = renderHook(() => useAgent(definition([models[0]]), { defaultEnabled: true }), { wrapper });
+        await act(async () => { await result.current.resume({ project: 'shop' }, { history: [], activity: [], model: 'h:sonnet' }); });
+        expect(result.current.selectedModel).toBe('h:opus');
+    });
+
+    it('is not saved when the person did not choose one', async () => {
+        const { result } = renderHook(() => useAgent(definition(), { defaultEnabled: true }), { wrapper });
+        await act(async () => { await result.current.resume({ project: 'shop' }, { history: [], activity: [] }); });
+        expect(result.current.snapshot()).not.toHaveProperty('model');
+    });
+});

@@ -88,6 +88,8 @@ export interface EntityChatSnapshot {
     synced?: boolean;
     /** CR-065: the effort the person chose for this chat in its composer: before the project's and the settings'. */
     reasoning?: 'low' | 'medium' | 'high' | 'max';
+    /** CR-089: the model the person chose for this chat: before the project's when it reopens, while still offered. */
+    model?: string;
     /** Etichetta human-friendly dell'entità (es. il nome del tema) — usata dallo storico chat
      * di Agentico (vedi Agentico.tsx) per mostrare "cosa" senza dover rileggere l'entità stessa
      * dal suo DataProviderAdapter (che questo store, domain-side, non possiede). */

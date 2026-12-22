@@ -696,6 +696,8 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
             activity: [...(current.precedingActivity ?? []), ...snap.activity],
             // CR-065: the effort chosen for the chat.
             ...(snap.reasoning ? { reasoning: snap.reasoning } : {}),
+            // CR-089: and its model.
+            ...(snap.model ? { model: snap.model } : {}),
             // The destination that wrote the entity: done when the chat is reopened.
             ...(destinationId ? { applied: [destinationId] } : {}),
         });

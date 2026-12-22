@@ -599,10 +599,10 @@ export interface AgenticoDict {
     resizePanelHint: string;
     /** Accessible name of the questions docked at the bottom of the panel. */
     pendingQuestions: string;
-    /** CR-088: under the docked questions: leaves them for the composer, to write in one's own words. */
-    writeOwnWords: string;
+    /** CR-088, CR-089: next to Next in the docked questions: leaves them for the composer, to write in one's own words. */
+    skipQuestions: string;
     /** Its tooltip: the key that does the same. */
-    writeOwnWordsHint: string;
+    skipQuestionsHint: string;
     /** Above the composer while the questions left are still open: docks them again. */
     backToQuestions: string;
     /** Stops the turn while its questions are docked (the composer, with its stop button, is hidden). */

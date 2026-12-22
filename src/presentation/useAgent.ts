@@ -202,7 +202,7 @@ export interface UseAgentResult<TParams, TResult> extends AgentControlState {
      * `seed.activity` cosi un sendMessage() successivo continui esattamente come se la
      * conversazione non fosse mai stata interrotta. `params` deve avere la stessa forma con cui
      * la sessione originale era stata avviata (lo stesso TParams grezzo salvato nello snapshot). */
-    resume: (params: TParams, seed: { history: AIConversationTurn[]; activity: AgentActivityEntry[]; reasoning?: ChatEffort }) => Promise<TResult | null>;
+    resume: (params: TParams, seed: { history: AIConversationTurn[]; activity: AgentActivityEntry[]; reasoning?: ChatEffort; model?: string }) => Promise<TResult | null>;
     /** Esegue direttamente il fallback deterministico dell'agente, bypassando l'AI — per il
      * bottone "Continua senza AI" mostrato accanto a "Riprova" quando la chiamata al modello
      * fallisce (rete/provider giù, non una risposta non valida: quel caso ricade già da solo
@@ -221,7 +221,7 @@ export interface UseAgentResult<TParams, TResult> extends AgentControlState {
      * un valore memoizzato: deve leggere `sessionRef`/`activity` correnti al momento della
      * chiamata (tipicamente un click su Salva, molto dopo l'ultimo turno), mai una chiusura
      * stantia catturata al mount. */
-    snapshot: () => { history: AIConversationTurn[]; activity: AgentActivityEntry[]; reasoning?: ChatEffort } | null;
+    snapshot: () => { history: AIConversationTurn[]; activity: AgentActivityEntry[]; reasoning?: ChatEffort; model?: string } | null;
     /** CR-065: the effort chosen for this chat (its composer); none: the project's, else the settings'. */
     reasoning: ChatEffort | undefined;
     setReasoning: (reasoning: ChatEffort | undefined) => void;
@@ -475,6 +475,8 @@ export function useAgent<TParams, TContext, TResult>(
         setChatReasoningState(next);
     }, []);
     const remoteModelRef = useRef('');
+    // CR-089: the model chosen for this chat (`setSelectedModel`), saved with it and chosen again when it reopens.
+    const chatModelRef = useRef<string | undefined>(undefined);
     const setRemoteModel = (model: string) => {
         remoteModelRef.current = model;
         setRemoteModelState(model);
@@ -1171,10 +1173,12 @@ export function useAgent<TParams, TContext, TResult>(
         }
     };
 
-    const resume = async (params: TParams, seed: { history: AIConversationTurn[]; activity: AgentActivityEntry[]; reasoning?: ChatEffort }): Promise<TResult | null> => {
+    const resume = async (params: TParams, seed: { history: AIConversationTurn[]; activity: AgentActivityEntry[]; reasoning?: ChatEffort; model?: string }): Promise<TResult | null> => {
         if (runningRef.current) { setError(labelsRef.current.requestInProgress); return null; }
         // CR-065: the effort of the chat, as it was saved.
         setReasoning(seed.reasoning);
+        // CR-089: and its model.
+        chatModelRef.current = seed.model;
         runningRef.current = true;
         setError(null);
         // A chat saved while a turn ran (and left: the page reloaded, the server went away) shows that turn as
@@ -1197,7 +1201,13 @@ export function useAgent<TParams, TContext, TResult>(
             sessionRef.current = { params, context, tools, history, logId: crypto.randomUUID(), attachmentsRef };
             if (remote || alongside) {
                 await executor?.prepare?.(params).catch(() => undefined);
-                offerRemoteModels(params);
+                // CR-089: the model saved with the chat comes before the project's, while it is still offered.
+                offerRemoteModels(params, seed.model);
+            }
+            // CR-089: a model of the AI catalog saved with the chat, while the chat may still run on it.
+            if (seed.model && !remote && !isRemoteModel(seed.model) && Object.values(offeredCatalog).flat().some((model) => model.id === seed.model)) {
+                if (alongside) setRemoteModel('');
+                setSelectedModel(seed.model);
             }
             // A chat reopened: the executor of an alongside agent starts again at its next turn.
             remoteStartedRef.current = false;
@@ -1380,27 +1390,36 @@ export function useAgent<TParams, TContext, TResult>(
     // letta però solo quando qualcuno la invoca davvero (un salvataggio, evento raro innescato
     // dall'utente, non un percorso caldo): niente da memoizzare, il costo di ricrearla ad ogni
     // render è trascurabile.
-    const snapshot = (): { history: AIConversationTurn[]; activity: AgentActivityEntry[]; reasoning?: ChatEffort } | null => (
-        sessionRef.current ? { history: sessionRef.current.history, activity, ...(chatReasoningRef.current ? { reasoning: chatReasoningRef.current } : {}) } : null
+    const snapshot = (): { history: AIConversationTurn[]; activity: AgentActivityEntry[]; reasoning?: ChatEffort; model?: string } | null => (
+        sessionRef.current ? {
+            history: sessionRef.current.history, activity,
+            ...(chatReasoningRef.current ? { reasoning: chatReasoningRef.current } : {}),
+            ...(chatModelRef.current ? { model: chatModelRef.current } : {}),
+        } : null
     );
+    const pickModel = remote ? setRemoteModel : alongside
+        ? (id: string) => {
+            if (isRemoteModel(id)) {
+                setRemoteModel(id);
+                rememberModel(id);
+            }
+            else {
+                setRemoteModel('');
+                setSelectedModel(id);
+            }
+        }
+        : setSelectedModel;
 
     return {
         enabled, setEnabled, hasProviders,
         // A remote executor picks among its own models, not the AI catalog of the app; alongside the
         // catalog (CR-009), a model of either.
         selectedModel: remote ? remoteModel : alongside && remoteModel ? remoteModel : catalogModel,
-        setSelectedModel: remote ? setRemoteModel : alongside
-            ? (id: string) => {
-                if (isRemoteModel(id)) {
-                    setRemoteModel(id);
-                    rememberModel(id);
-                }
-                else {
-                    setRemoteModel('');
-                    setSelectedModel(id);
-                }
-            }
-            : setSelectedModel,
+        // CR-089: the model chosen is the chat's: saved with it.
+        setSelectedModel: (id: string) => {
+            chatModelRef.current = id || undefined;
+            pickModel(id);
+        },
         modelsByProvider: offeredCatalog, modelsLoading, running, error, canContinue, remote, remoteModels, alongside,
         ...(executor?.catalogGroup ? { catalogGroup: executor.catalogGroup } : {}),
         reasoning: chatReasoning, setReasoning,

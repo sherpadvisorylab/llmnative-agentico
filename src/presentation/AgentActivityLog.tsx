@@ -549,12 +549,14 @@ export function findDockedQuestions(activity: readonly AgentActivityEntry[], can
 
 /** A questions part of the agent with `ChatQuestions`: answerable while the entry is live and it has
  * no answers, read-only with its answers, disabled otherwise. */
-export function QuestionsPart({ entry, part, questions, autoFocus, className }: {
+export function QuestionsPart({ entry, part, questions, autoFocus, className, footerActions }: {
     entry: AgentActivityEntry;
     part: AgentQuestionsPart;
     questions?: AgentActivityLogQuestions;
     autoFocus?: boolean;
     className?: string;
+    /** CR-089: actions next to Next (framework CR-172), e.g. leaving the docked questions. */
+    footerActions?: React.ReactNode;
 }) {
     // CR-088: the person wrote a message of their own instead: no longer answerable.
     const answerable = !part.skipped && Boolean(questions?.canAnswer(entry.id));
@@ -565,6 +567,7 @@ export function QuestionsPart({ entry, part, questions, autoFocus, className }: 
             disabled={!part.answers && !answerable}
             onSubmit={questions && answerable ? (answers) => questions.onAnswer(entry.id, part.id, answers) : undefined}
             autoFocus={autoFocus}
+            {...(footerActions ? { footerActions } : {})}
             className={className ?? 'text-xs'}
         />
     );

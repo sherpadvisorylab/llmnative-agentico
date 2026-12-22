@@ -94,6 +94,23 @@
 | [CR-086](https://github.com/sherpadvisorylab/llmnative-agentico/issues/87) | Agenti avviati dalla chat con i parametri dell'app: il menu /, una chat nuova con l'agente scelto, il modello del runner | Media | CR-003, CR-060, CR-061, CR-085 | ✅ rilasciata (0.102.0) |
 | [CR-087](https://github.com/sherpadvisorylab/llmnative-agentico/issues/89) | Il nome della memoria nei Progetti come nella scheda Memoria: solo il namespace | Bassa | CR-047 | ⬜ |
 | [CR-088](https://github.com/sherpadvisorylab/llmnative-agentico/issues/90) | Uscire dalle domande: rispondere a parole proprie dal campo di testo | Media | CR-004, CR-005 | ✅ rilasciata (0.103.0) |
+| [CR-089](https://github.com/sherpadvisorylab/llmnative-agentico/issues/92) | Il modello scelto resta con la chat; "Skip" accanto a Next nelle domande | Media | CR-065, CR-085, CR-088, framework CR-172 | 🔄 in corso |
+
+---
+
+## CR-089 — Il modello scelto resta con la chat; "Skip" accanto a Next nelle domande
+
+**Stato:** 🔄 in corso · Issue #92
+**Origine:** Playbook #93: nelle sessioni il modello cambiato nella select tornava quello del progetto alla riapertura
+della chat; il link per uscire dalle domande andava accanto a Next.
+
+- Il modello scelto in una chat (`setSelectedModel`) è della chat: `snapshot().model`, salvato come `reasoning`
+  (`EntityChatSnapshot.model`) da tutti i runner. Alla ripresa viene prima del progetto, se è ancora offerto
+  (`offerRemoteModels(params, seed.model)`; un modello del catalogo con `setSelectedModel`); se non lo è, vale il solito
+  ordine. Senza una scelta della persona la chat non salva un modello.
+- "Skip" / "Salta" / "Überspringen" nelle domande ancorate, a sinistra di Next, con `footerActions` di `ChatQuestions`
+  (framework CR-172, 3.33.0); sostituisce il link sotto le domande della CR-088. Esc resta.
+- `@llmnative/react` ^3.33.0.
 
 ---
 

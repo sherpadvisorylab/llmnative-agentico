@@ -54,7 +54,7 @@ export function SubagentRunner({
     /** Presente = riprendi una chat già salvata invece di avviarne una nuova (vedi
      * AgenticoContext.resumeEntityChat) — `params` deve comunque essere la stessa forma raccolta
      * originariamente (manifest.toParams(params) viene chiamato in entrambi i casi). */
-    resumeSeed?: { history: AIConversationTurn[]; activity: AgentActivityEntry[]; applied?: string[]; reasoning?: 'low' | 'medium' | 'high' | 'max' };
+    resumeSeed?: { history: AIConversationTurn[]; activity: AgentActivityEntry[]; applied?: string[]; reasoning?: 'low' | 'medium' | 'high' | 'max'; model?: string };
     /** Modello scelto nel composer "starter" a monte (OrchestratorRunner.tsx's modelRef) — questo
      * componente monta la sua PROPRIA istanza di useAgent/useAIModelCatalog, indipendente da
      * quella dell'orchestratore che ha appena fatto l'handoff, quindi senza propagarlo qui
@@ -279,6 +279,8 @@ export function SubagentRunner({
             activity,
             // CR-065: the effort chosen for the chat.
             ...(snap.reasoning ? { reasoning: snap.reasoning } : {}),
+            // CR-089: and its model.
+            ...(snap.model ? { model: snap.model } : {}),
         });
         // Saved as the person writes too (the start of a turn): the chat is in the history (and in the lists of
         // the host) while its reply is being written, however long. Its title, once the reply is there.
@@ -305,6 +307,8 @@ export function SubagentRunner({
             activity,
             // CR-065: the effort chosen for the chat.
             ...(snap.reasoning ? { reasoning: snap.reasoning } : {}),
+            // CR-089: and its model.
+            ...(snap.model ? { model: snap.model } : {}),
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [outcomes]);
