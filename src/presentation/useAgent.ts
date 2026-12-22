@@ -23,8 +23,8 @@ import { DEFAULT_EFFORT } from '../domain/projectModels';
 import type { AIAttachment, AIConversationTurn, AIModelDescriptor, AIProviderAdapter, AIToolResult } from '@llmnative/react';
 import { toolOutputError, type AgentDefinition, type AgentExecutorModel, type AgentExecutorPartOptions, type AgentExecutorStep, type AgentModelGroupBadge, type AgentTool, type LatestAttachmentsRef, type AgentRunOutcome } from '../domain/agentDefinition';
 import {
-    DEFAULT_REASONING_PART_ID, DEFAULT_TEXT_PART_ID, cardOutcomeNote, formatQuestionAnswers, messagePartsText, upsertMessagePart,
-    type AgentCard, type AgentCardOutcome, type AgentCardPart, type AgentMessagePart, type AgentQuestion, type AgentQuestionAnswer, type AgentQuestionsAnswers, type AgentReasoningPart,
+    DEFAULT_REASONING_PART_ID, DEFAULT_TEXT_PART_ID, cardOutcomeNote, formatQuestionAnswers, messagePartsText, skippedQuestionsNote, upsertMessagePart,
+    type AgentCard, type AgentCardOutcome, type AgentCardPart, type AgentMessagePart, type AgentQuestion, type AgentQuestionAnswer, type AgentQuestionsAnswers, type AgentQuestionsPart, type AgentReasoningPart,
 } from '../domain/messageParts';
 import { extractErrorMessage } from '../domain/extractErrorMessage';
 import { applyMicroPrompts } from '../domain/microPrompts';
@@ -44,6 +44,8 @@ import { imagePreviews, type AttachmentPreview } from './imagePreview';
  * reale — vedi il turno di chiusura forzata sotto per cosa succede quando lo si raggiunge
  * comunque con lavoro legittimo ancora in corso. */
 const MAX_TOOL_ROUNDTRIPS = 20;
+// CR-088: how long a message of the person waits for the turn it stopped to end.
+const STOP_WAIT_MS = 5000;
 
 /** Soglia oltre la quale un allegato testuale NON viene più incollato nel messaggio al
  * provider (né persistito in history, vedi attachmentsHistoryText sotto) — solo esclusa dalla
@@ -333,6 +335,16 @@ export function useAgent<TParams, TContext, TResult>(
     // batch e non è garantito visibile sincronamente a una seconda chiamata di run()/
     // sendMessage() scattata nello stesso tick (es. doppio click prima del re-render).
     const runningRef = useRef(false);
+    // CR-088: who waits for the turn in progress to end (a message of the person that stopped it).
+    const idleWaitersRef = useRef<Array<() => void>>([]);
+    const markIdle = () => {
+        runningRef.current = false;
+        setRunning(false);
+        const waiters = idleWaitersRef.current;
+        idleWaitersRef.current = [];
+        for (const wake of waiters) wake();
+    };
+    const whenIdle = () => (runningRef.current ? new Promise<void>((resolve) => { idleWaitersRef.current.push(resolve); }) : Promise.resolve());
     // CR-016: the chat as it was when the person took it back to one of their messages, for the next turn
     // of the executor (it starts again from it); null once that turn has it.
     // `fresh`: no turn ran since, the chat is `activity`; else (a turn on the AI catalog came first) the log
@@ -668,6 +680,15 @@ export function useAgent<TParams, TContext, TResult>(
         if (note && session) session.pendingNote = [session.pendingNote, note].filter(Boolean).join('\n');
     };
 
+    /** CR-088: the questions of the agent still open: not answered nor closed, in its messages since the last one of the person. */
+    const openQuestions = (): Array<{ entryId: string; part: AgentQuestionsPart }> => {
+        const log = activityRef.current;
+        const since = log.map((entry) => entry.kind === 'user').lastIndexOf(true) + 1;
+        return log.slice(since).flatMap((entry) => (entry.kind !== 'thinking' ? [] : (entry.parts ?? [])
+            .filter((p): p is AgentQuestionsPart => p.type === 'questions' && !p.answers && !p.skipped)
+            .map((part) => ({ entryId: entry.id, part }))));
+    };
+
     const answerQuestions = async (entryId: string, partId: string, answers: AgentQuestionAnswer[]): Promise<TResult | null> => {
         const entry = activityRef.current.find((a) => a.id === entryId);
         const part = entry?.parts?.find((p) => p.type === 'questions' && p.id === partId);
@@ -699,7 +720,7 @@ export function useAgent<TParams, TContext, TResult>(
         // on from there.
         if (!remote) {
             markAnswered();
-            return sendMessage(formatQuestionAnswers(part.questions, answers));
+            return send(formatQuestionAnswers(part.questions, answers), undefined, true);
         }
         runningRef.current = true;
         setRunning(true);
@@ -708,8 +729,7 @@ export function useAgent<TParams, TContext, TResult>(
         try {
             return await runRemoteTurn('', false, undefined, { id: partId, answers, historyText: formatQuestionAnswers(part.questions, answers) });
         } finally {
-            runningRef.current = false;
-            setRunning(false);
+            markIdle();
         }
     };
 
@@ -1147,8 +1167,7 @@ export function useAgent<TParams, TContext, TResult>(
             setError(extractErrorMessage(err));
             return null;
         } finally {
-            runningRef.current = false;
-            setRunning(false);
+            markIdle();
         }
     };
 
@@ -1199,8 +1218,7 @@ export function useAgent<TParams, TContext, TResult>(
             setError(extractErrorMessage(err));
             return null;
         } finally {
-            runningRef.current = false;
-            setRunning(false);
+            markIdle();
         }
     };
 
@@ -1218,12 +1236,32 @@ export function useAgent<TParams, TContext, TResult>(
         if (session) session.pendingNote = [session.pendingNote, noteForModel].filter(Boolean).join('\n');
     };
 
-    const sendMessage = async (text: string, opts?: { attachments?: File[]; model?: string; retry?: boolean; params?: TParams }): Promise<TResult | null> => {
+    type SendOptions = { attachments?: File[]; model?: string; retry?: boolean; params?: TParams };
+    const sendMessage = (text: string, opts?: SendOptions): Promise<TResult | null> => send(text, opts, false);
+    /** `answering`: the text is the answers to the open questions (`answerQuestions`), not a message of the person instead of them. */
+    const send = async (text: string, opts: SendOptions | undefined, answering: boolean): Promise<TResult | null> => {
+        // CR-088: a message of the person while questions of the agent are open. The turn that waits for their answers
+        // stops (as with Stop), and the message goes as the next one of the chat.
+        const open = text.trim() && sessionRef.current && !answering ? openQuestions() : [];
+        if (runningRef.current && open.some(({ entryId, part }) => pendingQuestionsRef.current.has(`${entryId}:${part.id}`))) {
+            stop();
+            await Promise.race([whenIdle(), new Promise<void>((resolve) => { setTimeout(resolve, STOP_WAIT_MS); })]);
+        }
         if (runningRef.current) { setError(labelsRef.current.requestInProgress); return null; }
         setError(null);
         if (!text.trim()) { setError('Messaggio vuoto.'); return null; }
         const session = sessionRef.current;
         if (!session) { setError(labelsRef.current.noActiveSession); return null; }
+        if (open.length) {
+            // Closed as those of a stopped turn: shown, no longer answered.
+            const keys = new Set(open.map(({ entryId, part }) => `${entryId}:${part.id}`));
+            setActivity((prev) => prev.map((entry) => (!entry.parts?.some((p) => p.type === 'questions' && keys.has(`${entry.id}:${p.id}`)) ? entry : {
+                ...entry, parts: entry.parts.map((p) => (p.type === 'questions' && keys.has(`${entry.id}:${p.id}`) ? { ...p, skipped: true } : p)),
+            })));
+            // An agent of Agentico hears that they were not answered; a remote subagent gets the message as it is (its app
+            // decides how to read it).
+            if (!remote) session.pendingNote = [session.pendingNote, skippedQuestionsNote(open.flatMap(({ part }) => part.questions))].filter(Boolean).join('\n');
+        }
         // CR-033: where the person is now: the parameters of the session, and its tools read again from them.
         if (opts?.params) {
             session.params = opts.params;
@@ -1269,8 +1307,7 @@ export function useAgent<TParams, TContext, TResult>(
             setError(extractErrorMessage(err));
             return null;
         } finally {
-            runningRef.current = false;
-            setRunning(false);
+            markIdle();
         }
     };
 

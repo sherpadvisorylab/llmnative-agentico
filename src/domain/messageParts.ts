@@ -74,6 +74,8 @@ export interface AgentQuestionsPart {
     id: string;
     questions: AgentQuestion[];
     answers?: AgentQuestionAnswer[];
+    /** CR-088: the person wrote a message of their own instead of answering: shown, no longer answerable. */
+    skipped?: boolean;
 }
 
 /** An action of a card (CR-014), run by the host (`AgentDefinition.onCardAction`). */
@@ -167,4 +169,11 @@ export function formatQuestionAnswers(questions: readonly AgentQuestion[], answe
         const title = answer.header ?? questions[i]?.header ?? questions[i]?.question ?? answer.id ?? `${i + 1}`;
         return `${title}: ${answer.values.join(', ')}`;
     }).join('\n');
+}
+
+/** CR-088: the note for the model when the person writes a message of their own while its questions are open: they were
+ * not answered with the choices, and what follows is what the person wrote instead. */
+export function skippedQuestionsNote(questions: readonly AgentQuestion[]): string {
+    const asked = questions.map((question) => question.header ?? question.question).filter(Boolean);
+    return `[The person did not answer your questions with the choices${asked.length ? ` (${asked.join('; ')})` : ''}: they wrote the message below instead. Read it as their answer, or as what they want now.]`;
 }

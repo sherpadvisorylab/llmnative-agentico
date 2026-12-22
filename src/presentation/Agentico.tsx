@@ -77,8 +77,11 @@ function flattenModelOptions(modelsByProvider: Record<string, AIModelDescriptor[
  * specifica di Prompt). Chatbot si limita a raccogliere testo/allegati/modello e a
  * restituirli via `onSubmit`; la "politica" di cosa farne — chiamare `agent.sendMessage`,
  * accodare il risultato alla history — resta qui, mai responsabilità di Chatbot. */
-function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
+function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit, openQuestions }: {
     task: AgenticoTask;
+    /** CR-088: the questions of the agent the person left to write in their own words: still open, docked again with
+     * "Back to the questions" while nothing is written. Meanwhile a message can be sent though their turn waits. */
+    openQuestions?: { onBack: () => void };
     /** CR-016: the message of the person being edited: its text in the composer, sent in its place. */
     editing?: AgentActivityEntry | null;
     onCancelEdit?: () => void;
@@ -87,7 +90,8 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
     const t = useAgenticoI18n();
     const [text, setText] = useState('');
     const { agent, onApplied, manualEntry } = task;
-    const running = agent.running;
+    // CR-088: a turn that waits for the answers to its questions takes a message instead (it stops, the message goes).
+    const running = agent.running && !openQuestions;
     useEffect(() => {
         if (editing) setText(editing.detail ?? '');
     }, [editing]);
@@ -198,6 +202,12 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
 
     return (
         <>
+        {openQuestions && !editing && !text.trim() && (
+            <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
+                <Icon name="list-checks" size={12} className="shrink-0" />
+                <ActionButton label={t.backToQuestions} variant="link" className="p-0 text-xs" onClick={openQuestions.onBack} />
+            </div>
+        )}
         {editing && (
             <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
                 <Icon name="pencil" size={12} className="shrink-0" />
@@ -753,7 +763,17 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
     // Questions waiting in the latest message of the agent (CR-005) are docked at the bottom of the
     // panel, in place of the composer, as Claude Code and Cursor do; the message of the person no
     // longer sticks at the top meanwhile. Answered (or the turn stopped), they are back in the thread.
-    const docked = questions ? findDockedQuestions(displayedActivity, questions.canAnswer) : null;
+    const dockable = questions ? findDockedQuestions(displayedActivity, questions.canAnswer) : null;
+    // CR-088: the person left the docked questions to write in their own words: in the thread again (still answerable),
+    // the composer back with the focus, until they go back to them.
+    const dockKey = dockable ? `${dockable.entry.id}:${dockable.part.id}` : null;
+    const [leftQuestions, setLeftQuestions] = useState<string | null>(null);
+    const docked = dockable && leftQuestions !== dockKey ? dockable : null;
+    const composerRef = useRef<HTMLDivElement>(null);
+    const leaveQuestions = () => {
+        setLeftQuestions(dockKey);
+        requestAnimationFrame(() => composerRef.current?.querySelector('textarea')?.focus());
+    };
     // Il fallback dell'orchestratore (agenticoOrchestratorAgent.ts) non è mai un vero handoff —
     // solo un messaggio da leggere, non può indovinare l'intento senza AI. Quando invece il
     // target è già noto (scopedSubagentId esplicito, vedi startOrchestrator/TemplateImportButton)
@@ -1080,23 +1100,36 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
                 <section
                     aria-label={t.pendingQuestions}
                     className="flex min-h-0 shrink flex-col border-t border-border/60"
+                    // CR-088: Esc leaves the questions for the composer.
+                    onKeyDown={(event) => {
+                        if (event.key !== 'Escape' || event.defaultPrevented) return;
+                        event.preventDefault();
+                        leaveQuestions();
+                    }}
                 >
                     {task.panelActions && <div className="shrink-0 px-4 pt-3">{task.panelActions}</div>}
                     <div className="min-h-0 overflow-y-auto px-4 py-3">
                         <QuestionsPart key={`${docked.entry.id}:${docked.part.id}`} entry={docked.entry} part={docked.part} questions={questions} autoFocus />
                     </div>
-                    {task.agent.running && (
-                        <div className="flex shrink-0 justify-end px-4 pb-3">
-                            <ActionButton icon="square" label={t.stop} variant="secondary" onClick={task.agent.stop} />
-                        </div>
-                    )}
+                    <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-3">
+                        <ActionButton label={t.writeOwnWords} title={t.writeOwnWordsHint} variant="link" className="p-0 text-xs" onClick={leaveQuestions} />
+                        {task.agent.running && <ActionButton icon="square" label={t.stop} variant="secondary" onClick={task.agent.stop} />}
+                    </div>
                 </section>
             ) : (
-                <div className="border-t border-border/60 px-4 py-3">
+                <div ref={composerRef} className="border-t border-border/60 px-4 py-3">
                     {/* What the controls of the host show (registerSubagentControls, CR-003), right above the composer. */}
                     {task?.panelActions && <div className="mb-2">{task.panelActions}</div>}
                     {task
-                        ? <AgenticoComposer key={task.id} task={task} editing={editing} onCancelEdit={() => setEditing(null)} onSendEdit={(entry, text) => askRewind(entry, text)} />
+                        ? <AgenticoComposer
+                            key={task.id}
+                            task={task}
+                            editing={editing}
+                            onCancelEdit={() => setEditing(null)}
+                            onSendEdit={(entry, text) => askRewind(entry, text)}
+                            // CR-088: the questions left open: the composer sends while their turn waits, and they dock again.
+                            {...(dockable ? { openQuestions: { onBack: () => setLeftQuestions(null) } } : {})}
+                        />
                         : <AgenticoStarterComposer />}
                 </div>
             )}

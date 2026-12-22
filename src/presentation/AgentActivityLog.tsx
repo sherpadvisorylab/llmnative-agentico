@@ -543,7 +543,7 @@ export function findDockedQuestions(activity: readonly AgentActivityEntry[], can
     if (!entry || entry.kind !== 'thinking' || !entry.parts) return null;
     if (entry.status === 'stopped' || entry.status === 'error') return null;
     const part = [...entry.parts].reverse().find((p): p is AgentQuestionsPart => p.type === 'questions');
-    if (!part || part.answers || !canAnswer(entry.id)) return null;
+    if (!part || part.answers || part.skipped || !canAnswer(entry.id)) return null;
     return { entry, part };
 }
 
@@ -556,7 +556,8 @@ export function QuestionsPart({ entry, part, questions, autoFocus, className }: 
     autoFocus?: boolean;
     className?: string;
 }) {
-    const answerable = Boolean(questions?.canAnswer(entry.id));
+    // CR-088: the person wrote a message of their own instead: no longer answerable.
+    const answerable = !part.skipped && Boolean(questions?.canAnswer(entry.id));
     return (
         <ChatQuestions
             questions={part.questions}
