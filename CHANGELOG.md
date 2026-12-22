@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.104.0] - 2026-12-22
+
 ### Added
 
 - CR-089: the model chosen in a chat is the chat's: saved with it (`EntityChatSnapshot.model`, `snapshot().model`) and
