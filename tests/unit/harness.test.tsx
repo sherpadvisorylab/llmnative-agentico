@@ -330,3 +330,59 @@ describe('an agent of a project of the app on the harness (CR-061)', () => {
         expect(turns[0]).toMatchObject({ model: 'runner:claude-code/opus', reasoning: 'high' });
     });
 });
+
+describe('CR-085: a remote agent with the models of the runner', () => {
+    const models = [{ label: 'Claude Code · sonnet', value: 'runner:claude-code/sonnet', group: 'Your subscription' }, { label: 'Claude Code · opus', value: 'runner:claude-code/opus', group: 'Your subscription' }];
+    const setup = (modelChoice: boolean) => {
+        const { harness, turns } = fakeHarness();
+        const resolveFor = vi.fn(async (project: string, agent: string) => (project === 'shop' && agent === 'playbook-design-bmad' ? { model: 'runner:claude-code/opus', reasoning: 'high' as const } : undefined));
+        const withProjects: AgenticoHarness = { ...harness, models: () => models, defaultModel: () => 'runner:claude-code/sonnet', resolveFor };
+        const remoteTurns: Array<AgentExecutorTurn<Params, Ctx>> = [];
+        const agent: AgentDefinition<Params, Ctx, { said: string }> = {
+            ...definition(),
+            modelProject: () => 'shop',
+            executor: {
+                ...(modelChoice ? { modelChoice: true } : {}),
+                models: () => [{ label: 'Own model', value: 'own' }],
+                turn: async (turn) => {
+                    remoteTurns.push(turn);
+                    return { text: 'from the studio' };
+                },
+            },
+        };
+        const wrapper = ({ children }: { children: React.ReactNode }) => (
+            <I18nProvider><AgenticoHarnessContext.Provider value={withProjects}>{children}</AgenticoHarnessContext.Provider></I18nProvider>
+        );
+        localStorage.clear();
+        const hook = renderHook(() => useAgent(agent, { agent: 'playbook-design-bmad' }), { wrapper });
+        return { hook, turns, remoteTurns, resolveFor };
+    };
+
+    it('offers the models of the runner, starts on the model and effort of its project, and its executor answers the turn', async () => {
+        const { hook: { result }, turns, remoteTurns, resolveFor } = setup(true);
+        await act(async () => { await result.current.run({ goal: 'a brief' }, { openingMessage: 'A greeting tool' }); });
+        expect(resolveFor).toHaveBeenCalledWith('shop', 'playbook-design-bmad');
+        expect(result.current.remoteModels.map((option) => option.value)).toEqual(models.map((option) => option.value));
+        expect(remoteTurns[0]).toMatchObject({ model: 'runner:claude-code/opus', reasoning: 'high', first: true });
+        // The runner of the chats never answers it: only its choice is used.
+        expect(turns).toHaveLength(0);
+    });
+
+    it('the effort chosen in the chat wins over the project', async () => {
+        const { hook: { result }, remoteTurns } = setup(true);
+        await act(async () => { await result.current.run({ goal: 'a brief' }, { openingMessage: 'A greeting tool' }); });
+        act(() => { result.current.setReasoning('low'); });
+        await act(async () => { await result.current.sendMessage('go on'); });
+        expect(remoteTurns[1]).toMatchObject({ reasoning: 'low' });
+    });
+
+    it('without modelChoice a remote agent keeps its own models, as before', async () => {
+        const { hook: { result }, remoteTurns, resolveFor } = setup(false);
+        await act(async () => { await result.current.run({ goal: 'a brief' }, { openingMessage: 'A greeting tool' }); });
+        expect(result.current.remoteModels.map((option) => option.value)).toEqual(['own']);
+        expect(resolveFor).not.toHaveBeenCalled();
+        // No default of its own: the first turn goes without a model until the person picks one, as before.
+        expect(remoteTurns[0].model).toBeUndefined();
+        expect(remoteTurns[0].reasoning).toBeUndefined();
+    });
+});

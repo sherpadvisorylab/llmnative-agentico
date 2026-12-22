@@ -227,9 +227,12 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
     // CR-061: what Agentico resolved for the project of the agent (from its params), read by `prepare`.
     const resolved = new Map<string, { model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max' } | undefined>();
     const ownProject = (params: TParams | undefined) => (params !== undefined ? definition.modelProject?.(params) : undefined);
-    const chosen = (params?: TParams) => {
+    const projectChoice = (params?: TParams) => {
         const of = ownProject(params);
-        const project = of ? resolved.get(of) : options.agent ? harness.choiceFor?.(options.agent) : undefined;
+        return of ? resolved.get(of) : options.agent ? harness.choiceFor?.(options.agent) : undefined;
+    };
+    const chosen = (params?: TParams) => {
+        const project = projectChoice(params);
         const personal = options.reasoning?.();
         return personal ? { ...project, reasoning: personal } : project;
     };
@@ -241,7 +244,7 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
         models: () => harness.models(),
         // CR-047: the model the project chose for this agent, else the one a chat starts with on the harness.
         ...(harness.defaultModel || harness.choiceFor || resolves ? { defaultModel: (params: TParams) => chosen(params)?.model ?? harness.defaultModel?.() } : {}),
-        ...(harness.choiceFor || resolves ? { projectModel: (params: TParams) => chosen(params)?.model } : {}),
+        ...(harness.choiceFor || resolves ? { projectModel: (params: TParams) => chosen(params)?.model, projectReasoning: (params: TParams) => projectChoice(params)?.reasoning } : {}),
         ...(resolves ? {
             async prepare(params: TParams) {
                 const project = ownProject(params);

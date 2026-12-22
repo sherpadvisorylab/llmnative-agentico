@@ -380,7 +380,8 @@ export function useAgent<TParams, TContext, TResult>(
     // CR-074: with the chats on the Cloud, a subagent of a project of the app stays on the runner of the background.
     const harness = chatHarness ?? (definition.modelProject ? projectHarness : null);
     const cloudChat = useCloudChat();
-    const harnessExecutor = useMemo(() => (harness && (!definition.executor || definition.executor.alongside) ? createHarnessExecutor(definition, harness, {
+    // CR-085: also for a remote executor that takes its models from the runner (`modelChoice`): only its choice is used.
+    const harnessExecutor = useMemo(() => (harness && (!definition.executor || definition.executor.alongside || definition.executor.modelChoice) ? createHarnessExecutor(definition, harness, {
         labels: {
             approveQuestion: labelsRef.current.approveQuestion,
             approve: labelsRef.current.approve,
@@ -404,6 +405,22 @@ export function useAgent<TParams, TContext, TResult>(
     const executor = useMemo((): AgentDefinition<TParams, TContext, TResult>['executor'] => {
         const own = definition.executor;
         if (!own) return harnessExecutor;
+        // CR-085: the executor answers every turn; the models, and the model and effort of the project, of the runner.
+        if (own.modelChoice && !own.alongside && harnessExecutor) {
+            const { models: _models, defaultModel: _default, projectModel: _project, projectReasoning: _reasoning, prepare: _prepare, ...rest } = own;
+            return {
+                ...rest,
+                ...(harnessExecutor.models ? { models: harnessExecutor.models } : {}),
+                ...(harnessExecutor.defaultModel ? { defaultModel: harnessExecutor.defaultModel } : {}),
+                ...(harnessExecutor.projectModel ? { projectModel: harnessExecutor.projectModel } : {}),
+                ...(harnessExecutor.projectReasoning ? { projectReasoning: harnessExecutor.projectReasoning } : {}),
+                ...(harnessExecutor.prepare || own.prepare ? {
+                    prepare: async (params: TParams) => {
+                        await Promise.all([harnessExecutor.prepare?.(params), own.prepare?.(params)]);
+                    },
+                } : {}),
+            };
+        }
         if (!own.alongside || !harnessExecutor) return own;
         const onHarness = (model: string | undefined) => Boolean(model) && (harnessExecutor.models?.({} as TParams) ?? []).some((option) => option.value === model);
         return {
@@ -584,6 +601,11 @@ export function useAgent<TParams, TContext, TResult>(
                 ...(rewound ? { rewound } : {}),
                 ...(attachments?.length ? { attachments } : {}),
                 ...((model || remoteModelRef.current) ? { model: model || remoteModelRef.current } : {}),
+                // CR-085: the effort chosen in the chat, else the project's for the agent.
+                ...(() => {
+                    const reasoning = chatReasoningRef.current ?? executor.projectReasoning?.(session.params);
+                    return reasoning ? { reasoning } : {};
+                })(),
                 ...(answers ? { answers: { id: answers.id, answers: answers.answers } } : {}),
                 onText, onReasoning, onStep, onQuestions, onCard,
             });
