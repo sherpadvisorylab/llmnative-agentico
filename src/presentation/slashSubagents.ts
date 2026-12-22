@@ -4,7 +4,7 @@
 import { createElement, useMemo, useSyncExternalStore } from 'react';
 import type { EditorCommand } from '@llmnative/react';
 import { chatPackagesVersion, subscribeChatPackages } from '../domain/chatPackages';
-import { findSubagentManifest, getChatSubagents, slashNameOf } from '../domain/subagentRegistry';
+import { findSubagentManifest, getChatSubagents, onNewChatChange, slashNameOf, slashStartOf } from '../domain/subagentRegistry';
 import { useAgenticoI18n } from '../i18n';
 import { useAgentico } from './AgenticoContext';
 import { ChatAvatar } from './AgentActivityLog';
@@ -31,16 +31,26 @@ export function slashPrefixOf(text: string): { id: string; name: string; label: 
 /** The text sent for a message with a sub agent chosen in the composer: "/<name> " before it, as the model reads it. */
 export const withSlashChoice = (text: string, choice: string | null) => (choice ? `/${slashNameOf(choice)} ${text}` : text);
 
+/** CR-086: the answers of `slashStart` change with the page: "/" is built again when the app says so. */
+let slashStartsVersion = 0;
+const subscribeSlashStarts = (listener: () => void) => onNewChatChange(() => { slashStartsVersion += 1; listener(); });
+const slashStartsSnapshot = () => slashStartsVersion;
+
 /**
  * The commands of "/": one per sub agent offered to the person; `onChoose` hears the one chosen. The one chosen is a
- * badge of the composer (`slashChoice`), not text: what was typed after "/" goes away.
+ * badge of the composer (`slashChoice`), not text: what was typed after "/" goes away. CR-086: a sub agent with
+ * `slashStart` is offered while it answers (also when `onlyWhenAnchored`) and `onChoose` does not hear it: it starts a
+ * chat of its own. `onlyStarts`: only those (the chat of a sub agent).
  */
-export function useSlashSubagents(onChoose?: (id: string) => void): EditorCommand[] {
+export function useSlashSubagents(onChoose?: (id: string) => void, options?: { onlyStarts?: boolean }): EditorCommand[] {
     const t = useAgenticoI18n();
     const { chatAgentsOff, setSlashChoice } = useAgentico();
     const version = useSyncExternalStore(subscribeChatPackages, chatPackagesVersion);
+    const starts = useSyncExternalStore(subscribeSlashStarts, slashStartsSnapshot);
+    const onlyStarts = options?.onlyStarts ?? false;
     return useMemo(() => getChatSubagents()
-        .filter((manifest) => !manifest.onlyWhenAnchored && !chatAgentsOff.includes(manifest.id))
+        .filter((manifest) => !chatAgentsOff.includes(manifest.id))
+        .filter((manifest) => (manifest.slashStart ? Boolean(slashStartOf(manifest.id)) : !onlyStarts && !manifest.onlyWhenAnchored))
         .map((manifest) => ({
             // The name with "/" between app and agent (and the levels after), never the id of the tools of the model.
             name: slashNameOf(manifest.id),
@@ -51,10 +61,10 @@ export function useSlashSubagents(onChoose?: (id: string) => void): EditorComman
             group: manifest.slashGroup ?? t.slashSubagents,
             handler: () => {
                 setSlashChoice(manifest.id);
-                onChoose?.(manifest.id);
+                if (!manifest.slashStart) onChoose?.(manifest.id);
                 return '';
             },
         })),
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    [version, chatAgentsOff, t]);
+    [version, starts, chatAgentsOff, t, onlyStarts]);
 }

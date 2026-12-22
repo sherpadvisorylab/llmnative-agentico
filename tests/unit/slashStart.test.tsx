@@ -1,0 +1,212 @@
+// CR-086: a sub agent that starts a chat of its own from "/" (or a button of the app), with the params the app gives, the
+// models of the runner and the model and effort its project chose for it.
+import React, { useEffect } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { z } from 'zod';
+import { I18nProvider, type EditorCommand } from '@llmnative/react';
+import {
+    Agentico,
+    AgenticoProvider,
+    newChatChanged,
+    registerSubagents,
+    slashStartOf,
+    useAgentico,
+    type AgentExecutorTurn,
+    type AgenticoHarness,
+    type AgenticoScope,
+    type SubagentManifest,
+} from '../../src';
+import { useSlashSubagents } from '../../src/presentation/slashSubagents';
+
+type Params = { project: string; session: string; topic: string };
+type Turn = AgentExecutorTurn<Params, Params> & { reply: (text: string) => void };
+
+const models = [
+    { label: 'Claude Code · sonnet', value: 'runner:claude-code/sonnet', group: 'Your subscription' },
+    { label: 'Claude Code · opus', value: 'runner:claude-code/opus', group: 'Your subscription' },
+];
+
+/** The project the page is on: none, the agents of the projects are not offered. */
+let project: string | null = 'shop';
+let sessions = 0;
+
+function designer(turns: Turn[], extra: Partial<SubagentManifest<Params, Params, never>> = {}): SubagentManifest<Params, Params, never> {
+    return {
+        id: 'design-bmad',
+        label: 'BMAD',
+        icon: 'lightbulb',
+        description: 'Designs with the BMAD method.',
+        commands: [],
+        onlyWhenAnchored: true,
+        slashGroup: 'Design',
+        slashStart: () => (project ? {
+            label: 'BMAD',
+            start: (message: string) => ({ params: { project: project!, session: `s${++sessions}`, topic: message }, taskId: `design-${sessions}` }),
+        } : null),
+        toParams: (input) => ({ project: String(input.project ?? ''), session: String(input.session ?? ''), topic: String(input.topic ?? '') }),
+        definition: {
+            buildContext: (params) => params,
+            buildPrompt: () => '',
+            buildFollowUpPrompt: (text) => text,
+            parseResponse: () => null,
+            fallback: () => { throw new Error('no fallback'); },
+            modelProject: (params) => params.project,
+            executor: {
+                modelChoice: true,
+                attachments: true,
+                turn: (turn) => new Promise((resolve) => { turns.push({ ...turn, reply: (text) => resolve({ text }) }); }),
+            },
+        },
+        ...extra,
+    };
+}
+
+const other = {
+    id: 'liquid', label: 'Liquid importer', icon: 'code', description: 'Imports.',
+    commands: [{ name: 'run', summary: 'Run', inputSchema: z.object({}), describeOutput: () => '' }],
+    definition: { buildContext: () => ({}), buildPrompt: () => '', buildFollowUpPrompt: (text: string) => text, parseResponse: () => null, fallback: () => ({}) },
+    toParams: (input: Record<string, unknown>) => input,
+} as never;
+
+function harnessOf() {
+    const resolveFor = vi.fn(async (of: string, agent: string) => (of === 'shop' && agent === 'design-bmad' ? { model: 'runner:claude-code/opus', reasoning: 'high' as const } : undefined));
+    const harness: AgenticoHarness = {
+        models: () => models,
+        defaultModel: () => 'runner:claude-code/sonnet',
+        resolveFor,
+        turn: async () => ({ text: 'from the harness' }),
+    };
+    return { harness, resolveFor };
+}
+
+let agentico: ReturnType<typeof useAgentico> | undefined;
+function Probe({ open }: { open?: boolean }) {
+    agentico = useAgentico();
+    const { openPanel } = agentico;
+    useEffect(() => { if (open) openPanel(); }, [open, openPanel]);
+    return null;
+}
+
+function renderPanel(harness: AgenticoHarness) {
+    return render(
+        <I18nProvider>
+            <AgenticoProvider scope={{ id: 'acme' } as AgenticoScope} harness={harness}>
+                <Probe open />
+                <Agentico />
+            </AgenticoProvider>
+        </I18nProvider>,
+    );
+}
+
+const send = (container: HTMLElement, text: string) => {
+    fireEvent.change(container.querySelector('textarea')!, { target: { value: text } });
+    fireEvent.click(screen.getByRole('button', { name: /Run/i }));
+};
+
+beforeEach(() => { localStorage.clear(); project = 'shop'; sessions = 0; agentico = undefined; });
+afterEach(() => { localStorage.clear(); registerSubagents([]); });
+
+describe('CR-086: "/" with the agents that start a chat of their own', () => {
+    const slashOf = (onlyStarts?: boolean) => renderHook(() => useSlashSubagents(undefined, onlyStarts ? { onlyStarts } : undefined), {
+        wrapper: ({ children }) => <I18nProvider><AgenticoProvider scope={{ id: 'acme' } as AgenticoScope}>{children}</AgenticoProvider></I18nProvider>,
+    });
+
+    it('offers it under its group while it answers, also when onlyWhenAnchored; not when it answers null', async () => {
+        registerSubagents([designer([]), other]);
+        const { result } = slashOf();
+        const lines = (commands: EditorCommand[]) => commands.map((command) => [command.name, command.group]);
+        expect(lines(result.current)).toEqual([['design-bmad', 'Design'], ['liquid', 'Sub agents']]);
+        act(() => { project = null; newChatChanged(); });
+        expect(lines(result.current)).toEqual([['liquid', 'Sub agents']]);
+        expect(slashStartOf('design-bmad')).toBeNull();
+        act(() => { project = 'shop'; newChatChanged(); });
+        expect(slashStartOf('design-bmad')).toMatchObject({ subagentId: 'design-bmad', label: 'BMAD' });
+    });
+
+    it('in the chat of a sub agent only those agents', () => {
+        registerSubagents([designer([]), other]);
+        const { result } = slashOf(true);
+        expect(result.current.map((command) => command.name)).toEqual(['design-bmad']);
+    });
+
+    it('without slashStart "/" is as before', () => {
+        registerSubagents([designer([], { slashStart: undefined }), other]);
+        const { result } = slashOf();
+        expect(result.current.map((command) => command.name)).toEqual(['liquid']);
+    });
+});
+
+describe('CR-086: a new chat with the agent chosen', () => {
+    it('openNewChat shows its band and runs nothing until the person writes; the first message starts it with its params, files, model and effort', async () => {
+        const turns: Turn[] = [];
+        registerSubagents([designer(turns), other]);
+        const { harness, resolveFor } = harnessOf();
+        const { container } = renderPanel(harness);
+        await waitFor(() => expect(agentico).toBeDefined());
+        act(() => { agentico!.openNewChat('design-bmad'); });
+        const band = await waitFor(() => {
+            const found = container.querySelector('[data-agent-band]');
+            expect(found?.textContent).toContain('BMAD');
+            return found;
+        });
+        expect(band).not.toBeNull();
+        // The model and effort of the project for the agent, among the models of the runner.
+        await waitFor(() => expect(resolveFor).toHaveBeenCalledWith('shop', 'design-bmad'));
+        expect(turns).toHaveLength(0);
+
+        send(container, 'A checkout in one page');
+        await waitFor(() => expect(turns).toHaveLength(1));
+        expect(turns[0].params).toMatchObject({ project: 'shop', topic: 'A checkout in one page' });
+        expect(turns[0].params.session).toMatch(/^s\d+$/);
+        expect(turns[0].text).toBe('A checkout in one page');
+        expect(turns[0]).toMatchObject({ model: 'runner:claude-code/opus', reasoning: 'high' });
+        expect(agentico!.task?.id).toBe(`design-${turns[0].params.session.slice(1)}`);
+        await act(async () => { turns[0].reply('What is the main flow?'); });
+        expect(await screen.findByText('What is the main flow?')).toBeInTheDocument();
+    });
+
+    it('chosen with "/" in the chat of another sub agent, the next message starts it in a new chat', async () => {
+        const turns: Turn[] = [];
+        const others: Turn[] = [];
+        registerSubagents([designer(turns), { ...designer(others), id: 'project-chat', label: 'Jonny', slashStart: undefined, onlyWhenAnchored: true } as never]);
+        const { harness } = harnessOf();
+        const { container } = renderPanel(harness);
+        await waitFor(() => expect(agentico).toBeDefined());
+        act(() => { agentico!.startSubagent('project-chat', { project: 'shop', session: 'c1', topic: 'Hi' }, { taskId: 'chat-1', openingMessage: 'Hi' }); });
+        await waitFor(() => expect(others).toHaveLength(1));
+        await act(async () => { others[0].reply('Hello.'); });
+        await screen.findByText('Hello.');
+        act(() => { agentico!.setSlashChoice('design-bmad'); });
+        await waitFor(() => expect(container.querySelector('[data-agent-band]')?.textContent).toContain('BMAD'));
+        send(container, 'Map the orders');
+        await waitFor(() => expect(turns).toHaveLength(1));
+        expect(turns[0].params).toMatchObject({ project: 'shop', topic: 'Map the orders' });
+        expect(turns[0]).toMatchObject({ model: 'runner:claude-code/opus', reasoning: 'high' });
+        // The chat of before had no new turn; the band is gone.
+        expect(others).toHaveLength(1);
+        await waitFor(() => expect(agentico!.slashChoice).toBeNull());
+        expect(agentico!.task?.id).toBe(`design-${turns[0].params.session.slice(1)}`);
+    });
+
+    it('the effort and model picked in the new chat win over the project', async () => {
+        const turns: Turn[] = [];
+        registerSubagents([designer(turns)]);
+        const { harness, resolveFor } = harnessOf();
+        const { container } = renderPanel(harness);
+        await waitFor(() => expect(agentico).toBeDefined());
+        act(() => { agentico!.openNewChat('design-bmad'); });
+        await waitFor(() => expect(resolveFor).toHaveBeenCalled());
+        const { useAgentModelChoice } = await import('../../src/presentation/agentStart');
+        const start = slashStartOf('design-bmad');
+        const { result } = renderHook(() => useAgentModelChoice(start), {
+            wrapper: ({ children }) => <I18nProvider><AgenticoProvider scope={{ id: 'acme' } as AgenticoScope} harness={harness}>{children}</AgenticoProvider></I18nProvider>,
+        });
+        await waitFor(() => expect(result.current?.model).toBe('runner:claude-code/opus'));
+        expect(result.current?.reasoning).toBe('high');
+        act(() => { result.current!.setModel('runner:claude-code/sonnet'); });
+        act(() => { result.current!.setReasoning('low'); });
+        expect(result.current).toMatchObject({ model: 'runner:claude-code/sonnet', reasoning: 'low' });
+        expect(container).toBeTruthy();
+    });
+});

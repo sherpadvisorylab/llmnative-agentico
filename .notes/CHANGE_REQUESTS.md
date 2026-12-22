@@ -91,6 +91,26 @@
 | [CR-083](https://github.com/sherpadvisorylab/llmnative-agentico/issues/81) | Gli avvisi del riquadro GitHub issues: la migrazione fatta in una riga, gli eventi non smistati già visti | Bassa | CR-078, CR-079, CR-082 | ✅ rilasciata (0.99.0) |
 | [CR-084](https://github.com/sherpadvisorylab/llmnative-agentico/issues/83) | I kit di Playbook come agenti delle sessioni: skill di più file e chat d'agente dal server | Alta | CR-056, CR-060, CR-074 | ✅ rilasciata (0.100.0) |
 | [CR-085](https://github.com/sherpadvisorylab/llmnative-agentico/issues/85) | Gli agenti remoti con il modello e l'effort della chat: i modelli del runner, il default del progetto, l'effort nel turno | Media | CR-003, CR-047, CR-061, CR-065, CR-084 | ✅ rilasciata (0.101.0) |
+| [CR-086](https://github.com/sherpadvisorylab/llmnative-agentico/issues/87) | Agenti avviati dalla chat con i parametri dell'app: il menu /, una chat nuova con l'agente scelto, il modello del runner | Media | CR-003, CR-060, CR-061, CR-085 | 🔨 in corso |
+
+---
+
+## CR-086 — Agenti avviati dalla chat con i parametri dell'app
+
+**Stato:** 🔨 in corso · Issue #87
+**Origine:** Playbook #86: gli agenti di design (un agente per kit) come agenti della chat, dal menu `/` e dalla finestra dei kit.
+
+- `SubagentManifest.slashStart?: () => NewChatStart | null` (la forma di `newChat`, con `project?` in più): l'agente è nel
+  menu `/` sotto il suo `slashGroup` finché risponde, anche se `onlyWhenAnchored`; scelto, è la fascia del campo di testo e il
+  primo messaggio lo avvia con `startSubagent` (parametri di `start`, allegati, modello, effort), mai tramite l'orchestratore.
+  `slashStartOf(id)` esportato; `newChatChanged()` ricostruisce il menu.
+- Nella chat di un subagent `/` offre solo questi agenti (`useSlashSubagents(_, { onlyStarts: true })`); scelto uno, il
+  messaggio successivo lo avvia in una chat nuova (quella di prima resta nella cronologia). Scostamento dalla issue: la
+  scelta mostra la fascia nella chat aperta e la chat nuova parte al primo messaggio, non alla scelta.
+- `useAgentico().openNewChat(id)`: chiude la chat aperta e apre il pannello su una chat nuova con l'agente scelto, senza turni.
+- Con un agente `executor.modelChoice` scelto, il selettore offre i modelli del runner con modello ed effort del progetto per
+  l'agente (`resolveFor(project, id)`, `project` di `NewChatStart` o `modelProject` dei parametri di `start('')`, letto una
+  volta per agente); il primo turno li riceve. Gli allegati: per un esecutore remoto solo con `executor.attachments`.
 
 ---
 

@@ -32,6 +32,11 @@ export interface NewChatStart {
     label?: string;
     /** What it is (e.g. `Orchestrator`): after the name, in brackets, in the band of the composer. */
     role?: string;
+    /**
+     * CR-086: the project of the app the chat is about, for the model and effort the project chose for the agent (an
+     * agent with `executor.modelChoice`). Absent: `definition.modelProject` of the params `start('')` gives.
+     */
+    project?: string;
     /** The params of the subagent and its task, from the first message of the person. */
     start: (message: string) => { params: Record<string, unknown>; taskId?: string };
 }
@@ -98,6 +103,13 @@ export function newChatSubagent(): (NewChatStart & { subagentId: string; label: 
         if (start) return { ...start, subagentId: manifest.id, label: start.label ?? manifest.label };
     }
     return null;
+}
+
+/** CR-086: how the subagent starts a chat of its own from "/" here (its `slashStart`), with its label; `null`: it does not. */
+export function slashStartOf(id: string): (NewChatStart & { subagentId: string; label: string }) | null {
+    const manifest = findSubagentManifest(id);
+    const start = manifest?.slashStart?.() ?? null;
+    return manifest && start ? { ...start, subagentId: id, label: start.label ?? manifest.label } : null;
 }
 
 /**

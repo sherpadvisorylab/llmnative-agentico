@@ -9,7 +9,8 @@ import { AGENTICO_WIDTH, usePanelWidth, type AgenticoPanelSize } from './panelWi
 import { AgenticoToggle } from './AgenticoToggle';
 import { OrchestratorRunner } from './OrchestratorRunner';
 import { useSlashSubagents, withSlashChoice } from './slashSubagents';
-import { leaveNewChatSubagent, newChatSubagent, newChatSubagentLeft, onNewChatChange, slashNameOf } from '../domain/subagentRegistry';
+import { leaveNewChatSubagent, newChatSubagent, newChatSubagentLeft, onNewChatChange, slashNameOf, slashStartOf } from '../domain/subagentRegistry';
+import { useAgentModelChoice } from './agentStart';
 import { SubagentRunner } from './SubagentRunner';
 import { ManualEntryRunner } from './ManualEntryRunner';
 import { EarlierSessions } from './EarlierSessions';
@@ -91,9 +92,15 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
         if (editing) setText(editing.detail ?? '');
     }, [editing]);
     // CR-021: a text the host put in the field (an action of an event: "explain the questions of Leo").
-    const { draft, slashChoice, setSlashChoice, closeTask, resumeEntityChat, scope } = useAgentico();
-    // CR-060: the sub agent chosen with "/" goes with the next message of the main chat (a badge until then).
-    const choice = task.id === ORCHESTRATOR_TASK_ID ? slashChoice : null;
+    const { draft, slashChoice, setSlashChoice, closeTask, resumeEntityChat, scope, startSubagent } = useAgentico();
+    // CR-086: "/" in the chat of a sub agent: the agents that start a chat of their own.
+    const starts = useSlashSubagents(undefined, { onlyStarts: true });
+    const isMain = task.id === ORCHESTRATOR_TASK_ID;
+    const chosenStart = slashChoice ? slashStartOf(slashChoice) : null;
+    // CR-060: the sub agent chosen with "/" goes with the next message of the main chat (a badge until then). CR-086: one
+    // that starts a chat of its own, in any chat: the next message starts it in a new chat.
+    const choice = isMain || chosenStart ? slashChoice : null;
+    const agentModels = useAgentModelChoice(chosenStart);
     const draftSeen = useRef(draft?.nonce ?? 0);
     useEffect(() => {
         if (!draft || draft.nonce === draftSeen.current) return;
@@ -110,6 +117,20 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
         // auto-apply, log). Allegati/modello ignorati in questo ramo — non c'è alcuna chiamata
         // AI a cui passarli.
         if (manualEntry) { manualEntry.onSubmit(payload.text); return; }
+        if (chosenStart) {
+            const { params, taskId } = chosenStart.start(payload.text.trim());
+            const model = agentModels ? agentModels.model : undefined;
+            const reasoning = agentModels ? agentModels.reasoning : undefined;
+            setSlashChoice(null);
+            startSubagent(chosenStart.subagentId, params, {
+                openingMessage: payload.text.trim(),
+                ...(taskId ? { taskId } : {}),
+                ...(payload.files.length > 0 ? { attachments: payload.files } : {}),
+                ...(model ? { model } : {}),
+                ...(reasoning ? { reasoning } : {}),
+            });
+            return;
+        }
         // CR-033: the session follows the page: the message goes with where the person is now.
         const params = task.turnParams?.();
         const sent = withSlashChoice(payload.text, choice);
@@ -136,6 +157,11 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
     const models: ChatbotModelOption[] = noModel ? [] : agent.remote ? agent.remoteModels
         : agent.alongside ? [...agent.remoteModels, ...flattenModelOptions(agent.modelsByProvider, agent.catalogGroup)]
         : flattenModelOptions(agent.modelsByProvider);
+    // CR-086: while an agent that starts a new chat is chosen, the picker is for it.
+    const pickerModels: ChatbotModelOption[] = agentModels ? agentModels.models : models;
+    const pickerModel = agentModels ? agentModels.model : noModel ? '' : agent.selectedModel;
+    const changeModel = agentModels ? agentModels.setModel : agent.setSelectedModel;
+    const commands = isMain ? task.composerCommands : [...(task.composerCommands ?? []), ...starts];
 
     // The agent the chat talks to, for the whole chat (not only the new one): its X closes the chat with it, and a new
     // chat starts with the orchestrator. In the main chat, the sub agent chosen with "/".
@@ -198,28 +224,36 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit }: {
             placeholder={manualEntry?.prompt ?? t.messagePlaceholder}
             running={running}
             onStop={agent.stop}
-            disabled={(!text.trim() && !choice) || modelRequired}
+            disabled={(!text.trim() && (!choice || Boolean(chosenStart))) || (agentModels ? !agentModels.model : !chosenStart && modelRequired)}
             onSubmit={handleSubmit}
             // On the models of an executor only when it takes files (CR-017).
-            attachments={!manualEntry && (agent.remote || onExecutor ? agent.executorAttachments : true)}
-            models={models}
-            selectedModel={noModel ? '' : agent.selectedModel}
+            attachments={chosenStart ? startTakesFiles(chosenStart.subagentId) : !manualEntry && (agent.remote || onExecutor ? agent.executorAttachments : true)}
+            models={pickerModels}
+            selectedModel={pickerModel}
             actions={task.composerActions}
-            commands={task.composerCommands}
-            // CR-060: in the main chat the commands are the sub agents: a button opens them too (framework CR-165).
-            {...(task.id === ORCHESTRATOR_TASK_ID ? { commandsButton: { label: t.slashSubagents } } : {})}
+            commands={commands}
+            // CR-060: in the main chat the commands are the sub agents: a button opens them too (framework CR-165); CR-086:
+            // in the chat of a sub agent when an agent starts a chat of its own here.
+            {...(isMain || starts.length ? { commandsButton: { label: t.slashSubagents } } : {})}
             // The search on top of "/" (framework CR-168), whatever the number of agents.
             commandsSearchable
-            onModelChange={agent.setSelectedModel}
+            onModelChange={changeModel}
             modelPlaceholder={t.selectModelPlaceholder}
-            // CR-065: the picker of Agentico, the effort of this chat at its foot (framework CR-169).
-            modelPicker={<ChatModelPicker models={models} model={noModel ? '' : agent.selectedModel} onModelChange={agent.setSelectedModel} reasoning={agent.reasoning} onReasoningChange={agent.setReasoning} placeholder={t.selectModelPlaceholder} />}
+            // CR-065: the picker of Agentico, the effort of this chat at its foot (framework CR-169); CR-086: the agent
+            // chosen to start a new chat, its models and effort.
+            modelPicker={<ChatModelPicker models={pickerModels} model={pickerModel} onModelChange={changeModel} reasoning={agentModels ? agentModels.reasoning : agent.reasoning} onReasoningChange={agentModels ? agentModels.setReasoning : agent.setReasoning} placeholder={t.selectModelPlaceholder} />}
             {...(header ? { header } : {})}
             minHeight={44}
             maxHeight={220}
         />
         </>
     );
+}
+
+/** CR-086: whether the agent chosen to start a chat takes files with its first message (an executor only when it says so). */
+function startTakesFiles(subagentId: string): boolean {
+    const executor = findSubagentManifest(subagentId)?.definition.executor;
+    return executor && !executor.alongside ? executor.attachments === true : true;
 }
 
 /** Il composer quando non c'è ancora un task attivo — il testo AVVIA una conversazione
@@ -273,7 +307,11 @@ function AgenticoStarterComposer() {
         setPrimaryOff(newChatSubagentLeft(next));
         setPrimary(next);
     }), []);
-    const startsWith = !slashChoice && !primaryOff ? primary : null;
+    // CR-086: a sub agent chosen with "/" that starts a chat of its own: it, not the orchestrator.
+    const chosenStart = slashChoice ? slashStartOf(slashChoice) : null;
+    const startsWith = chosenStart ?? (!slashChoice && !primaryOff ? primary : null);
+    // CR-086: an agent with the models of the runner: those, with what its project chose for it first.
+    const agentModels = useAgentModelChoice(startsWith);
 
     // CR-065: the effort chosen for the chat this composer starts.
     const [startReasoning, setStartReasoning] = useState<AgenticoEffort | undefined>(undefined);
@@ -282,13 +320,16 @@ function AgenticoStarterComposer() {
             const goal = payload.text.trim();
             if (!goal) return;
             const { params, taskId } = startsWith.start(goal);
+            const model = agentModels ? agentModels.model : payload.model;
+            const reasoning = agentModels ? agentModels.reasoning : startReasoning;
             startSubagent(startsWith.subagentId, params, {
                 openingMessage: goal,
                 ...(taskId ? { taskId } : {}),
                 ...(payload.files.length > 0 ? { attachments: payload.files } : {}),
-                ...(payload.model ? { model: payload.model } : {}),
-                ...(startReasoning ? { reasoning: startReasoning } : {}),
+                ...(model ? { model } : {}),
+                ...(reasoning ? { reasoning } : {}),
             });
+            if (chosenStart) setSlashChoice(null);
             setText('');
             return;
         }
@@ -306,8 +347,10 @@ function AgenticoStarterComposer() {
     // Stesso motivo di AgenticoComposer sopra: senza questo, l'avvio partirebbe con
     // `model: undefined` e farebbe scattare comunque il default hardcoded del provider dentro
     // AIProvider.complete().
-    const modelRequired = hasProviders && !selectedModel;
-    const startModels = [...(harness?.models() ?? []), ...flattenModelOptions(modelsByProvider)];
+    const modelRequired = agentModels ? !agentModels.model : hasProviders && !selectedModel;
+    const startModels = agentModels ? agentModels.models : [...(harness?.models() ?? []), ...flattenModelOptions(modelsByProvider)];
+    const startModel = agentModels ? agentModels.model : selectedModel;
+    const changeModel = agentModels ? agentModels.setModel : setSelectedModel;
 
     return (
         <>
@@ -315,18 +358,18 @@ function AgenticoStarterComposer() {
             value={text}
             onChange={setText}
             placeholder={t.orchestratorStarterPlaceholder}
-            disabled={(!text.trim() && !slashChoice) || modelRequired}
+            disabled={(!text.trim() && (!slashChoice || Boolean(chosenStart))) || modelRequired}
             onSubmit={handleSubmit}
-            attachments
+            attachments={startsWith ? startTakesFiles(startsWith.subagentId) : true}
             commands={commands}
             commandsButton={{ label: t.slashSubagents }}
             commandsSearchable
             models={startModels}
-            selectedModel={selectedModel}
-            onModelChange={setSelectedModel}
+            selectedModel={startModel}
+            onModelChange={changeModel}
             modelPlaceholder={t.selectModelPlaceholder}
-            modelPicker={<ChatModelPicker models={startModels} model={selectedModel} onModelChange={setSelectedModel} reasoning={startReasoning} onReasoningChange={setStartReasoning} placeholder={t.selectModelPlaceholder} />}
-            {...(slashChoice ? { header: slashBand(slashChoice, () => setSlashChoice(null)) }
+            modelPicker={<ChatModelPicker models={startModels} model={startModel} onModelChange={changeModel} reasoning={agentModels ? agentModels.reasoning : startReasoning} onReasoningChange={agentModels ? agentModels.setReasoning : setStartReasoning} placeholder={t.selectModelPlaceholder} />}
+            {...(slashChoice ? { header: slashBand(slashChoice, () => setSlashChoice(null), chosenStart?.label) }
                 : startsWith ? { header: <AgentBand author={{ name: startsWith.label, ...(startsWith.role ? { role: startsWith.role } : {}) }} onLeave={() => leaveNewChatSubagent(startsWith.subagentId, startsWith.label)} /> }
                 : {})}
             minHeight={44}
