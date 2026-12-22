@@ -191,6 +191,11 @@ export interface AgentExecutorTurn<TParams, TContext> {
     signal: AbortSignal;
     /** The model the person picked among `AgentExecutor.models`, if the executor offers any. */
     model?: string;
+    /**
+     * CR-085: how much the model reasons on this turn: the effort chosen in the chat, else the one the project chose for
+     * the agent (`projectReasoning`); absent: the default of the model.
+     */
+    reasoning?: 'low' | 'medium' | 'high' | 'max';
     /** CR-016: present on the first turn after the person took the chat back to one of their messages
      * (Retry from here, Edit). What the executor keeps of the conversation (a session on a server) is
      * past: it starts again from `activity`, the chat as it is now, before `text`. */
@@ -263,6 +268,16 @@ export interface AgentExecutor<TParams, TContext, TResult> {
      * composer of this chat still wins over it).
      */
     projectModel?(params: TParams): string | undefined;
+    /** CR-085: the effort the project chose for this agent, given to a turn when the chat chose none. */
+    projectReasoning?(params: TParams): 'low' | 'medium' | 'high' | 'max' | undefined;
+    /**
+     * CR-085: the executor answers every turn, but the models are those of the runner of the chats, as for an agent on
+     * the harness: the composer offers them with the model and effort the project chose for this agent (Agentico →
+     * Projects, by the id of the subagent and `modelProject`) first, and a turn carries the model picked as the runner
+     * names it (`provider::model`) and its `reasoning`. `models`/`defaultModel`/`projectModel` of the executor are then
+     * not used. Without a harness, the executor's own as before.
+     */
+    modelChoice?: boolean;
     /** CR-061: read before the models are offered when a chat starts or is reopened (e.g. the choice of its project). */
     prepare?(params: TParams): Promise<void>;
     /**

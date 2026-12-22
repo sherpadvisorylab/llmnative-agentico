@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CR-085: `executor.modelChoice: true` on a remote agent: the composer offers the models of the runner of the chats,
+  with the model and effort its project chose for the agent (Agentico → Projects, by the id of the subagent and
+  `modelProject`) first, as for an agent on the harness; the executor still answers every turn. Its own `models`,
+  `defaultModel` and `projectModel` are then not used.
+- CR-085: `AgentExecutorTurn.reasoning`: the effort of the turn for a remote executor, the one chosen in the chat, else
+  the project's for the agent (`AgentExecutor.projectReasoning`).
+
 ## [0.100.0] - 2026-12-22
 
 ### Added

@@ -90,6 +90,23 @@
 | [CR-082](https://github.com/sherpadvisorylab/llmnative-agentico/issues/79) | Un link alla scheda di un workflow, un solo Salva nella scheda del runner e le icone dell'indirizzo del webhook | Bassa | CR-037, CR-075, CR-076, CR-078 | ✅ rilasciata (0.98.0) |
 | [CR-083](https://github.com/sherpadvisorylab/llmnative-agentico/issues/81) | Gli avvisi del riquadro GitHub issues: la migrazione fatta in una riga, gli eventi non smistati già visti | Bassa | CR-078, CR-079, CR-082 | ✅ rilasciata (0.99.0) |
 | [CR-084](https://github.com/sherpadvisorylab/llmnative-agentico/issues/83) | I kit di Playbook come agenti delle sessioni: skill di più file e chat d'agente dal server | Alta | CR-056, CR-060, CR-074 | ✅ rilasciata (0.100.0) |
+| [CR-085](https://github.com/sherpadvisorylab/llmnative-agentico/issues/85) | Gli agenti remoti con il modello e l'effort della chat: i modelli del runner, il default del progetto, l'effort nel turno | Media | CR-003, CR-047, CR-061, CR-065, CR-084 | 🔨 in corso |
+
+---
+
+## CR-085 — Gli agenti remoti con il modello e l'effort della chat
+
+**Stato:** 🔨 in corso · Issue #85
+**Origine:** Playbook #86: le sessioni di progettazione come agenti della chat, con modello ed effort del progetto.
+
+- `executor.modelChoice: true`: un agente remoto (la sessione resta dell'app) offre i modelli del runner delle chat,
+  con il modello e l'effort che il progetto ha scelto per l'agente come default, come un agente sul runner. Agentico
+  costruisce accanto l'esecutore del runner solo per la scelta (`models`, `defaultModel`, `projectModel`, `prepare`);
+  ogni turno resta all'esecutore dell'app.
+- `AgentExecutorTurn.reasoning`: l'effort scelto nella chat, altrimenti quello del progetto (`projectReasoning`). Il
+  selettore della chat mostrava già l'effort: ora arriva anche agli esecutori remoti.
+- Gli agenti nelle scelte del progetto: le righe di Agentico → Progetti nascono dai subagent registrati dall'app, quindi
+  un agente di design registrato da Playbook vi compare senza modifiche ad Agentico.
 
 ---
 
