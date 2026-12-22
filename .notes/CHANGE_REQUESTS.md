@@ -100,7 +100,7 @@
 
 ## CR-089 — Il modello scelto resta con la chat; "Skip" accanto a Next nelle domande
 
-**Stato:** ✅ rilasciata il 22/12/2026 (0.104.0, correzione 0.104.1) · Issue #92 · PR #93, #94
+**Stato:** ✅ rilasciata il 22/12/2026 (0.104.0, correzioni 0.104.1 e 0.104.2) · Issue #92 · PR #93, #94, #95
 **Origine:** Playbook #93: nelle sessioni il modello cambiato nella select tornava quello del progetto alla riapertura
 della chat; il link per uscire dalle domande andava accanto a Next.
 
@@ -113,6 +113,8 @@ della chat; il link per uscire dalle domande andava accanto a Next.
 - `@llmnative/react` ^3.33.0.
 - 0.104.1: una chat riaperta prima che arrivino i modelli del runner tiene il suo modello al loro arrivo; la chat si
   salva appena cambiano modello o effort.
+- 0.104.2: una chat nuova parte sul modello scelto nel composer che l'ha avviata, non su quello del progetto; una chat
+  riaperta mentre il runner risponde offre i suoi modelli e tiene il suo modello.
 
 ---
 

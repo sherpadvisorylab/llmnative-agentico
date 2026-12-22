@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.104.2] - 2026-12-22
+
 ### Fixed
 
 - CR-089: a remote agent on the models of the runner started a new chat on the project's model, not on the one chosen in
