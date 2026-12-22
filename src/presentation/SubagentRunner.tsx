@@ -313,6 +313,29 @@ export function SubagentRunner({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [outcomes]);
 
+    // CR-089: the model or the effort chosen for the chat changed: saved at once, not with the next turn (a page
+    // reloaded before writing keeps them).
+    const choice = agent.snapshot();
+    const choiceKey = `${choice?.model ?? ''}|${choice?.reasoning ?? ''}`;
+    const savedChoice = useRef(choiceKey);
+    useEffect(() => {
+        if (choiceKey === savedChoice.current) return;
+        savedChoice.current = choiceKey;
+        if (!chatEntityId || !scope || agent.running || resumingRef.current) return;
+        const snap = agent.snapshot();
+        if (!snap) return;
+        const activity = [...(precedingActivity ?? []), ...snap.activity];
+        if (!chatHasPersonMessage({ activity })) return;
+        saveEntityChat({
+            scopeId: scope.id, subagentId: manifest.id, entityId: chatEntityId, params, title: deriveHistoryTitle(manifest, params),
+            history: snap.history,
+            activity,
+            ...(snap.reasoning ? { reasoning: snap.reasoning } : {}),
+            ...(snap.model ? { model: snap.model } : {}),
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [choiceKey]);
+
     const dismiss = () => {
         dismissedRef.current = true;
         if (agent.running) agent.stop();

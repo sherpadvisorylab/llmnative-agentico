@@ -382,6 +382,18 @@ export function OrchestratorRunner({ userGoal, resume, note }: {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [stepSaveNonce]);
 
+    // CR-089: the model or the effort chosen for the chat changed: saved at once, not with the next turn.
+    const choice = agent.snapshot();
+    const choiceKey = `${choice?.model ?? ''}|${choice?.reasoning ?? ''}`;
+    const savedChoice = useRef(choiceKey);
+    useEffect(() => {
+        if (choiceKey === savedChoice.current) return;
+        savedChoice.current = choiceKey;
+        if (agent.running || resumingRef.current) return;
+        saveSession();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [choiceKey]);
+
     useEffect(() => {
         return () => { sidebar.closeTask(ORCHESTRATOR_TASK_ID); };
         // eslint-disable-next-line react-hooks/exhaustive-deps
