@@ -450,6 +450,10 @@ export function useAgent<TParams, TContext, TResult>(
     }, [definition, harnessExecutor]);
     // An executor alongside the AI catalog (CR-009) answers only the turns of its own models.
     const alongside = Boolean(executor?.alongside);
+    // The executor of the last render: a chat started or reopened before the runner answered reads, after its awaits,
+    // the executor with the models of the runner, not the one it started with.
+    const executorRef = useRef(executor);
+    executorRef.current = executor;
     const remote = Boolean(executor) && !alongside;
     // CR-016: going back is offered on an agent of the AI catalog, and with an executor that starts again from the chat.
     const canRewind = !executor || Boolean(executor.canRewind);
@@ -482,6 +486,7 @@ export function useAgent<TParams, TContext, TResult>(
         setRemoteModelState(model);
     };
     const offerRemoteModels = (params: TParams, chosen?: string) => {
+        const executor = executorRef.current;
         const offered = executor?.models?.(params) ?? [];
         remoteModelsRef.current = offered;
         setRemoteModels(offered);
@@ -523,6 +528,7 @@ export function useAgent<TParams, TContext, TResult>(
         attachments?: AIAttachment[],
     ): Promise<TResult | null> => {
         const session = sessionRef.current;
+        const executor = executorRef.current;
         if (!session || !executor) { setError(labelsRef.current.noActiveSession); return null; }
         const controller = new AbortController();
         abortControllerRef.current = controller;
@@ -1126,10 +1132,11 @@ export function useAgent<TParams, TContext, TResult>(
             sessionRef.current = { params, context, tools, history: [], logId: crypto.randomUUID(), attachmentsRef };
 
             // CR-061: what the executor reads before its models are offered (the choice of the project of the agent).
-            if (remote || alongside) await executor?.prepare?.(params).catch(() => undefined);
+            if (remote || alongside) await executorRef.current?.prepare?.(params).catch(() => undefined);
             if (remote) {
                 setCanContinue(true);
-                offerRemoteModels(params);
+                // The model chosen for the new chat (the composer that started it) comes before the project's.
+                offerRemoteModels(params, opts?.model || chatModelRef.current);
                 return await runRemoteTurn(opts?.openingMessage ?? '', true, undefined, undefined, await filesFor(opts?.attachments));
             }
             if (alongside) {
@@ -1201,7 +1208,7 @@ export function useAgent<TParams, TContext, TResult>(
                 : seed.history;
             sessionRef.current = { params, context, tools, history, logId: crypto.randomUUID(), attachmentsRef };
             if (remote || alongside) {
-                await executor?.prepare?.(params).catch(() => undefined);
+                await executorRef.current?.prepare?.(params).catch(() => undefined);
                 // CR-089: the model saved with the chat comes before the project's, while it is still offered.
                 offerRemoteModels(params, seed.model);
             }

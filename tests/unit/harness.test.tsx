@@ -398,6 +398,49 @@ describe('CR-085: a remote agent with the models of the runner', () => {
         expect(result.current.snapshot()?.model).toBe('runner:claude-code/opus');
     });
 
+    const onProject = (current: () => AgenticoHarness | null, buildContext?: () => Promise<Ctx>) => {
+        const remoteTurns: Array<AgentExecutorTurn<Params, Ctx>> = [];
+        const agent: AgentDefinition<Params, Ctx, { said: string }> = {
+            ...definition(),
+            ...(buildContext ? { buildContext } : {}),
+            modelProject: () => 'shop',
+            executor: {
+                modelChoice: true, models: () => [{ label: 'Own', value: 'own' }], defaultModel: () => 'own',
+                turn: async (turn) => { remoteTurns.push(turn); return { text: 'ok' }; },
+            },
+        };
+        const wrapper = ({ children }: { children: React.ReactNode }) => (
+            <I18nProvider><AgenticoHarnessContext.Provider value={current()}>{children}</AgenticoHarnessContext.Provider></I18nProvider>
+        );
+        localStorage.clear();
+        return { hook: renderHook(() => useAgent(agent, { agent: 'playbook-design-bmad' }), { wrapper }), remoteTurns };
+    };
+    const sonnetProject = (): AgenticoHarness => ({ ...fakeHarness().harness, models: () => models, defaultModel: () => 'runner:claude-code/sonnet', resolveFor: async () => ({ model: 'runner:claude-code/sonnet' }) });
+
+    it('CR-089: a new chat starts on the model chosen in the composer that started it, not the project\'s', async () => {
+        const project = sonnetProject();
+        const { hook: { result }, remoteTurns } = onProject(() => project);
+        act(() => { result.current.setSelectedModel('runner:claude-code/opus'); });
+        await act(async () => { await result.current.run({ goal: 'a brief' }, { openingMessage: 'A greeting tool', model: 'runner:claude-code/opus' }); });
+        expect(remoteTurns[0].model).toBe('runner:claude-code/opus');
+        expect(result.current.selectedModel).toBe('runner:claude-code/opus');
+    });
+
+    it('CR-089: a chat reopened while the runner answers keeps its model and offers the models of the runner', async () => {
+        let current: AgenticoHarness | null = null;
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        const { hook: { result, rerender } } = onProject(() => current, async () => { await gate; return { site: 'acme.com' }; });
+        let pending!: Promise<unknown>;
+        act(() => { pending = result.current.resume({ goal: 'a brief' }, { history: [], activity: [], model: 'runner:claude-code/opus' }); });
+        // The runner answers while the chat is reopened.
+        current = sonnetProject();
+        rerender();
+        await act(async () => { release(); await pending; });
+        expect(result.current.remoteModels.map((option) => option.value)).toEqual(models.map((option) => option.value));
+        expect(result.current.selectedModel).toBe('runner:claude-code/opus');
+    });
+
     it('without modelChoice a remote agent keeps its own models, as before', async () => {
         const { hook: { result }, remoteTurns, resolveFor } = setup(false);
         await act(async () => { await result.current.run({ goal: 'a brief' }, { openingMessage: 'A greeting tool' }); });
