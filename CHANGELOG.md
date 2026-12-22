@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CR-086: `SubagentManifest.slashStart`: a sub agent the app gives the params of starts a chat of its own from "/" (also
+  `onlyWhenAnchored`, also in the chat of a sub agent, where "/" offers only these), never through the orchestrator;
+  `useAgentico().openNewChat(id)` opens a new chat with it chosen, waiting for the first message; `slashStartOf(id)`;
+  `NewChatStart.project`. With `executor.modelChoice` the composer that starts it offers the models of the runner with
+  the model and effort its project chose for it, and the first turn gets them.
+
 ## [0.101.0] - 2026-12-22
 
 ### Added

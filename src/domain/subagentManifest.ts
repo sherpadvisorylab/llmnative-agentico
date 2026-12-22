@@ -8,6 +8,7 @@
 import type { z } from 'zod';
 import type { ChatAuthor } from './entityChatStore';
 import type { AgentDefinition } from './agentDefinition';
+import type { NewChatStart } from './subagentRegistry';
 
 /** Una singola capability offerta dal subagent (oggi quasi sempre una sola per manifest). */
 export interface SubagentCommand {
@@ -224,6 +225,13 @@ export interface SubagentManifest<TParams = any, TContext = any, TResult = any> 
      * the agent of its package, else "Sub agents".
      */
     slashGroup?: string;
+    /**
+     * CR-086: the agent starts a chat of its own from the menu "/", with params the app gives (as `newChat`): offered in
+     * "/" (also when `onlyWhenAnchored`, and in the chat of a subagent) while it answers, not offered when it answers
+     * `null`. Chosen, it is the band of the composer and the first message starts it (`startSubagent`), never through
+     * the orchestrator. The app calls `newChatChanged()` when its answer may change. Absent: "/" as before (CR-060).
+     */
+    slashStart?: () => NewChatStart | null;
     /** Who it is in the chat (its name, its picture): its line in "/" has the same avatar. Absent: its `icon`. */
     author?: ChatAuthor;
     /**
