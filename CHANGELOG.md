@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- CR-087 (#89): a memory of a project is shown by its namespace (`sherpalab:testt`), no longer as
+  `server · namespace`: the value chosen for the memory it writes, those it reads and the Memory column of the table of
+  the projects. The server is named as in the Memory tab, by the short name of its address, in the headers of the menu;
+  next to a namespace only when the same namespace is on two connected memories (`shared:docs (acme)`). One helper for
+  every view (`memoryLabel.ts`). `@llmnative/react` ^3.34.0 (`DropdownSelectOption.selectedLabel`, CR-173).
+
 ## [0.104.2] - 2026-12-22
 
 ### Fixed

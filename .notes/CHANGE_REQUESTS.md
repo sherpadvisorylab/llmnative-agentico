@@ -92,9 +92,24 @@
 | [CR-084](https://github.com/sherpadvisorylab/llmnative-agentico/issues/83) | I kit di Playbook come agenti delle sessioni: skill di più file e chat d'agente dal server | Alta | CR-056, CR-060, CR-074 | ✅ rilasciata (0.100.0) |
 | [CR-085](https://github.com/sherpadvisorylab/llmnative-agentico/issues/85) | Gli agenti remoti con il modello e l'effort della chat: i modelli del runner, il default del progetto, l'effort nel turno | Media | CR-003, CR-047, CR-061, CR-065, CR-084 | ✅ rilasciata (0.101.0) |
 | [CR-086](https://github.com/sherpadvisorylab/llmnative-agentico/issues/87) | Agenti avviati dalla chat con i parametri dell'app: il menu /, una chat nuova con l'agente scelto, il modello del runner | Media | CR-003, CR-060, CR-061, CR-085 | ✅ rilasciata (0.102.0) |
-| [CR-087](https://github.com/sherpadvisorylab/llmnative-agentico/issues/89) | Il nome della memoria nei Progetti come nella scheda Memoria: solo il namespace | Bassa | CR-047 | ⬜ |
+| [CR-087](https://github.com/sherpadvisorylab/llmnative-agentico/issues/89) | Il nome della memoria nei Progetti come nella scheda Memoria: solo il namespace | Bassa | CR-047, framework CR-173 | 🔄 |
 | [CR-088](https://github.com/sherpadvisorylab/llmnative-agentico/issues/90) | Uscire dalle domande: rispondere a parole proprie dal campo di testo | Media | CR-004, CR-005 | ✅ rilasciata (0.103.0) |
 | [CR-089](https://github.com/sherpadvisorylab/llmnative-agentico/issues/92) | Il modello scelto resta con la chat; "Skip" accanto a Next nelle domande | Media | CR-065, CR-085, CR-088, framework CR-172 | ✅ rilasciata (0.104.0) |
+
+---
+
+## CR-087 — Il nome della memoria nei Progetti come nella scheda Memoria: solo il namespace
+
+**Stato:** 🔄 in corso · Issue #89
+**Origine:** Playbook #88: il progetto mostrava `sherpalab-vps-llmnative · sherpalab:testt`, la scheda Memoria `sherpalab`.
+
+- Un server di memoria si nomina come nella scheda Memoria: il nome breve del suo indirizzo (`nameOfHost(apiUrl)`), mai
+  `memory.name`. Nei Progetti: le intestazioni della tendina della memoria di lavoro e della sola lettura.
+- Come valore solo il namespace: il valore scelto (`selectedLabel`, framework CR-173, 3.34.0), le memorie in sola
+  lettura, la colonna Memoria della tabella dei progetti. Il nome breve del server si aggiunge solo quando lo stesso
+  namespace è su due memorie: `shared:docs (acme)`.
+- Un helper unico, `src/presentation/memoryLabel.ts` (`memoryServerName`, `memoryPlaceLabel`).
+- Test: `tests/unit/projectMemoryLabel.test.tsx`.
 
 ---
 
