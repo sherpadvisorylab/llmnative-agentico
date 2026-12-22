@@ -225,6 +225,59 @@ describe('docked questions', () => {
         await act(async () => { turns[0].reply('Postgres it is'); });
         await waitFor(() => expect(screen.queryByRole('region', { name: 'Questions of the agent' })).toBeNull());
     });
+
+    const reloaded: EntityChatSnapshot = {
+        scopeId: 'acme', subagentId: 'design', entityId: 'd1', params: { project: 'shop' }, title: 'Shop', savedAt: 1,
+        history: [{ role: 'user', content: 'Plan the shop' }, { role: 'assistant', content: 'Two things first.' }],
+        activity: [
+            { id: 'u', kind: 'user', label: 'Tu', status: 'done', detail: 'Plan the shop' },
+            { id: 'm', kind: 'thinking', label: '', status: 'done', detail: 'Two things first.', parts: [
+                { type: 'text', id: 'text', text: 'Two things first.' },
+                { type: 'questions', id: 'q1', questions },
+            ] },
+        ],
+    };
+
+    it('leaves the docked questions for the composer (CR-088), answerable in the thread, and docks them again', async () => {
+        registerSubagents([remoteManifest([])]);
+        const { container } = renderPanel({}, reloaded);
+        await screen.findByRole('region', { name: 'Questions of the agent' });
+        fireEvent.click(screen.getByRole('button', { name: 'Write in your own words' }));
+        await waitFor(() => expect(screen.queryByRole('region', { name: 'Questions of the agent' })).toBeNull());
+        const textarea = container.querySelector('textarea')!;
+        await waitFor(() => expect(textarea).toHaveFocus());
+        // Still in the message of the agent, and still answered with a click.
+        expect(screen.getByRole('radio', { name: /SQLite/ })).not.toBeDisabled();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Back to the questions' }));
+        const dock = await screen.findByRole('region', { name: 'Questions of the agent' });
+        expect(container.querySelector('textarea')).toBeNull();
+        // Esc leaves them too.
+        fireEvent.keyDown(dock.querySelector('[role="radio"]')!, { key: 'Escape' });
+        await waitFor(() => expect(container.querySelector('textarea')).not.toBeNull());
+        // Written something: no going back from the field (the message is the way on).
+        fireEvent.change(container.querySelector('textarea')!, { target: { value: 'Hm' } });
+        expect(screen.queryByRole('button', { name: 'Back to the questions' })).toBeNull();
+    });
+
+    it('sends a message of the person with open questions to a remote subagent as it is, and closes them (CR-088)', async () => {
+        const turns: Turn[] = [];
+        registerSubagents([remoteManifest(turns)]);
+        const { container } = renderPanel({}, reloaded);
+        await screen.findByRole('region', { name: 'Questions of the agent' });
+        fireEvent.click(screen.getByRole('button', { name: 'Write in your own words' }));
+        const textarea = await waitFor(() => container.querySelector('textarea')!);
+        fireEvent.change(textarea, { target: { value: 'Search the memory first' } });
+        fireEvent.click(screen.getByRole('button', { name: /Run/i }));
+        await waitFor(() => expect(turns).toHaveLength(1));
+        expect(turns[0].text).toBe('Search the memory first');
+        expect(turns[0]).not.toHaveProperty('answers');
+        await act(async () => { turns[0].reply('On it'); });
+        // Shown in the thread, no longer answered.
+        expect(screen.getByRole('radio', { name: /SQLite/ })).toBeDisabled();
+        expect(screen.queryByRole('region', { name: 'Questions of the agent' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Back to the questions' })).toBeNull();
+    });
 });
 
 describe('slash commands of a subagent', () => {

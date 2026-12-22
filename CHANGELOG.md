@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CR-088: leaving the docked questions for the composer: "Write in your own words" (or Esc) under them, "Back to the
+  questions" above the composer while they are open. Meanwhile they stay answerable in the thread. A message sent with open
+  questions stops the turn that waits for them, closes them (`AgentQuestionsPart.skipped`) and goes as the next message of
+  the chat: with a note for the model on an agent of Agentico (`skippedQuestionsNote`), as it is to a remote subagent.
+
 ## [0.102.0] - 2026-12-22
 
 ### Added

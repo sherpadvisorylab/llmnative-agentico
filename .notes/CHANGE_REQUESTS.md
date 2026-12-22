@@ -92,6 +92,24 @@
 | [CR-084](https://github.com/sherpadvisorylab/llmnative-agentico/issues/83) | I kit di Playbook come agenti delle sessioni: skill di più file e chat d'agente dal server | Alta | CR-056, CR-060, CR-074 | ✅ rilasciata (0.100.0) |
 | [CR-085](https://github.com/sherpadvisorylab/llmnative-agentico/issues/85) | Gli agenti remoti con il modello e l'effort della chat: i modelli del runner, il default del progetto, l'effort nel turno | Media | CR-003, CR-047, CR-061, CR-065, CR-084 | ✅ rilasciata (0.101.0) |
 | [CR-086](https://github.com/sherpadvisorylab/llmnative-agentico/issues/87) | Agenti avviati dalla chat con i parametri dell'app: il menu /, una chat nuova con l'agente scelto, il modello del runner | Media | CR-003, CR-060, CR-061, CR-085 | ✅ rilasciata (0.102.0) |
+| [CR-087](https://github.com/sherpadvisorylab/llmnative-agentico/issues/89) | Il nome della memoria nei Progetti come nella scheda Memoria: solo il namespace | Bassa | CR-047 | ⬜ |
+| [CR-088](https://github.com/sherpadvisorylab/llmnative-agentico/issues/90) | Uscire dalle domande: rispondere a parole proprie dal campo di testo | Media | CR-004, CR-005 | 🔄 in corso |
+
+---
+
+## CR-088 — Uscire dalle domande: rispondere a parole proprie dal campo di testo
+
+**Stato:** 🔄 in corso · Issue #90
+**Origine:** Playbook #86: nelle sessioni di progettazione BMAD apre tre o quattro domande di fila e la persona vuole rispondere a parole sue, o chiedere altro prima.
+
+- Sotto le domande ancorate un link "Scrivi a parole tue" (anche Esc dalle domande) toglie l'ancoraggio e rimette il campo di
+  testo con il fuoco. Le domande restano nel messaggio dell'agente e si rispondono ancora con un clic finché sono aperte.
+- Sopra il campo di testo, finché le domande sono aperte e non c'è testo, "Torna alle domande" le ancora di nuovo.
+- Un messaggio inviato con domande aperte (`useAgent.sendMessage`): il turno che aspetta quelle risposte si ferma come con
+  Stop, le domande si chiudono (`AgentQuestionsPart.skipped`: si vedono, non si rispondono più) e il messaggio parte come il
+  successivo della chat. Per gli agenti di Agentico porta davanti la nota per il modello (`skippedQuestionsNote`); per un
+  subagent remoto va com'è. Il campo di testo invia anche mentre il turno aspetta le risposte.
+- `ChatQuestions` del framework resta com'è: l'uscita la decide il pannello.
 
 ---
 
