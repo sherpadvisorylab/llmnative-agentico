@@ -91,13 +91,13 @@
 | [CR-083](https://github.com/sherpadvisorylab/llmnative-agentico/issues/81) | Gli avvisi del riquadro GitHub issues: la migrazione fatta in una riga, gli eventi non smistati già visti | Bassa | CR-078, CR-079, CR-082 | ✅ rilasciata (0.99.0) |
 | [CR-084](https://github.com/sherpadvisorylab/llmnative-agentico/issues/83) | I kit di Playbook come agenti delle sessioni: skill di più file e chat d'agente dal server | Alta | CR-056, CR-060, CR-074 | ✅ rilasciata (0.100.0) |
 | [CR-085](https://github.com/sherpadvisorylab/llmnative-agentico/issues/85) | Gli agenti remoti con il modello e l'effort della chat: i modelli del runner, il default del progetto, l'effort nel turno | Media | CR-003, CR-047, CR-061, CR-065, CR-084 | ✅ rilasciata (0.101.0) |
-| [CR-086](https://github.com/sherpadvisorylab/llmnative-agentico/issues/87) | Agenti avviati dalla chat con i parametri dell'app: il menu /, una chat nuova con l'agente scelto, il modello del runner | Media | CR-003, CR-060, CR-061, CR-085 | 🔨 in corso |
+| [CR-086](https://github.com/sherpadvisorylab/llmnative-agentico/issues/87) | Agenti avviati dalla chat con i parametri dell'app: il menu /, una chat nuova con l'agente scelto, il modello del runner | Media | CR-003, CR-060, CR-061, CR-085 | ✅ rilasciata (0.102.0) |
 
 ---
 
 ## CR-086 — Agenti avviati dalla chat con i parametri dell'app
 
-**Stato:** 🔨 in corso · Issue #87
+**Stato:** ✅ rilasciata il 22/12/2026 (0.102.0) · Issue #87 · PR #88
 **Origine:** Playbook #86: gli agenti di design (un agente per kit) come agenti della chat, dal menu `/` e dalla finestra dei kit.
 
 - `SubagentManifest.slashStart?: () => NewChatStart | null` (la forma di `newChat`, con `project?` in più): l'agente è nel
