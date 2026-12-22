@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.105.0] - 2026-12-22
+
 ### Changed
 
 - CR-087 (#89): a memory of a project is shown by its namespace (`sherpalab:testt`), no longer as
