@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.104.1] - 2026-12-22
+
 ### Fixed
 
 - CR-089: a chat reopened before the models of the runner came went back to the project's model when they came: the
