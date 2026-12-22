@@ -505,7 +505,8 @@ export function useAgent<TParams, TContext, TResult>(
     const harnessModelsKey = (harness?.models() ?? []).map((option) => option.value).join('|');
     useEffect(() => {
         const session = sessionRef.current;
-        if (session && (remote || alongside)) offerRemoteModels(session.params, remoteModelRef.current || undefined);
+        // CR-089: the model chosen for the chat first (a chat reopened before the models of the runner came).
+        if (session && (remote || alongside)) offerRemoteModels(session.params, chatModelRef.current || remoteModelRef.current || undefined);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [harnessModelsKey]);
 

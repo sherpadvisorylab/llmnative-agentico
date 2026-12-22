@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- CR-089: a chat reopened before the models of the runner came went back to the project's model when they came: the
+  model chosen for the chat now comes first then too. The chat is saved as soon as its model or effort change, not
+  only with a turn: a page reloaded before writing keeps them.
+
 ## [0.104.0] - 2026-12-22
 
 ### Added

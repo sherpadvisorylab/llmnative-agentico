@@ -376,6 +376,28 @@ describe('CR-085: a remote agent with the models of the runner', () => {
         expect(remoteTurns[1]).toMatchObject({ reasoning: 'low' });
     });
 
+    it('CR-089: a chat reopened before the models of the runner came keeps the model chosen in it, not the project\'s', async () => {
+        const { harness } = fakeHarness();
+        let offered: typeof models = [];
+        const late: AgenticoHarness = { ...harness, models: () => offered, defaultModel: () => 'runner:claude-code/sonnet', resolveFor: async () => ({ model: 'runner:claude-code/sonnet' }) };
+        const agent: AgentDefinition<Params, Ctx, { said: string }> = {
+            ...definition(),
+            modelProject: () => 'shop',
+            executor: { modelChoice: true, turn: async () => ({ text: 'ok' }) },
+        };
+        const wrapper = ({ children }: { children: React.ReactNode }) => (
+            <I18nProvider><AgenticoHarnessContext.Provider value={late}>{children}</AgenticoHarnessContext.Provider></I18nProvider>
+        );
+        localStorage.clear();
+        const { result, rerender } = renderHook(() => useAgent(agent, { agent: 'playbook-design-bmad' }), { wrapper });
+        await act(async () => { await result.current.resume({ goal: 'a brief' }, { history: [], activity: [], model: 'runner:claude-code/opus' }); });
+        // The models of the runner come now.
+        offered = models;
+        rerender();
+        await waitFor(() => expect(result.current.selectedModel).toBe('runner:claude-code/opus'));
+        expect(result.current.snapshot()?.model).toBe('runner:claude-code/opus');
+    });
+
     it('without modelChoice a remote agent keeps its own models, as before', async () => {
         const { hook: { result }, remoteTurns, resolveFor } = setup(false);
         await act(async () => { await result.current.run({ goal: 'a brief' }, { openingMessage: 'A greeting tool' }); });
