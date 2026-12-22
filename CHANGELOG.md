@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.101.0] - 2026-12-22
+
 ### Added
 
 - CR-085: `executor.modelChoice: true` on a remote agent: the composer offers the models of the runner of the chats,
