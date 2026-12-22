@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CR-089: the model chosen in a chat is the chat's: saved with it (`EntityChatSnapshot.model`, `snapshot().model`) and
+  chosen again when it reopens, before the project's, while still offered (a remote agent, one alongside the catalog,
+  or the catalog itself). "Skip" leaves the docked questions next to Next (framework CR-172 `footerActions`), in place of
+  the link under them; Esc still does. `@llmnative/react` ^3.33.0.
+
 ## [0.103.0] - 2026-12-22
 
 ### Added

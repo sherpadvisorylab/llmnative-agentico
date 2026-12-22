@@ -242,7 +242,9 @@ describe('docked questions', () => {
         registerSubagents([remoteManifest([])]);
         const { container } = renderPanel({}, reloaded);
         await screen.findByRole('region', { name: 'Questions of the agent' });
-        fireEvent.click(screen.getByRole('button', { name: 'Write in your own words' }));
+        // CR-089: next to Next (here Submit: one question), in the bar of the questions.
+        expect(screen.getByRole('button', { name: 'Skip' }).closest('[data-rf-footer-actions]')?.parentElement).toBe(screen.getByRole('button', { name: 'Submit' }).parentElement);
+        fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
         await waitFor(() => expect(screen.queryByRole('region', { name: 'Questions of the agent' })).toBeNull());
         const textarea = container.querySelector('textarea')!;
         await waitFor(() => expect(textarea).toHaveFocus());
@@ -265,7 +267,7 @@ describe('docked questions', () => {
         registerSubagents([remoteManifest(turns)]);
         const { container } = renderPanel({}, reloaded);
         await screen.findByRole('region', { name: 'Questions of the agent' });
-        fireEvent.click(screen.getByRole('button', { name: 'Write in your own words' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
         const textarea = await waitFor(() => container.querySelector('textarea')!);
         fireEvent.change(textarea, { target: { value: 'Search the memory first' } });
         fireEvent.click(screen.getByRole('button', { name: /Run/i }));

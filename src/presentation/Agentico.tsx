@@ -863,7 +863,7 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
             manifest={resumeManifest}
             params={pendingResume.snapshot.params}
             taskId={entityChatTaskId(pendingResume.subagentId, pendingResume.entityId)}
-            resumeSeed={{ history: pendingResume.snapshot.history, activity: pendingResume.snapshot.activity, ...(pendingResume.snapshot.applied ? { applied: pendingResume.snapshot.applied } : {}), ...(pendingResume.snapshot.reasoning ? { reasoning: pendingResume.snapshot.reasoning } : {}) }}
+            resumeSeed={{ history: pendingResume.snapshot.history, activity: pendingResume.snapshot.activity, ...(pendingResume.snapshot.applied ? { applied: pendingResume.snapshot.applied } : {}), ...(pendingResume.snapshot.reasoning ? { reasoning: pendingResume.snapshot.reasoning } : {}), ...(pendingResume.snapshot.model ? { model: pendingResume.snapshot.model } : {}) }}
             {...(pendingResume.note ? { note: pendingResume.note } : {})}
         />
     ) : null;
@@ -1109,12 +1109,21 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
                 >
                     {task.panelActions && <div className="shrink-0 px-4 pt-3">{task.panelActions}</div>}
                     <div className="min-h-0 overflow-y-auto px-4 py-3">
-                        <QuestionsPart key={`${docked.entry.id}:${docked.part.id}`} entry={docked.entry} part={docked.part} questions={questions} autoFocus />
+                        <QuestionsPart
+                            key={`${docked.entry.id}:${docked.part.id}`}
+                            entry={docked.entry}
+                            part={docked.part}
+                            questions={questions}
+                            autoFocus
+                            // CR-089: "Skip" next to Next (framework CR-172): out of the questions, to the composer.
+                            footerActions={<ActionButton label={t.skipQuestions} title={t.skipQuestionsHint} variant="link" className="p-0 text-xs" onClick={leaveQuestions} />}
+                        />
                     </div>
-                    <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-3">
-                        <ActionButton label={t.writeOwnWords} title={t.writeOwnWordsHint} variant="link" className="p-0 text-xs" onClick={leaveQuestions} />
-                        {task.agent.running && <ActionButton icon="square" label={t.stop} variant="secondary" onClick={task.agent.stop} />}
-                    </div>
+                    {task.agent.running && (
+                        <div className="flex shrink-0 justify-end px-4 pb-3">
+                            <ActionButton icon="square" label={t.stop} variant="secondary" onClick={task.agent.stop} />
+                        </div>
+                    )}
                 </section>
             ) : (
                 <div ref={composerRef} className="border-t border-border/60 px-4 py-3">
