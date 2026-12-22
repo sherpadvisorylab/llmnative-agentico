@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.103.0] - 2026-12-22
+
 ### Added
 
 - CR-088: leaving the docked questions for the composer: "Write in your own words" (or Esc) under them, "Back to the
