@@ -40,6 +40,7 @@ import type {
 import { useAgenticoI18n } from '../i18n';
 import { currencyCode, fromUsd, money, reasonOf, toUsd } from './activityFormat';
 import { nameOfHost } from './hostName';
+import { memoryPlaceLabel, memoryServerName, type MemoryPlaceRef } from './memoryLabel';
 import { SaveFooter, useDirty } from './saveState';
 import { ModelEffortPicker, cloudModelName, cloudProviderLabel, useEffortLabel, type ModelEffortGroup, type ModelEffortValue } from './ModelEffortPicker';
 import { runnerProvider } from './AgenticoConnectionsSettings';
@@ -176,6 +177,9 @@ export function AgenticoProjects({ backend, me, locale, onStack }: { backend: Ag
     const currency = view?.budgets.currency;
     const nameOf = (id: string) => projects.find((project) => project.id === id)?.name ?? id;
     const writeOf = (place: AgenticoProjectPlace) => place.settings.memory ?? place.memory;
+    // CR-087: the memories of the projects by their namespace; the server only when a namespace is on two.
+    const knownPlaces: MemoryPlaceRef[] = (places ?? []).flatMap((place) => [place.memory, ...(place.settings.memory ? [place.settings.memory] : []), ...(place.settings.reads ?? [])]);
+    const memoryLabel = (item: MemoryPlaceRef) => memoryPlaceLabel(item, knownPlaces, usable.memories);
     const rows = places ?? [];
     const open = rows.find((place) => place.key === editing) ?? null;
     // CR-074: the runners the organization may use, then the Cloud.
@@ -213,9 +217,9 @@ export function AgenticoProjects({ backend, me, locale, onStack }: { backend: Ag
                     );
                     case 'memory': return (
                         <div>
-                            <div className="font-mono text-xs">{writeOf(place).namespace}</div>
+                            <div className="font-mono text-xs">{memoryLabel(writeOf(place))}</div>
                             <div className="text-xs text-muted-foreground">
-                                {place.settings.reads?.length ? <>{t.projectsReadsLine} <span className="font-mono">{place.settings.reads.map((item) => item.namespace).join(', ')}</span></> : t.projectsReadsNone}
+                                {place.settings.reads?.length ? <>{t.projectsReadsLine} <span className="font-mono">{place.settings.reads.map(memoryLabel).join(', ')}</span></> : t.projectsReadsNone}
                             </div>
                         </div>
                     );
@@ -435,20 +439,24 @@ function AgenticoProjectModal({ backend, client, place, name, cloud, background,
         return { ...base, agents: { ...(base.agents ?? {}), [id]: next } };
     });
 
-    const memoryName = (memory: AgenticoMemory) => memory.name || nameOfHost(memory.apiUrl);
+    // CR-087: under the short name of its server (as the Memory tab names it); as a value, its namespace only.
     const options = useMemo(() => {
-        const known = new Map<string, { label: string; value: string; group: string }>();
+        const places = new Map<string, { memory: AgenticoMemory; namespace: string }>();
         const add = (memoryId: string | undefined, namespace: string) => {
             const memory = memories.find((item) => item.id === memoryId);
             if (!memory) return;
             const key = placeKey({ memoryId: memory.id, namespace });
-            if (!known.has(key)) known.set(key, { label: namespace, value: key, group: memoryName(memory) });
+            if (!places.has(key)) places.set(key, { memory, namespace });
         };
         for (const item of namespaces) add(item.memory.id, item.namespace);
         add(place.memory.memoryId, place.memory.namespace);
         if (place.settings.memory) add(place.settings.memory.memoryId, place.settings.memory.namespace);
         for (const item of place.settings.reads ?? []) add(item.memoryId, item.namespace);
-        return [...known.values()].sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label));
+        const known: MemoryPlaceRef[] = [...places.values()].map((item) => ({ memoryId: item.memory.id, namespace: item.namespace }));
+        return [...places.entries()].map(([key, item]) => {
+            const label = memoryPlaceLabel({ memoryId: item.memory.id, namespace: item.namespace }, known, memories);
+            return { label, value: key, group: memoryServerName(item.memory), selectedLabel: label };
+        }).sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label));
     }, [namespaces, memories, place]);
 
     const parseThresholds = (): number[] | string => {
