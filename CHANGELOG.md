@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- CR-089: a remote agent on the models of the runner started a new chat on the project's model, not on the one chosen in
+  the composer that started it. A chat reopened while the runner answered kept the models and the model of the
+  executor it started with (the project's): it now reads the executor with the models of the runner after its waits.
+
 ## [0.104.1] - 2026-12-22
 
 ### Fixed
