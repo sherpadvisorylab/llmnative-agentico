@@ -177,6 +177,10 @@ export {
     type HostToolTurn,
 } from './domain/harness';
 export { useAgenticoHarness } from './presentation/harnessContext';
+// CR-091: the agent chats of a package as chats of Agentico
+export { createAgentChatExecutor, type AgentChatExecutorOptions } from './backend/agentChatExecutor';
+export { agentChatFirstMessage, AGENT_CHAT_ID, AGENT_CHAT_NAME, type AgentChatAction, type AgentChatSendBody } from './domain/agentChat';
+export { useSubagentDefinition } from './presentation/agentChatDefinition';
 // CR-036: the views of the activity log, the review queue and the overview
 export { AgenticoActivityView, AgenticoReviewQueue, AgenticoOverview } from './presentation/AgenticoActivity';
 export { AgenticoProjects, ORGANIZATION_TARGET, type AgenticoPlace } from './presentation/AgenticoProjects';

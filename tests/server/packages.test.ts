@@ -367,7 +367,7 @@ function filesOf(archive: Uint8Array): Record<string, string> {
     return out;
 }
 
-function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { code?: AgentSpec[]; packages?: AppPackage[] }, stores = memoryStores(), extra: { workflows?: AppWorkflows; projects?: string[]; tenantOwned?: { runners?: boolean }; publicUrl?: string; onWebhookRotated?: NonNullable<Parameters<typeof createAgenticoServer>[0]['agents']>['onWebhookRotated']; migrationWait?: { maxMs: number; pollMs: number }; connectAgentChats?: Parameters<typeof createAgenticoServer>[0]['connectAgentChats']; onAgentChatsMoved?: NonNullable<Parameters<typeof createAgenticoServer>[0]['agents']>['onAgentChatsMoved'] } = {}) {
+function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { code?: AgentSpec[]; packages?: AppPackage[] }, stores = memoryStores(), extra: { workflows?: AppWorkflows; projects?: string[]; tenantOwned?: { runners?: boolean }; publicUrl?: string; onWebhookRotated?: NonNullable<Parameters<typeof createAgenticoServer>[0]['agents']>['onWebhookRotated']; migrationWait?: { maxMs: number; pollMs: number }; connectAgentChats?: Parameters<typeof createAgenticoServer>[0]['connectAgentChats']; onAgentChatsMoved?: NonNullable<Parameters<typeof createAgenticoServer>[0]['agents']>['onAgentChatsMoved']; agentChats?: NonNullable<Parameters<typeof createAgenticoServer>[0]['agents']>['agentChats'] } = {}) {
     let who: AgenticoIdentity = { user: { id: 'ops' }, role: 'platform', app };
     const lines: string[] = [];
     const server = createAgenticoServer({
@@ -387,6 +387,7 @@ function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { 
         ...(extra.connectAgentChats ? { connectAgentChats: extra.connectAgentChats } : {}),
         agents: {
             ...(extra.onAgentChatsMoved ? { onAgentChatsMoved: extra.onAgentChatsMoved } : {}),
+            ...(extra.agentChats ? { agentChats: extra.agentChats } : {}),
             ...(extra.onWebhookRotated ? { onWebhookRotated: extra.onWebhookRotated } : {}),
             code: (agents.code ?? []).map((spec) => ({ spec })),
             ...(agents.packages ? { packages: agents.packages } : {}),
@@ -399,7 +400,9 @@ function serverOf(app: string, runner: ReturnType<typeof fakeRunner>, agents: { 
         who = as;
         const response = await server.handle(new Request(`https://${app}.example/api${path}`, { method, ...(body !== undefined ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) }));
         const text = await response.text();
-        return { status: response.status, json: (text ? JSON.parse(text) : undefined) as any, text };
+        // CR-091: a stream of events (one JSON per line) is read as its text.
+        const parsed = (() => { try { return text ? JSON.parse(text) : undefined; } catch { return undefined; } })();
+        return { status: response.status, json: parsed as any, text };
     };
     const platform: AgenticoIdentity = { user: { id: 'ops' }, role: 'platform', app };
     const admin: AgenticoIdentity = { user: { id: 'boss' }, role: 'admin', app, organization: 'acme' };
@@ -1656,6 +1659,91 @@ describe('CR-084: the agents of the sessions and their agent chats (runner 2.21.
         expect(checkPackage(designer({ skills: { spec: { 'SKILL.md': 'x', ...many } } })).at(-1)).toMatch(/2000 files at most/);
         // A chat: false agent of a workflow stays as it was.
         expect(JSON.parse(String(packageFiles(designer({ session: undefined, chat: false }))[0].data))).toMatchObject({ chat: false });
+    });
+
+    it('CR-091: a person talks to an agent chat through the routes, as the app lets them; what it starts with stays on the server; each turn told', async () => {
+        const runner = fakeRunner();
+        const chats = fakeChats();
+        const asked: Array<Record<string, unknown>> = [];
+        const prepared: Array<Record<string, unknown>> = [];
+        const turns: Array<Record<string, unknown>> = [];
+        let open = true;
+        const hooks = {
+            authorize: (input: Record<string, unknown>) => { asked.push(input); return open && input.agent === 'designer'; },
+            prepare: (input: Record<string, unknown>) => { prepared.push(input); return { repository: { url: 'https://github.com/acme/shop.git', tokenEnv: 'GITHUB_TOKEN' }, env: { GITHUB_TOKEN: 'ghs_secret' }, secret: ['GITHUB_TOKEN'], firstMessage: 'Spaces of the memory to read: acme/shop.' }; },
+            onTurn: (turn: Record<string, unknown>) => { turns.push(turn); },
+        };
+        const cms = serverOf('cms', runner, { packages: [designer()] }, memoryStores(), { connectAgentChats: chats.connect, agentChats: hooks as never });
+        const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+        await cms.server.fleet('cms').assign('acme', entry.id);
+        const path = '/agents/-/agent-chats/a1b2c3d4';
+        const lines = (text: string) => text.trim().split('\n').map((line) => JSON.parse(line));
+
+        // The first message opens it: the app prepares it, the first message runs the skill of the package on the topic.
+        const first = await cms.call(cms.member, 'POST', `${path}/messages`, {
+            text: 'A greeting tool', model: { provider: 'claude-code', model: 'opus', effort: 'high' },
+            attachments: [{ name: 'notes.md', mimeType: 'text/markdown', base64: 'IyBub3Rlcw==' }],
+            start: { agent: 'designer', project: 'shop', params: { session: 's1' } },
+        });
+        expect(first.status).toBe(200);
+        expect(lines(first.text)).toEqual([{ type: 'text', text: 'Which repository?' }, { type: 'question', id: 'q1', questions: [] }]);
+        expect(asked[0]).toMatchObject({ action: 'start', agent: 'designer', id: 'a1b2c3d4', user: { id: 'ana' }, role: 'member' });
+        expect(prepared[0]).toMatchObject({ agent: 'designer', project: 'shop', params: { session: 's1' }, again: false });
+        const start = chats.calls.find((item) => item.op === 'start')!;
+        expect(start).toMatchObject({ headers: { 'x-runner-project': 'shop' }, input: { agent: 'cms/designer', env: { GITHUB_TOKEN: 'ghs_secret' }, secret: ['GITHUB_TOKEN'] } });
+        expect(start.input).not.toHaveProperty('firstMessage');
+        const sent = chats.calls.find((item) => item.op === 'send')!.input as Record<string, unknown>;
+        expect(sent.text).toBe('Start with the skill `design` on this topic: A greeting tool\n\nSpaces of the memory to read: acme/shop.\n\nFiles given: notes.md (in /work/attachments/).');
+        expect(sent).toMatchObject({ model: { provider: 'claude-code', model: 'opus', effort: 'high' }, attachments: [{ name: 'notes.md' }] });
+        expect(turns[0]).toMatchObject({ first: true, text: 'A greeting tool', reply: 'Which repository?', questions: { id: 'q1' }, attachments: ['notes.md'], agent: 'designer', project: 'shop' });
+        // The token went to the runner only: never in the answer, never in the log.
+        expect(first.text).not.toContain('ghs_secret');
+        expect(cms.lines.join('\n')).not.toContain('ghs_secret');
+
+        // The answers to its questions, as chosen, with the next message.
+        await cms.call(cms.member, 'POST', `${path}/messages`, { text: '', answers: { q1: [['shop']] } });
+        expect(chats.calls.filter((item) => item.op === 'send').at(-1)!.input).toMatchObject({ text: '', answers: { q1: [['shop']] } });
+        expect(turns[1]).toMatchObject({ first: false, answers: { q1: [['shop']] } });
+        expect(asked.at(-1)).toMatchObject({ action: 'send' });
+
+        // Another browser (a reload) opens it again: prepared again, resumed, its message as written.
+        await cms.call(cms.member, 'POST', `${path}/messages`, { text: 'Go on', start: { agent: 'designer', project: 'shop', params: {} } });
+        expect(prepared.at(-1)).toMatchObject({ again: true });
+        expect(chats.calls.filter((item) => item.op === 'send').at(-1)!.input).toMatchObject({ text: 'Go on' });
+        // A chat is of the agent it started with.
+        expect((await cms.call(cms.member, 'POST', `${path}/messages`, { text: 'x', start: { agent: 'other', params: {} } })).status).toBe(409);
+
+        // Its files, its stop, its closing: as the app lets the person.
+        expect((await cms.call(cms.member, 'GET', `${path}/files`)).json.files).toEqual([{ path: 'workflow.yaml', status: 'new', bytes: 4 }]);
+        expect((await cms.call(cms.member, 'GET', `${path}/files/docs/workflow.yaml`)).json).toMatchObject({ path: 'docs/workflow.yaml' });
+        expect(asked.at(-1)).toMatchObject({ action: 'read' });
+        expect((await cms.call(cms.member, 'POST', `${path}/stop`)).json).toEqual({ stopped: true });
+        open = false;
+        expect((await cms.call(cms.member, 'GET', `${path}/files`)).status).toBe(403);
+        expect((await cms.call(cms.member, 'DELETE', `${path}?forget=true`)).status).toBe(403);
+        open = true;
+        expect((await cms.call(cms.member, 'DELETE', `${path}?forget=true`)).json).toEqual({ closed: true });
+        expect((await cms.call(cms.member, 'GET', `${path}/files`)).status).toBe(404);
+
+        // Not allowed: nothing starts. Without a body to read, or without a message: refused.
+        open = false;
+        const before = chats.calls.length;
+        expect((await cms.call(cms.member, 'POST', '/agents/-/agent-chats/e5f6a7b8/messages', { text: 'Hi', start: { agent: 'designer', params: {} } })).status).toBe(403);
+        expect(chats.calls.length).toBe(before);
+        open = true;
+        expect((await cms.call(cms.member, 'POST', '/agents/-/agent-chats/e5f6a7b8/messages', { text: '', start: { agent: 'designer', params: {} } })).json).toEqual({ error: 'text is required' });
+        expect((await cms.call(cms.member, 'POST', '/agents/-/agent-chats/e5f6a7b8/messages', { text: 'Hi' })).status).toBe(404);
+        expect((await cms.call(cms.member, 'POST', '/agents/-/agent-chats/bad/messages', { text: 'Hi' })).status).toBe(404);
+    });
+
+    it('CR-091: without the word of the app no route opens a chat', async () => {
+        const runner = fakeRunner();
+        const chats = fakeChats();
+        const cms = serverOf('cms', runner, { packages: [designer()] }, memoryStores(), { connectAgentChats: chats.connect });
+        const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+        await cms.server.fleet('cms').assign('acme', entry.id);
+        expect((await cms.call(cms.member, 'POST', '/agents/-/agent-chats/a1b2c3d4/messages', { text: 'Hi', start: { agent: 'designer', params: {} } })).status).toBe(403);
+        expect(chats.calls.filter((item) => item.op === 'start')).toEqual([]);
     });
 
     it('an agent chat: on the runner of the background work, as the organization; its package installed when missing; its files; closed and forgotten', async () => {

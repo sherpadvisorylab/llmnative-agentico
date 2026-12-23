@@ -262,7 +262,10 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit, openQuestio
 
 /** CR-086: whether the agent chosen to start a chat takes files with its first message (an executor only when it says so). */
 function startTakesFiles(subagentId: string): boolean {
-    const executor = findSubagentManifest(subagentId)?.definition.executor;
+    const manifest = findSubagentManifest(subagentId);
+    // CR-091: an agent chat takes files with its messages.
+    if (manifest?.agentChat) return true;
+    const executor = manifest?.definition.executor;
     return executor && !executor.alongside ? executor.attachments === true : true;
 }
 

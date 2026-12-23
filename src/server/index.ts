@@ -41,6 +41,8 @@ export type { McpCatalog } from '../domain/mcpAccess';
 // CR-054: the packages of the app on its runners (runner 2.7): declared, packed, brought to the runners, switched on per organization.
 export { AGENT_CHATS, PACKAGE_ACTIVATION, PACKAGE_SYNC, PackagesError, WORKFLOW_SYNC, choiceContext, createPackages, notifySecret, type AgenticoPackages } from './packages';
 export type { AgentChatClient, AgentChatMessage, AgentChatRecord, AgentChatStart, AgentChatsMoved } from './packages';
+export { agentChatRoute, readSendBody, type AgentChatPrepared, type AgentChatRequestInfo, type AgentChatsHooks, type AgentChatTurn } from './agentChatRoute';
+export { agentChatFirstMessage, type AgentChatAction, type AgentChatSendBody } from '../domain/agentChat';
 export { digestOf, packPackage, tarOf } from './packing';
 export { mcpPackageId, type McpRemotePackages } from './mcpEndpoint';
 export type { AppWorkflow, AppWorkflows, AppWorkflowView, WorkflowOff } from '../domain/appWorkflows';

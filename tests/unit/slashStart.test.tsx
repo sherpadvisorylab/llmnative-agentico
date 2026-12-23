@@ -17,6 +17,8 @@ import {
     type AgenticoScope,
     type SubagentManifest,
 } from '../../src';
+import { createAgenticoBackend, type AgenticoBackend } from '../../src/backend/agenticoBackend';
+import type { AgentChatSendBody } from '../../src/domain/agentChat';
 import { useSlashSubagents } from '../../src/presentation/slashSubagents';
 
 type Params = { project: string; session: string; topic: string };
@@ -208,5 +210,53 @@ describe('CR-086: a new chat with the agent chosen', () => {
         act(() => { result.current!.setReasoning('low'); });
         expect(result.current).toMatchObject({ model: 'runner:claude-code/sonnet', reasoning: 'low' });
         expect(container).toBeTruthy();
+    });
+});
+
+describe('CR-091: a sub agent that is an agent chat of a package', () => {
+    it('its turns go to the agent chat through the server of Agentico, with the model of the runner; no executor of the app', async () => {
+        const sent: Array<{ id: string; body: AgentChatSendBody }> = [];
+        const base = createAgenticoBackend({ baseUrl: 'https://host.test/api', fetch: (async () => new Response('{}', { status: 404 })) as typeof fetch });
+        const backend: AgenticoBackend = {
+            ...base,
+            agentChats: {
+                async *send(id, body) {
+                    sent.push({ id, body });
+                    yield { type: 'text', text: 'Which users?' };
+                    yield { type: 'done' };
+                },
+                stop: async () => true,
+                files: async () => ({ files: [], cut: false, live: true }),
+                file: async (_id, path) => ({ path, status: 'new', content: '' }),
+                close: async () => true,
+            },
+        };
+        const own = vi.fn();
+        registerSubagents([designer([], {
+            agentChat: { package: 'design-bmad' },
+            chatEntityId: (params) => String(params.session ?? '') || undefined,
+            slashStart: () => ({ label: 'BMAD', start: (message: string) => ({ params: { project: 'shop', session: 'a1b2c3d4', topic: message }, taskId: 'design-a1b2c3d4' }) }),
+            definition: { ...designer([]).definition, executor: { modelChoice: true, turn: async () => { own(); return { text: 'own' }; } } },
+        })]);
+        const { harness } = harnessOf();
+        const { container } = render(
+            <I18nProvider>
+                <AgenticoProvider scope={{ id: 'acme' } as AgenticoScope} harness={harness} settings={{ backend }}>
+                    <Probe open />
+                    <Agentico />
+                </AgenticoProvider>
+            </I18nProvider>,
+        );
+        await waitFor(() => expect(agentico).toBeDefined());
+        act(() => { agentico!.openNewChat('design-bmad'); });
+        await waitFor(() => expect(container.querySelector('[data-agent-band]')).not.toBeNull());
+        send(container, 'A greeting tool');
+        await waitFor(() => expect(sent).toHaveLength(1));
+        expect(sent[0]).toMatchObject({
+            id: 'a1b2c3d4',
+            body: { text: 'A greeting tool', model: { provider: 'claude-code', model: 'opus', effort: 'high' }, start: { agent: 'design-bmad', project: 'shop', params: { project: 'shop', session: 'a1b2c3d4' } } },
+        });
+        await waitFor(() => expect(container.textContent).toContain('Which users?'));
+        expect(own).not.toHaveBeenCalled();
     });
 });

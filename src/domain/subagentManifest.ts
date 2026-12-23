@@ -217,6 +217,12 @@ export interface SubagentManifest<TParams = any, TContext = any, TResult = any> 
     /** CR-090: the group the page of the subagents lists it under, out of the workflows (`Designers`). Absent: the app's. */
     group?: string;
     /**
+     * CR-091: the subagent is an agent chat of this package of the app (`session: true`, CR-084): Agentico answers its
+     * turns there, in streaming, through `agents/-/agent-chats` of its server (the app says who may), with the models of
+     * the runner. `definition.executor` is then not used; `chatEntityId` names the chat (8 hex), `modelProject` its project.
+     */
+    agentChat?: { package: string };
+    /**
      * CR-060: its name in the menu "/" of the chat, with "/" between its levels (`playbook/software_delivery/alex_reviewer`).
      * Absent: the name of its package (`cms/redirects`), else its id. The id stays what the tools of the model are named
      * from (no "/" there).
