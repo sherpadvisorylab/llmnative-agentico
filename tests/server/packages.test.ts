@@ -1617,6 +1617,11 @@ describe('CR-084: the agents of the sessions and their agent chats (runner 2.21.
     function fakeChats() {
         const calls: Array<{ url: string; key: string; headers: Record<string, string>; op: string; id: string; input?: unknown }> = [];
         const refusals: string[] = [];
+        // CR-092: a turn held after its first event until `release()`, or until stopped (its signal).
+        let gate: Promise<void> | undefined;
+        let release = () => undefined as void;
+        const hold = () => { gate = new Promise<void>((resolve) => { release = () => { gate = undefined; resolve(); }; }); };
+        const signals: AbortSignal[] = [];
         const connect = (target: { url: string; key: string; headers: Record<string, string> }) => {
             const note = (op: string, id: string, input?: unknown) => calls.push({ ...target, op, id, ...(input !== undefined ? { input } : {}) });
             return {
@@ -1626,9 +1631,15 @@ describe('CR-084: the agents of the sessions and their agent chats (runner 2.21.
                     if (code) throw new RunnerError(code === 'no-package' ? 404 : 409, code);
                     return { id };
                 },
-                async *send(id: string, message: unknown): AsyncGenerator<RunnerChatEvent> {
+                async *send(id: string, message: unknown, signal?: AbortSignal): AsyncGenerator<RunnerChatEvent> {
                     note('send', id, message);
+                    if (signal) signals.push(signal);
                     yield { type: 'text', text: 'Which repository?' };
+                    if (gate) {
+                        await Promise.race([gate, new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true }))]);
+                        if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
+                        yield { type: 'text', text: ' Or a new one?' };
+                    }
                     yield { type: 'question', id: 'q1', questions: [] } as unknown as RunnerChatEvent;
                 },
                 async stop(id: string) { note('stop', id); return true; },
@@ -1637,7 +1648,7 @@ describe('CR-084: the agents of the sessions and their agent chats (runner 2.21.
                 async close(id: string, options?: { forget?: boolean }) { note('close', id, options ?? {}); return true; },
             };
         };
-        return { calls, refusals, connect: connect as never };
+        return { calls, refusals, connect: connect as never, hold, release: () => release(), signals };
     }
 
     it('a skill is a folder of files, the files of the folder of the skills beside them; what is wrong is said first', () => {
@@ -1734,6 +1745,64 @@ describe('CR-084: the agents of the sessions and their agent chats (runner 2.21.
         expect((await cms.call(cms.member, 'POST', '/agents/-/agent-chats/e5f6a7b8/messages', { text: '', start: { agent: 'designer', params: {} } })).json).toEqual({ error: 'text is required' });
         expect((await cms.call(cms.member, 'POST', '/agents/-/agent-chats/e5f6a7b8/messages', { text: 'Hi' })).status).toBe(404);
         expect((await cms.call(cms.member, 'POST', '/agents/-/agent-chats/bad/messages', { text: 'Hi' })).status).toBe(404);
+    });
+
+    it('CR-092: a turn goes on when its browser goes away; another follows it; one at a time; stopped only when asked', async () => {
+        const runner = fakeRunner();
+        const chats = fakeChats();
+        const turns: Array<Record<string, unknown>> = [];
+        const asked: Array<Record<string, unknown>> = [];
+        const hooks = {
+            authorize: (input: Record<string, unknown>) => { asked.push(input); return true; },
+            onTurn: (turn: Record<string, unknown>) => { turns.push(turn); },
+        };
+        const cms = serverOf('cms', runner, { packages: [designer()] }, memoryStores(), { connectAgentChats: chats.connect, agentChats: hooks as never });
+        const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+        await cms.server.fleet('cms').assign('acme', entry.id);
+        const path = '/agents/-/agent-chats/a1b2c3d4';
+        const lines = (text: string) => text.trim().split('\n').map((line) => JSON.parse(line));
+        const reader = async (response: Response) => {
+            const read = response.body!.getReader();
+            const first = await read.read();
+            return { first: new TextDecoder().decode(first.value), read };
+        };
+
+        // The browser sends, reads the first event and goes away (a reload): the turn goes on.
+        chats.hold();
+        const browser = new AbortController();
+        // The helper reads to the end: here the stream is read by hand, as the member (the helper sets who asks).
+        expect((await cms.call(cms.member, 'GET', path)).status).toBe(404);
+        const sent = await cms.server.handle(new Request('https://cms.example/api' + path + '/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'A greeting tool', start: { agent: 'designer', params: {} } }), signal: browser.signal }));
+        expect(sent.status).toBe(200);
+        const { first, read } = await reader(sent);
+        expect(JSON.parse(first.trim())).toEqual({ type: 'text', text: 'Which repository?' });
+        browser.abort();
+        await read.cancel();
+        expect(chats.signals[0]!.aborted).toBe(false);
+
+        // Reopened: it runs; another message waits; its events so far, then the next ones until it ends.
+        expect((await cms.call(cms.member, 'GET', path)).json).toEqual({ busy: true });
+        expect(asked.at(-1)).toMatchObject({ action: 'read' });
+        expect((await cms.call(cms.member, 'POST', `${path}/messages`, { text: 'more' })).json).toEqual({ error: 'busy' });
+        const following = cms.call(cms.member, 'GET', `${path}/events`);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        chats.release();
+        expect(lines((await following).text)).toEqual([{ type: 'text', text: 'Which repository?' }, { type: 'text', text: ' Or a new one?' }, { type: 'question', id: 'q1', questions: [] }]);
+        expect(turns[0]).toMatchObject({ reply: 'Which repository? Or a new one?', questions: { id: 'q1' } });
+        expect(turns[0]).not.toHaveProperty('stopped');
+        expect((await cms.call(cms.member, 'GET', path)).json).toEqual({ busy: false });
+        expect((await cms.call(cms.member, 'GET', `${path}/events`)).json).toEqual({ busy: false });
+
+        // Stopped when asked: on the runner, then here; the turn told as it was, stopped.
+        chats.hold();
+        const next = cms.call(cms.member, 'POST', `${path}/messages`, { text: 'Go on' });
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect((await cms.call(cms.member, 'POST', `${path}/stop`)).json).toEqual({ stopped: true });
+        expect(lines((await next).text)).toEqual([{ type: 'text', text: 'Which repository?' }]);
+        expect(chats.calls.filter((item) => item.op === 'stop')).toHaveLength(1);
+        expect(turns[1]).toMatchObject({ text: 'Go on', reply: 'Which repository?', stopped: true });
+        expect(turns[1]).not.toHaveProperty('error');
+        expect((await cms.call(cms.member, 'GET', path)).json).toEqual({ busy: false });
     });
 
     it('CR-091: without the word of the app no route opens a chat', async () => {

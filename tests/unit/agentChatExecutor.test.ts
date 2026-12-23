@@ -105,3 +105,71 @@ describe('CR-091: the executor of an agent chat', () => {
         await expect(backend.agentChats!.send('ffffffff', { text: 'Hi' })[Symbol.asyncIterator]().next()).rejects.toMatchObject({ status: 403, code: 'forbidden' });
     });
 });
+
+describe('CR-092: a turn that goes on whoever follows it', () => {
+    it('stopping a turn is said to the server: the connection going away stops nothing', async () => {
+        const { client } = fakeClient([]);
+        const controller = new AbortController();
+        client.send = async function* (_id: string, _body: AgentChatSendBody, signal?: AbortSignal) {
+            yield { type: 'text', text: 'Work' } as RunnerChatEvent;
+            await new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true }));
+            throw new DOMException('aborted', 'AbortError');
+        } as never;
+        const executor = createAgentChatExecutor<Params, Params, never>({ package: 'design-bmad', client, chatId: (params) => params.designId });
+        const { turn } = turnOf({ signal: controller.signal });
+        const reply = executor.turn(turn);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        controller.abort();
+        await expect(reply).rejects.toThrow();
+        expect(client.stop).toHaveBeenCalledWith('a1b2c3d4');
+    });
+
+    it('a chat reopened follows the turn still running: shown as it comes; none: nothing', async () => {
+        const { client } = fakeClient([]);
+        const followed: string[] = [];
+        const running = { current: true };
+        const withFollow = {
+            ...client,
+            busy: vi.fn(async () => running.current),
+            async *follow(id: string) {
+                followed.push(id);
+                if (!running.current) return;
+                yield { type: 'text', text: 'Half' } as RunnerChatEvent;
+                yield { type: 'text', text: ' done.' } as RunnerChatEvent;
+                yield { type: 'question', id: 'q2', questions: [{ question: 'Next?' }] } as RunnerChatEvent;
+                yield { type: 'done' } as RunnerChatEvent;
+            },
+        };
+        const executor = createAgentChatExecutor<Params, Params, never>({ package: 'design-bmad', client: withFollow, chatId: (params) => params.designId });
+        const { turn, seen } = turnOf();
+        expect(await executor.busy!(turn.params)).toBe(true);
+        expect(await executor.follow!(turn)).toEqual({ text: 'Half done.' });
+        expect(seen.text).toEqual(['Half', 'Half done.']);
+        expect(seen.questions).toEqual([{ questions: [{ question: 'Next?' }], part: { id: 'q2' } }]);
+        expect(followed).toEqual(['a1b2c3d4']);
+        running.current = false;
+        expect(await executor.busy!(turn.params)).toBe(false);
+        expect(await executor.follow!(turn)).toBeNull();
+        // A chat without an id of its own (a new one) has no turn elsewhere; a client without follow neither.
+        expect(await executor.busy!({ designId: '', projectId: 'shop' })).toBe(false);
+        expect(await createAgentChatExecutor<Params, Params, never>({ package: 'design-bmad', client, chatId: (params) => params.designId }).follow!(turn)).toBeNull();
+    });
+
+    it('the client asks whether a turn runs and follows it, one event per line; none to follow: no event', async () => {
+        const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+            if (String(url).endsWith('/a1b2c3d4')) return new Response(JSON.stringify({ busy: true }), { status: 200 });
+            expect(init?.method).toBe('GET');
+            if (String(url).endsWith('/ffffffff/events')) return new Response(JSON.stringify({ busy: false }), { status: 200 });
+            return new Response('{"type":"text","text":"Hi"}\n{"type":"done"}\n', { status: 200 });
+        });
+        const backend = createAgenticoBackend({ baseUrl: 'https://host.test/api', fetch: fetchImpl as unknown as typeof fetch });
+        expect(await backend.agentChats!.busy!('a1b2c3d4')).toBe(true);
+        const events: unknown[] = [];
+        for await (const event of backend.agentChats!.follow!('a1b2c3d4')) events.push(event);
+        expect(events).toEqual([{ type: 'text', text: 'Hi' }, { type: 'done' }]);
+        expect(fetchImpl.mock.calls[1]![0]).toBe('https://host.test/api/agents/-/agent-chats/a1b2c3d4/events');
+        const none: unknown[] = [];
+        for await (const event of backend.agentChats!.follow!('ffffffff')) none.push(event);
+        expect(none).toEqual([]);
+    });
+});

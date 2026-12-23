@@ -526,6 +526,7 @@ export function useAgent<TParams, TContext, TResult>(
         model?: string,
         answers?: AgentQuestionsAnswers & { historyText: string },
         attachments?: AIAttachment[],
+        following?: boolean,
     ): Promise<TResult | null> => {
         const session = sessionRef.current;
         const executor = executorRef.current;
@@ -617,6 +618,18 @@ export function useAgent<TParams, TContext, TResult>(
             const logNow = activityRef.current;
             const sendingAt = logNow.findIndex((entry) => entry.id === sendingRef.current);
             const rewound = back ? { activity: back.fresh ? back.activity : (sendingAt >= 0 ? logNow.slice(0, sendingAt) : logNow).filter((entry) => entry.id !== thinkingId) } : undefined;
+            // CR-092: a turn running elsewhere, followed: nothing to send; none any more, no message.
+            if (following) {
+                const followed = await executor.follow!({ params: session.params, context: session.context, signal: controller.signal, onText, onReasoning, onStep, onQuestions, onCard });
+                if (!followed) {
+                    setActivity((prev) => prev.filter((entry) => entry.id !== thinkingId));
+                    return null;
+                }
+                finish('done', shown(followed.text));
+                if (followed.outcome) setActivity((prev) => prev.map((entry) => (entry.id === thinkingId ? { ...entry, outcome: followed.outcome } : entry)));
+                session.history = [...session.history, { role: 'assistant' as const, content: shown(followed.text) }];
+                return null;
+            }
             const reply = await executor.turn({
                 params: session.params, context: session.context, text, first, signal: controller.signal,
                 ...(rewound ? { rewound } : {}),
@@ -1183,6 +1196,7 @@ export function useAgent<TParams, TContext, TResult>(
 
     const resume = async (params: TParams, seed: { history: AIConversationTurn[]; activity: AgentActivityEntry[]; reasoning?: ChatEffort; model?: string }): Promise<TResult | null> => {
         if (runningRef.current) { setError(labelsRef.current.requestInProgress); return null; }
+        let followAfter = false;
         // CR-065: the effort of the chat, as it was saved.
         setReasoning(seed.reasoning);
         // CR-089: and its model.
@@ -1219,6 +1233,8 @@ export function useAgent<TParams, TContext, TResult>(
             }
             // A chat reopened: the executor of an alongside agent starts again at its next turn.
             remoteStartedRef.current = false;
+            // CR-092: a turn of the chat still running (sent before a reload, from another page): followed once reopened.
+            if (remote && executorRef.current?.follow) followAfter = true;
             setCanContinue(remote || alongside || (enabled && Boolean(provider)));
             // The result of the chat, read again from its last reply that holds one (a conversational agent keeps none).
             if (definition.conversational) return null;
@@ -1235,6 +1251,22 @@ export function useAgent<TParams, TContext, TResult>(
         } catch (err) {
             setError(extractErrorMessage(err));
             return null;
+        } finally {
+            markIdle();
+            if (followAfter) void followRunning(params);
+        }
+    };
+
+    /** CR-092: the turn of a remote chat still running (asked of its executor), followed as a reply that comes. */
+    const followRunning = async (params: TParams) => {
+        const executor = executorRef.current;
+        if (!executor?.follow || !(await executor.busy?.(params).catch(() => false))) return;
+        if (runningRef.current || sessionRef.current?.params !== params) return;
+        runningRef.current = true;
+        setRunning(true);
+        setError(null);
+        try {
+            await runRemoteTurn('', false, undefined, undefined, undefined, true);
         } finally {
             markIdle();
         }
