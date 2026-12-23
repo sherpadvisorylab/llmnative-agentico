@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.108.1] - 2026-12-23
+
 ### Fixed
 
 - CR-093 (#103): an agent chat of a package with a group of its own starts by its identity (`start.agent:

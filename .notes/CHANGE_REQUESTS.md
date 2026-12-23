@@ -93,7 +93,7 @@
 | [CR-085](https://github.com/sherpadvisorylab/llmnative-agentico/issues/85) | Gli agenti remoti con il modello e l'effort della chat: i modelli del runner, il default del progetto, l'effort nel turno | Media | CR-003, CR-047, CR-061, CR-065, CR-084 | ✅ rilasciata (0.101.0) |
 | [CR-086](https://github.com/sherpadvisorylab/llmnative-agentico/issues/87) | Agenti avviati dalla chat con i parametri dell'app: il menu /, una chat nuova con l'agente scelto, il modello del runner | Media | CR-003, CR-060, CR-061, CR-085 | ✅ rilasciata (0.102.0) |
 | [CR-091](https://github.com/sherpadvisorylab/llmnative-agentico/issues/99) | Le agent chat di un pacchetto come chat standard di Agentico | Alta | CR-084, CR-085, CR-088, CR-089 | ✅ rilasciata (0.107.0) |
-| [CR-093](https://github.com/sherpadvisorylab/llmnative-agentico/issues/103) | Le risorse dell'app sul runner per identità, non per app | Alta | CR-078, runner #33 (2.23.0) | ✅ rilasciata (0.108.0) |
+| [CR-093](https://github.com/sherpadvisorylab/llmnative-agentico/issues/103) | Le risorse dell'app sul runner per identità, non per app | Alta | CR-078, runner #33 (2.23.0) | ✅ rilasciata (0.108.0, 0.108.1) |
 | [CR-092](https://github.com/sherpadvisorylab/llmnative-agentico/issues/101) | Il turno di una agent chat non si ferma se il browser si scollega | Alta | CR-091 | ✅ rilasciata (0.107.1) |
 | [CR-090](https://github.com/sherpadvisorylab/llmnative-agentico/issues/97) | La tabella dei Subagenti per workflow, con il suo orchestratore in testa | Media | CR-076, CR-084, CR-086 | ✅ rilasciata (0.106.0) |
 | [CR-087](https://github.com/sherpadvisorylab/llmnative-agentico/issues/89) | Il nome della memoria nei Progetti come nella scheda Memoria: solo il namespace | Bassa | CR-047, framework CR-173 | ✅ rilasciata (0.105.0) |
@@ -119,7 +119,9 @@ runner stanno nella cartella della sua identità, senza l'app nel percorso.
   runner più vecchio resta comune con `tenant`, come CR-078.
 - Limiti: due organizzazioni non possono ancora avere copie con la stessa identità; le chat d'agente sul runner già
   aperte con il nome di prima lo tengono.
-- Test: `tests/server/packages.test.ts` (CR-093).
+- 0.108.1 (PR #105): una chat d'agente parte anche con l'identità `<gruppo>/<nome>` (prima `invalid agent`); nella
+  tabella dei Subagenti un subagente con `package: '<gruppo>/<nome>'` è una riga col suo pacchetto.
+- Test: `tests/server/packages.test.ts` (CR-093), `tests/unit/packagesSection.test.tsx` (CR-093).
 
 ---
 
