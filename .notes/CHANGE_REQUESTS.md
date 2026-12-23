@@ -93,7 +93,7 @@
 | [CR-085](https://github.com/sherpadvisorylab/llmnative-agentico/issues/85) | Gli agenti remoti con il modello e l'effort della chat: i modelli del runner, il default del progetto, l'effort nel turno | Media | CR-003, CR-047, CR-061, CR-065, CR-084 | ✅ rilasciata (0.101.0) |
 | [CR-086](https://github.com/sherpadvisorylab/llmnative-agentico/issues/87) | Agenti avviati dalla chat con i parametri dell'app: il menu /, una chat nuova con l'agente scelto, il modello del runner | Media | CR-003, CR-060, CR-061, CR-085 | ✅ rilasciata (0.102.0) |
 | [CR-091](https://github.com/sherpadvisorylab/llmnative-agentico/issues/99) | Le agent chat di un pacchetto come chat standard di Agentico | Alta | CR-084, CR-085, CR-088, CR-089 | ✅ rilasciata (0.107.0) |
-| [CR-095](https://github.com/sherpadvisorylab/llmnative-agentico/issues/108) | Gli strumenti del runner 2.24 e la configurazione dei progetti | Alta | CR-074, CR-093, CR-094, runner #36 (2.24.0) | 🔄 in corso |
+| [CR-095](https://github.com/sherpadvisorylab/llmnative-agentico/issues/108) | Gli strumenti del runner 2.24 e la configurazione dei progetti | Alta | CR-074, CR-093, CR-094, runner #36 (2.24.0) | ✅ rilasciata (0.110.0) |
 | [CR-094](https://github.com/sherpadvisorylab/llmnative-agentico/issues/106) | Le approvazioni della persona nelle chat d'agente | Alta | CR-008, CR-091, CR-092, runner #36 (2.24.0) | ✅ rilasciata (0.109.0) |
 | [CR-093](https://github.com/sherpadvisorylab/llmnative-agentico/issues/103) | Le risorse dell'app sul runner per identità, non per app | Alta | CR-078, runner #33 (2.23.0) | ✅ rilasciata (0.108.0, 0.108.1) |
 | [CR-092](https://github.com/sherpadvisorylab/llmnative-agentico/issues/101) | Il turno di una agent chat non si ferma se il browser si scollega | Alta | CR-091 | ✅ rilasciata (0.107.1) |
@@ -106,7 +106,7 @@
 
 ## CR-095 — Gli strumenti del runner 2.24 e la configurazione dei progetti
 
-**Stato:** 🔄 in corso · Issue #108 · dipende da runner #36 (2.24.0)
+**Stato:** ✅ rilasciata il 24/12/2026 (0.110.0) · Issue #108 · PR #109 · dipende da runner #36 (2.24.0)
 **Origine:** gli strumenti dell'orchestratore di Playbook sul runner (#96, passo 4; decisione del 23/12/2026: prima
 questa CR, poi Playbook).
 

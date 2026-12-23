@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.110.0] - 2026-12-24
+
 ### Added
 
 - CR-095 (#108, runner 2.24): a tool package declares `approval`, `connections`, `github`, `project` and `display`,
