@@ -92,7 +92,7 @@
 | [CR-084](https://github.com/sherpadvisorylab/llmnative-agentico/issues/83) | I kit di Playbook come agenti delle sessioni: skill di più file e chat d'agente dal server | Alta | CR-056, CR-060, CR-074 | ✅ rilasciata (0.100.0) |
 | [CR-085](https://github.com/sherpadvisorylab/llmnative-agentico/issues/85) | Gli agenti remoti con il modello e l'effort della chat: i modelli del runner, il default del progetto, l'effort nel turno | Media | CR-003, CR-047, CR-061, CR-065, CR-084 | ✅ rilasciata (0.101.0) |
 | [CR-086](https://github.com/sherpadvisorylab/llmnative-agentico/issues/87) | Agenti avviati dalla chat con i parametri dell'app: il menu /, una chat nuova con l'agente scelto, il modello del runner | Media | CR-003, CR-060, CR-061, CR-085 | ✅ rilasciata (0.102.0) |
-| [CR-091](https://github.com/sherpadvisorylab/llmnative-agentico/issues/99) | Le agent chat di un pacchetto come chat standard di Agentico | Alta | CR-084, CR-085, CR-088, CR-089 | ⬜ |
+| [CR-091](https://github.com/sherpadvisorylab/llmnative-agentico/issues/99) | Le agent chat di un pacchetto come chat standard di Agentico | Alta | CR-084, CR-085, CR-088, CR-089 | ✅ rilasciata (0.107.0) |
 | [CR-090](https://github.com/sherpadvisorylab/llmnative-agentico/issues/97) | La tabella dei Subagenti per workflow, con il suo orchestratore in testa | Media | CR-076, CR-084, CR-086 | ✅ rilasciata (0.106.0) |
 | [CR-087](https://github.com/sherpadvisorylab/llmnative-agentico/issues/89) | Il nome della memoria nei Progetti come nella scheda Memoria: solo il namespace | Bassa | CR-047, framework CR-173 | ✅ rilasciata (0.105.0) |
 | [CR-088](https://github.com/sherpadvisorylab/llmnative-agentico/issues/90) | Uscire dalle domande: rispondere a parole proprie dal campo di testo | Media | CR-004, CR-005 | ✅ rilasciata (0.103.0) |
@@ -102,7 +102,7 @@
 
 ## CR-091 — Le agent chat di un pacchetto come chat standard di Agentico
 
-**Stato:** 🔄 in corso · Issue #99
+**Stato:** ✅ rilasciata il 23/12/2026 (0.107.0) · Issue #99 · PR #100
 **Origine:** Playbook #96 (il contratto degli agenti, §4 e §6): i kit di progettazione conversavano passando dal server
 di Playbook, che inoltrava ogni turno.
 
