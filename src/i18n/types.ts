@@ -826,6 +826,14 @@ export interface AgenticoDict {
     /** CR-084: an agent of the sessions of the app (an agent chat of the runner the app opens). */
     agentsWhereSessions: string;
     agentsWhereOff: string;
+    /** CR-090: how an agent is used, in the table of the subagents. */
+    agentsUseChat: string;
+    agentsUseBackground: string;
+    agentsUseBoth: string;
+    agentsUseOwnPage: string;
+    agentsUseOff: string;
+    agentsUseNowhere: string;
+    agentsOrchestrator: string;
     workflowColProjects: string;
     workflowNoProjects: string;
     workflowNoAgents: string;

@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- CR-090 (#97): the Subagents table by workflow. Each workflow the app declares opens with its orchestrator, under the
+  name the workflow gives it (`AppWorkflow.orchestrator: { id, label }`, badge "Orchestrator"), then its agents; then the
+  other sub agents of the app, each in its group (`SubagentManifest.group`, e.g. `Designers`, else "This app"), then
+  the agents of other apps. A sub agent and the runner package that does its work are one row
+  (`SubagentManifest.package`, else the package named as the sub agent). The column "Where" is "Use": Chat, In the
+  background, both, Chat · from its page, Off, Not offered; the pages that offer it stay in its sheet.
+
 ## [0.105.0] - 2026-12-22
 
 ### Changed

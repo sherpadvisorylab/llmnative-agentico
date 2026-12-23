@@ -87,11 +87,12 @@ describe('the tabs', () => {
         registerAll();
         render(<AgenticoSubagentsSettings />, { wrapper: wrap({ path: '/pages/home', defaults }) });
         const theme = screen.getByText('Theme extractor').closest('tr')!;
-        expect(theme.textContent).toContain('Page editor');
+        // CR-090: the column says how it is used; the pages that offer it are in its sheet.
+        expect(within(theme).getByText('Chat')).toBeTruthy();
         expect(theme.textContent).toContain('1 tool');
         const redirects = screen.getByText('Redirects manager').closest('tr')!;
         expect(redirects.textContent).toContain('1 tool');
-        expect(redirects.textContent).toContain('all');
+        expect(within(redirects).getByText('Chat')).toBeTruthy();
         // "Try a path" is gone (a playground of its own will test paths).
         expect(screen.queryByText('Try a path')).toBeNull();
     });

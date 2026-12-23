@@ -210,6 +210,13 @@ export interface SubagentManifest<TParams = any, TContext = any, TResult = any> 
      * one page only (e.g. the design of the project open there). Absent = offered everywhere. */
     onlyWhenAnchored?: boolean;
     /**
+     * CR-090: the package of the runner that does the work of this subagent (by its name in the app, `design-bmad`): the
+     * page of the subagents shows the two as one row. Absent: the package named as the subagent, if any.
+     */
+    package?: string;
+    /** CR-090: the group the page of the subagents lists it under, out of the workflows (`Designers`). Absent: the app's. */
+    group?: string;
+    /**
      * CR-060: its name in the menu "/" of the chat, with "/" between its levels (`playbook/software_delivery/alex_reviewer`).
      * Absent: the name of its package (`cms/redirects`), else its id. The id stays what the tools of the model are named
      * from (no "/" there).
