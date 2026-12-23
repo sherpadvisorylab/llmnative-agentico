@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.109.0] - 2026-12-23
+
 ### Added
 
 - CR-094 (#106, runner 2.24): the approvals of the person in the agent chats. A tool that writes and waits for the
