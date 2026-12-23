@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- CR-093 (#103): an agent chat of a package with a group of its own starts by its identity (`start.agent:
+  '<group>/<name>'`; before, `invalid agent`), and in the Subagents table a sub agent whose `package` is
+  `<group>/<name>` is one row with its package.
+
 ## [0.108.0] - 2026-12-23
 
 ### Added

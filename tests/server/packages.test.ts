@@ -1953,6 +1953,25 @@ describe('CR-084: the agents of the sessions and their agent chats (runner 2.21.
         expect(chats.calls.filter((item) => item.op === 'start')).toEqual([]);
     });
 
+    it('CR-093: an agent chat of a package with a group of its own is started by its identity, and kept by it', async () => {
+        const runner = fakeRunner();
+        const chats = fakeChats();
+        const asked: Array<Record<string, unknown>> = [];
+        const hooks = { authorize: (input: Record<string, unknown>) => { asked.push(input); return input.agent === 'designers/designer'; } };
+        const cms = serverOf('cms', runner, { packages: [designer({ group: 'designers' })] }, memoryStores(), { connectAgentChats: chats.connect, agentChats: hooks as never });
+        const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+        await cms.server.fleet('cms').assign('acme', entry.id);
+        expect(runner.packages.has('agent:designers/designer')).toBe(true);
+        const path = '/agents/-/agent-chats/a1b2c3d4';
+        const first = await cms.call(cms.member, 'POST', `${path}/messages`, { text: 'A tool', start: { agent: 'designers/designer', project: 'shop', params: {} } });
+        expect(first.status).toBe(200);
+        expect(chats.calls.find((item) => item.op === 'start')).toMatchObject({ input: { agent: 'designers/designer' } });
+        // The next message names it as the chat has it.
+        expect((await cms.call(cms.member, 'POST', `${path}/messages`, { text: 'Go on' })).status).toBe(200);
+        expect(asked.map((item) => item.agent)).toEqual(['designers/designer', 'designers/designer']);
+        expect((await cms.call(cms.member, 'POST', '/agents/-/agent-chats/b1b2c3d4/messages', { text: 'x', start: { agent: 'Designers/x/y', params: {} } })).json).toEqual({ error: 'invalid agent' });
+    });
+
     it('an agent chat: on the runner of the background work, as the organization; its package installed when missing; its files; closed and forgotten', async () => {
         const runner = fakeRunner();
         const chats = fakeChats();
