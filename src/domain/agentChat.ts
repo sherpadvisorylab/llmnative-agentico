@@ -11,7 +11,8 @@ export const AGENT_CHAT_ID = /^[a-f0-9]{8}$/;
 export const AGENT_CHAT_NAME = /^(?:[a-z0-9][a-z0-9-]{0,62}\/)?[a-z][a-z0-9-]{0,62}$/;
 
 /** What a person does with an agent chat, as the app is asked (`authorize`). */
-export type AgentChatAction = 'start' | 'send' | 'read' | 'close';
+/** CR-094: `approve`, deciding a call of a tool of the agent that waits for a person (the app may ask more than `send`). */
+export type AgentChatAction = 'start' | 'send' | 'read' | 'close' | 'approve';
 
 /** A message to an agent chat (`POST agents/-/agent-chats/:id/messages`). */
 export type AgentChatSendBody = {

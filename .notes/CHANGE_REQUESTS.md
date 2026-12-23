@@ -93,12 +93,35 @@
 | [CR-085](https://github.com/sherpadvisorylab/llmnative-agentico/issues/85) | Gli agenti remoti con il modello e l'effort della chat: i modelli del runner, il default del progetto, l'effort nel turno | Media | CR-003, CR-047, CR-061, CR-065, CR-084 | ✅ rilasciata (0.101.0) |
 | [CR-086](https://github.com/sherpadvisorylab/llmnative-agentico/issues/87) | Agenti avviati dalla chat con i parametri dell'app: il menu /, una chat nuova con l'agente scelto, il modello del runner | Media | CR-003, CR-060, CR-061, CR-085 | ✅ rilasciata (0.102.0) |
 | [CR-091](https://github.com/sherpadvisorylab/llmnative-agentico/issues/99) | Le agent chat di un pacchetto come chat standard di Agentico | Alta | CR-084, CR-085, CR-088, CR-089 | ✅ rilasciata (0.107.0) |
+| [CR-094](https://github.com/sherpadvisorylab/llmnative-agentico/issues/106) | Le approvazioni della persona nelle chat d'agente | Alta | CR-008, CR-091, CR-092, runner #36 (2.24.0) | 🔄 in corso |
 | [CR-093](https://github.com/sherpadvisorylab/llmnative-agentico/issues/103) | Le risorse dell'app sul runner per identità, non per app | Alta | CR-078, runner #33 (2.23.0) | ✅ rilasciata (0.108.0, 0.108.1) |
 | [CR-092](https://github.com/sherpadvisorylab/llmnative-agentico/issues/101) | Il turno di una agent chat non si ferma se il browser si scollega | Alta | CR-091 | ✅ rilasciata (0.107.1) |
 | [CR-090](https://github.com/sherpadvisorylab/llmnative-agentico/issues/97) | La tabella dei Subagenti per workflow, con il suo orchestratore in testa | Media | CR-076, CR-084, CR-086 | ✅ rilasciata (0.106.0) |
 | [CR-087](https://github.com/sherpadvisorylab/llmnative-agentico/issues/89) | Il nome della memoria nei Progetti come nella scheda Memoria: solo il namespace | Bassa | CR-047, framework CR-173 | ✅ rilasciata (0.105.0) |
 | [CR-088](https://github.com/sherpadvisorylab/llmnative-agentico/issues/90) | Uscire dalle domande: rispondere a parole proprie dal campo di testo | Media | CR-004, CR-005 | ✅ rilasciata (0.103.0) |
 | [CR-089](https://github.com/sherpadvisorylab/llmnative-agentico/issues/92) | Il modello scelto resta con la chat; "Skip" accanto a Next nelle domande | Media | CR-065, CR-085, CR-088, framework CR-172 | ✅ rilasciata (0.104.0) |
+
+---
+
+## CR-094 — Le approvazioni della persona nelle chat d'agente
+
+**Stato:** 🔄 in corso · Issue #106 · dipende da runner #36 (2.24.0)
+**Origine:** gli strumenti di un progetto (#96, passo 4) scrivono dalle chat d'agente (aprire un'issue, scrivere un
+file del repository): con l'approvazione della persona, come le approvazioni della chat (CR-008).
+
+- Il runner manda `approval`: Agentico la chiede con la domanda delle approvazioni (Approva / Rifiuta e un motivo a
+  parole proprie), con le parole dell'app (`agentChat.describeApproval`), senza le quali il tool e il suo ingresso.
+  Il turno va avanti mentre aspetta.
+- La risposta va a `POST …/agent-chats/:id/approvals/:call`: `authorize` con l'azione `approve` (decisione 2 della
+  issue: un'azione a parte), chi decide dalla sessione, mai dal corpo; un runner prima della 2.24 risponde
+  `404 no-approval`.
+- `approval-decided` chiude la domanda (decisa qui, in un altro browser o scaduta) con un passo che dice come è
+  finita. Una risposta data a turno finito non manda nulla.
+- Ogni messaggio porta chi l'ha scritto (`by`, dalla sessione): il tool sa chi l'ha chiesto e chi l'ha approvato.
+- `tool-result` di un tool `display: "card"` è una card dell'app (`agentChat.cardOf`, decisione 3: nel manifest del
+  subagente).
+- `onTurn` riceve `approvals` (mai l'ingresso) e `toolResults`; il log del turno le conta.
+- Test: `tests/server/packages.test.ts` (CR-094), `tests/unit/agentChatExecutor.test.ts` (CR-094).
 
 ---
 

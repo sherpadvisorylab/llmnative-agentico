@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CR-094 (#106, runner 2.24): the approvals of the person in the agent chats. A tool that writes and waits for the
+  person (`approval: "person"`) is asked in the chat with the Approve / Reject question of the approvals (CR-008), in
+  the words of the app (`agentChat.describeApproval` on `SubagentManifest`); the answer goes to the runner through
+  `POST /agents/-/agent-chats/:id/approvals/:call` by the person of the session, as the app lets them (`authorize`
+  with the action `approve`). Decided in another browser or past its time, the question closes with how it ended.
+  Each message carries who wrote it (`by`, from the session); the output of a tool shown as a card is a card of the
+  app (`agentChat.cardOf`). `AgentChatTurn.approvals` and `toolResults` for `onTurn`; never the input on the log.
+  Dependency `@llmnative/runner` ^2.24.0.
+
 ## [0.108.1] - 2026-12-23
 
 ### Fixed

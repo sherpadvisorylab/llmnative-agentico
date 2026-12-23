@@ -227,6 +227,11 @@ export interface AgentExecutorTurn<TParams, TContext> {
      * `answers` instead. It rejects when the person stops the turn. `part.id` names the set
      * (default: made up by Agentico) and is the `answers.id` of that later turn. */
     onQuestions(questions: AgentQuestion[], part?: { id?: string }): Promise<AgentQuestionAnswer[]>;
+    /**
+     * CR-094: questions no longer waiting for the person (decided elsewhere, or past their time): shown with these
+     * answers, or as skipped without; no longer answerable, their promise forgotten.
+     */
+    onQuestionsClosed?(partId: string, answers?: AgentQuestionAnswer[]): void;
 }
 
 /** Which part an `onText`/`onReasoning` call updates, and whether it is complete. */
@@ -255,7 +260,7 @@ export type AgentRunOutcome = {
 };
 
 /** CR-092: a turn running elsewhere, followed: shown as it comes, as a turn of the executor. */
-export type AgentExecutorFollow<TParams, TContext> = Pick<AgentExecutorTurn<TParams, TContext>, 'params' | 'context' | 'signal' | 'onText' | 'onReasoning' | 'onStep' | 'onQuestions' | 'onCard'>;
+export type AgentExecutorFollow<TParams, TContext> = Pick<AgentExecutorTurn<TParams, TContext>, 'params' | 'context' | 'signal' | 'onText' | 'onReasoning' | 'onStep' | 'onQuestions' | 'onCard' | 'onQuestionsClosed'>;
 
 /** The host side of a remote agent: one call per turn, resolved when its reply is complete. */
 export interface AgentExecutor<TParams, TContext, TResult> {

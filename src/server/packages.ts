@@ -44,11 +44,15 @@ export interface AgentChatRecord {
 /** CR-084: what the app gives to start an agent chat (the agent by its name in the app, or `<app>/<name>`). */
 export type AgentChatStart = Omit<RunnerAgentChatOptions, 'agent'> & { id: string; agent: string; project?: string };
 /** CR-084: a message of an agent chat. */
-export type AgentChatMessage = { text: string; model?: RunnerChatModel; answers?: Record<string, string[][]>; attachments?: Array<{ name: string; mimeType: string; base64: string }>; project?: string };
+export type AgentChatMessage = { text: string; model?: RunnerChatModel; answers?: Record<string, string[][]>; attachments?: Array<{ name: string; mimeType: string; base64: string }>; project?: string; by?: AgentChatPerson };
+/** CR-094: a person as the runner is told of them: who wrote a message, who decided a call (from the session, never the browser). */
+export type AgentChatPerson = { id: string; name?: string };
+/** CR-094: how a person decided a call of a tool waiting in an agent chat (runner 2.24). */
+export type AgentChatDecision = { approved: boolean; by: AgentChatPerson; reason?: string; input?: Record<string, unknown> };
 /** CR-084: the agent chats of an organization left on the runner it worked on before (told to the app, which closes them). */
 export type AgentChatsMoved = { namespace: string; from: string; to?: string; chats: Array<{ id: string; agent: string; at: string }> };
 /** CR-084: what Agentico asks of a runner for an agent chat (`RunnerClient.chats`; a fake in the tests). */
-export type AgentChatClient = Pick<RunnerClient['chats'], 'start' | 'send' | 'stop' | 'close' | 'files' | 'file'>;
+export type AgentChatClient = Pick<RunnerClient['chats'], 'start' | 'send' | 'stop' | 'close' | 'files' | 'file'> & Partial<Pick<RunnerClient['chats'], 'approve'>>;
 
 /** CR-075: the packages of the app somebody took off a runner (id: the runner; `out` by `activationKey`): no sync brings them back. */
 export const PACKAGE_CHOICES = 'agentico_runner_packages';
@@ -1372,6 +1376,20 @@ export function createPackages(deps: {
             },
             async stop(namespace: string, id: string): Promise<boolean> {
                 return (await agentChatTarget(namespace, (await agentChatOf(namespace, id)).runnerId)).client.stop(id);
+            },
+            /**
+             * CR-094: a call of a tool waiting for a person, decided (runner 2.24): false when none waits with that id;
+             * `no-approval` from a runner that has none (before 2.24).
+             */
+            async approve(namespace: string, id: string, callId: string, decision: AgentChatDecision): Promise<boolean> {
+                const { client } = await agentChatTarget(namespace, (await agentChatOf(namespace, id)).runnerId);
+                if (!client.approve) throw new PackagesError('not-found', 'no-approval');
+                try {
+                    return await client.approve(id, callId, decision);
+                } catch (failure) {
+                    if (failure instanceof RunnerError && failure.status === 404) throw new PackagesError('not-found', 'no-approval');
+                    throw failure;
+                }
             },
             /** The files it wrote or changed, and one of them. */
             async files(namespace: string, id: string): Promise<RunnerAgentChatFiles> {

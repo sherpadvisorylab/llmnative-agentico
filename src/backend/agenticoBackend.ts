@@ -240,6 +240,8 @@ export interface AgenticoBackend {
         files(id: string): Promise<RunnerAgentChatFiles>;
         file(id: string, path: string): Promise<RunnerAgentChatFile>;
         close(id: string, options?: { forget?: boolean }): Promise<boolean>;
+        /** CR-094: a call of a tool waiting for the person, decided (who decided: the session, on the server). */
+        approve?(id: string, callId: string, decision: { approved: boolean; reason?: string; input?: Record<string, unknown> }): Promise<boolean>;
     };
     me(): Promise<AgenticoMe>;
     /** CR-034: the names of the accounts of the namespace on the runner, for the replies of the chat. */
@@ -753,6 +755,7 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
             files: (id) => call<RunnerAgentChatFiles>('GET', `/agents/-/agent-chats/${encodeURIComponent(id)}/files`),
             file: (id, path) => call<RunnerAgentChatFile>('GET', `/agents/-/agent-chats/${encodeURIComponent(id)}/files/${path.split('/').map(encodeURIComponent).join('/')}`),
             close: async (id, given = {}) => (await call<{ closed: boolean }>('DELETE', `/agents/-/agent-chats/${encodeURIComponent(id)}${given.forget ? '?forget=true' : ''}`)).closed,
+            approve: async (id, callId, decision) => (await call<{ answered: boolean }>('POST', `/agents/-/agent-chats/${encodeURIComponent(id)}/approvals/${encodeURIComponent(callId)}`, decision)).answered,
         },
     };
 }
