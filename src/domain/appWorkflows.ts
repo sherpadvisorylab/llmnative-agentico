@@ -22,6 +22,11 @@ export interface AppWorkflow {
     /** Its agents: `id` as the sub agent of the chat, when there is one. */
     agents: Array<{ id: string; label: string }>;
     /**
+     * CR-090: its orchestrator, the sub agent of the chat that coordinates it (`id`), with the name the workflow gives it
+     * (`label`, e.g. `Jonny`): the first row of its group on the page of the subagents.
+     */
+    orchestrator?: { id: string; label: string };
+    /**
      * The projects that use it. `objects`: how the keys of its objects on the runner start (`org/repo#`), for its runs and
      * to know them when it is off. `event`: what starts the engine by hand on this project only ("Check now").
      */
@@ -60,6 +65,8 @@ export interface AppWorkflowView {
     /** The package that runs it, `<app>/<name>`. */
     engine: string;
     agents: Array<{ id: string; label: string }>;
+    /** CR-090: its orchestrator (see `AppWorkflow.orchestrator`). */
+    orchestrator?: { id: string; label: string };
     /** Those the person may see. */
     projects: Array<{ id: string; name: string }>;
     active: boolean;

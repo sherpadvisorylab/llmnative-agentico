@@ -53,8 +53,8 @@ import { useKnown, type Known, type KnownSubagent } from './knownCatalog';
 import { InstalledOn, PackageConfig, PackageModal, PackageSwitch, StateBadges, usePackageEditor, usePackages } from './AgenticoPackagesSection';
 import { CommandSections, recommendedText, RecommendedSection, SheetSection, toolCount, ToolLines, ToolTitle } from './agentSheet';
 import { activationKey, packageName, toolLabel, type PackagesState, type PackageView } from '../domain/runnerPackages';
-import { chatPackageId } from '../domain/chatPackages';
 import type { PackageInstalledOn } from '../domain/runnerInstalled';
+import { chatPackageId } from '../domain/chatPackages';
 
 const ISSUE_KEYS: Record<AgenticoRoutingIssueCode, keyof AgenticoDict> = {
     'invalid-pattern': 'routingIssueInvalidPattern',
@@ -314,6 +314,10 @@ interface AgentRow {
     runnerTools: PackageView[];
     /** CR-079: the package of a workflow on GitHub issues that brings it (it is no package of its own): where it is installed. */
     carrier?: PackageView;
+    /** CR-090: the orchestrator of its workflow (the first row of the group). */
+    orchestrator?: true;
+    /** CR-090: one of the agents of a workflow (worked in the background, on an item of the workflow). */
+    inWorkflow?: true;
 }
 
 /** CR-076: the agents that only run the workflows the app declares (its engine's): not agents a person knows. */
@@ -325,34 +329,52 @@ function engineAgents(state: PackagesState | null): Set<string> {
     return new Set(state.packages.filter((pkg) => pkg.kind === 'workflow' && pkg.own).flatMap((pkg) => (pkg.agents ?? []).filter((name) => engines.has(pkg.name) || alone.has(name))));
 }
 
-/** All the sub agents, grouped: those of each workflow of the app, the others of the app, those of each other app. */
+/**
+ * All the sub agents, grouped (CR-090): each workflow of the app with its orchestrator first (by the name the workflow
+ * gives it), then its agents; then the others of the app, each in its group (`SubagentManifest.group`, else the app's),
+ * with the packages of the app that are no sub agent's; then those of each other app. A sub agent and the package that
+ * does its work (`SubagentManifest.package`, else the one named as it) are one row.
+ */
 function agentRows(t: AgenticoDict, known: Known, state: PackagesState | null): AgentRow[] {
     const packages = state?.packages ?? [];
     const agents = packages.filter((pkg) => pkg.kind === 'agent');
     const hidden = engineAgents(state);
     const twins = new Set<string>();
-    const rowOf = (subagent: KnownSubagent, group: string, runnerTools: PackageView[] = [], carrier?: PackageView): AgentRow => {
-        const pkg = agents.find((item) => item.own && item.name.slice(item.name.indexOf('/') + 1) === packageName(subagent.id));
+    const keys = new Set<string>();
+    const rowOf = (subagent: KnownSubagent, group: string, extra: Partial<AgentRow> = {}): AgentRow => {
+        const wanted = subagent.package ?? packageName(subagent.id);
+        const pkg = agents.find((item) => item.own && item.name.slice(item.name.indexOf('/') + 1) === wanted);
         if (pkg) twins.add(pkg.name);
-        return { key: subagent.id, group, label: subagent.label, description: subagent.description, ...(subagent.icon ? { icon: subagent.icon } : {}), ...(subagent.version ? { version: subagent.version } : {}), subagent, ...(pkg ? { pkg } : {}), runnerTools, ...(!pkg && carrier ? { carrier } : {}) };
+        // The same orchestrator for two workflows: a row in each.
+        const key = keys.has(subagent.id) ? `${subagent.id}@${group}` : subagent.id;
+        keys.add(key);
+        const { carrier, ...rest } = extra;
+        return { key, group, label: subagent.label, description: subagent.description, ...(subagent.icon ? { icon: subagent.icon } : {}), ...(subagent.version ? { version: subagent.version } : {}), subagent, ...(pkg ? { pkg } : {}), runnerTools: [], ...rest, ...(!pkg && carrier ? { carrier } : {}) };
     };
     const placed = new Set<string>();
     const rows = (state?.workflows ?? []).flatMap((workflow) => {
         const engine = packages.find((pkg) => pkg.kind === 'workflow' && pkg.name === workflow.engine);
         const names = new Set(agents.filter((pkg) => engine?.agents?.includes(pkg.name)).flatMap((pkg) => pkg.tools ?? []));
         const given = packages.filter((pkg) => pkg.kind === 'tool' && names.has(pkg.name));
-        return workflow.agents.flatMap((agent) => {
+        const lead = workflow.orchestrator ? known.subagents.find((item) => item.id === workflow.orchestrator!.id) : undefined;
+        if (lead) placed.add(lead.id);
+        const head = lead ? [rowOf(lead, workflow.name, { label: workflow.orchestrator!.label, orchestrator: true })] : [];
+        return [...head, ...workflow.agents.flatMap((agent) => {
             const subagent = known.subagents.find((item) => item.id === agent.id);
             if (!subagent || placed.has(agent.id)) return [];
             placed.add(agent.id);
             // CR-079: one of a workflow on GitHub issues is in the package of the workflow.
-            return [rowOf(subagent, workflow.name, given, workflow.type ? engine : undefined)];
-        });
+            return [rowOf(subagent, workflow.name, { runnerTools: given, inWorkflow: true, ...(workflow.type && engine ? { carrier: engine } : {}) })];
+        })];
     });
-    rows.push(...known.subagents.filter((item) => !placed.has(item.id)).map((item) => rowOf(item, t.agentsGroupApp)));
+    const others = known.subagents.filter((item) => !placed.has(item.id)).map((item) => rowOf(item, item.group ?? t.agentsGroupApp));
     const alone = agents.filter((pkg) => !twins.has(pkg.name) && !hidden.has(pkg.name))
         .map((pkg): AgentRow => ({ key: pkg.name, group: pkg.own ? t.agentsGroupApp : interpolate(t.agentsGroupOther, { name: pkg.owner }), label: pkg.label, description: pkg.description, version: pkg.version, pkg, runnerTools: packages.filter((item) => item.kind === 'tool' && pkg.tools?.includes(item.name)) }));
-    rows.push(...alone.filter((row) => row.pkg!.own), ...alone.filter((row) => !row.pkg!.own).sort((a, b) => a.pkg!.name.localeCompare(b.pkg!.name)));
+    // The groups of the app in the order they first come, each whole.
+    const mine = [...others, ...alone.filter((row) => row.pkg!.own)];
+    const order = [...new Set(mine.map((row) => row.group))];
+    rows.push(...order.flatMap((group) => mine.filter((row) => row.group === group)));
+    rows.push(...alone.filter((row) => !row.pkg!.own).sort((a, b) => a.pkg!.name.localeCompare(b.pkg!.name)));
     return rows;
 }
 
@@ -389,13 +411,23 @@ export function AgenticoSubagentsSettings({ onStack, onOpenRunner, onOpenTool }:
     const rows = agentRows(t, known, packages.state);
     const rulesOf = (id: string) => rulesOfferingSubagent(state.routing, id)
         .map((rule) => (rule === FALLBACK_RULE_ID ? t.routingFallbackLabel : state.pages.find((item) => item.id === rule)?.label ?? rule));
-    const whereOf = ({ subagent, pkg }: AgentRow) => {
-        if (subagent) return subagent.onlyWhenAnchored ? t.routingOnlyAnchored : rulesOf(subagent.id).join(', ') || t.routingNowhere;
-        // CR-084: an agent of the sessions of the app is no agent of a workflow either.
-        if (pkg!.session) return t.agentsWhereSessions;
-        if (pkg!.chat === false) return t.agentsWhereWorkflow;
-        if (!pkg!.active || pkg!.status !== 'ready') return t.agentsWhereOff;
-        return [t.agentsWhereMenu, ...rulesOf(chatPackageId(pkg!.name))].join(', ');
+    // The sheet of a package keeps the long answer: the pages and rules the chat offers it on.
+    const sheetWhereOf = (pkg: PackageView) => {
+        if (pkg.session) return t.agentsWhereSessions;
+        if (pkg.chat === false) return t.agentsWhereWorkflow;
+        if (!pkg.active || pkg.status !== 'ready') return t.agentsWhereOff;
+        return [t.agentsWhereMenu, ...rulesOf(chatPackageId(pkg.name))].join(', ');
+    };
+    // CR-090: how the agent is used, in a few words: in the chat (streaming with the person), in the background (a run
+    // whose answer comes as an event), or both; the pages it is offered on are in its sheet.
+    const useOf = ({ subagent, pkg, inWorkflow }: AgentRow) => {
+        if (inWorkflow) return t.agentsUseBackground;
+        if (subagent) return subagent.onlyWhenAnchored ? t.agentsUseOwnPage : rulesOf(subagent.id).length ? t.agentsUseChat : t.agentsUseNowhere;
+        // CR-084: an agent of the sessions of the app: the chat its page opens.
+        if (pkg!.session) return t.agentsUseOwnPage;
+        if (pkg!.chat === false) return t.agentsUseBackground;
+        if (!pkg!.active || pkg!.status !== 'ready') return t.agentsUseOff;
+        return t.agentsUseBoth;
     };
     const installedOf = (pkg?: PackageView, carrier?: PackageView) => {
         if (!packages.installed) return undefined;
@@ -418,7 +450,7 @@ export function AgenticoSubagentsSettings({ onStack, onOpenRunner, onOpenTool }:
                         { key: 'agent', label: t.subagentsColAgent },
                         ...(packages.client ? [{ key: 'owner', label: t.packagesColApp }] : []),
                         { key: 'model', label: t.subagentsColModel },
-                        { key: 'where', label: t.subagentsColWhere },
+                        { key: 'where', label: t.subagentsColWhere, className: 'whitespace-nowrap' },
                         { key: 'tools', label: t.subagentsColTools },
                         ...(mcp ? [{ key: 'mcp', label: t.mcpOnMcp }] : []),
                         ...(packages.installed ? [{ key: 'installed', label: t.packagesInstalledOn }] : []),
@@ -438,6 +470,7 @@ export function AgenticoSubagentsSettings({ onStack, onOpenRunner, onOpenTool }:
                                     <div className="min-w-0">
                                         <div className="flex flex-wrap items-center gap-1.5 font-medium">
                                             {row.label}
+                                            {row.orchestrator && <Badge variant="light">{t.agentsOrchestrator}</Badge>}
                                             {row.version && <span className="text-xs font-normal text-muted-foreground">v{row.version}</span>}
                                             {subagent && state.changes.subagents?.[subagent.id] && <Badge variant="warning">{t.routingModified}</Badge>}
                                         </div>
@@ -452,7 +485,7 @@ export function AgenticoSubagentsSettings({ onStack, onOpenRunner, onOpenTool }:
                                 const card = subagent && cards.find((item) => item.id === subagent.id);
                                 return <span className="text-xs">{recommendedText(card?.defaults?.model ? card.defaults : subagent ? subagent.defaults : pkg?.defaults, effortLabel)}</span>;
                             }
-                            case 'where': return <span className="text-xs">{whereOf(row)}</span>;
+                            case 'where': return <span className="whitespace-nowrap text-xs">{useOf(row)}</span>;
                             case 'mcp': return <McpReachBadges t={t} access={mcp} what="subagents" id={mcpId(row)} />;
                             case 'tools': return <span className="text-xs">{toolCount(t, subagent ? new Set([...subagentToolsOf(state.routing, subagent), ...row.runnerTools.map((tool) => tool.name)]).size : pkg!.tools?.length ?? 0)}</span>;
                             case 'installed': return installedOf(pkg, row.carrier) ? <InstalledOn t={t} on={installedOf(pkg, row.carrier)!} {...(onOpenRunner ? { onOpenRunner } : {})} /> : <span className="text-xs text-muted-foreground">—</span>;
@@ -469,7 +502,7 @@ export function AgenticoSubagentsSettings({ onStack, onOpenRunner, onOpenTool }:
                 <SubagentModal
                     t={t}
                     subagent={current.subagent}
-                    {...(cards.find((item) => item.id === current.key) ? { card: cards.find((item) => item.id === current.key)! } : {})}
+                    {...(cards.find((item) => item.id === current.subagent!.id) ? { card: cards.find((item) => item.id === current.subagent!.id)! } : {})}
                     {...(current.pkg ? { twin: current.pkg } : {})}
                     {...(installedOf(current.pkg, current.carrier) ? { installedOn: installedOf(current.pkg, current.carrier)! } : {})}
                     packagesEditable={Boolean(packages.state?.editable)}
@@ -477,7 +510,7 @@ export function AgenticoSubagentsSettings({ onStack, onOpenRunner, onOpenTool }:
                     onPackages={saved}
                     routing={state.routing}
                     defaults={state.defaults}
-                    modified={!!state.changes.subagents?.[current.key] || rulesOfferingSubagent(state.routing, current.key).join() !== rulesOfferingSubagent(state.defaults, current.key).join()}
+                    modified={!!state.changes.subagents?.[current.subagent.id] || rulesOfferingSubagent(state.routing, current.subagent.id).join() !== rulesOfferingSubagent(state.defaults, current.subagent.id).join()}
                     known={known}
                     editable={Boolean(state.save)}
                     {...links}
@@ -490,7 +523,7 @@ export function AgenticoSubagentsSettings({ onStack, onOpenRunner, onOpenTool }:
                     t={t}
                     pkg={current.pkg!}
                     packages={packages.state.packages}
-                    where={whereOf(current)}
+                    where={sheetWhereOf(current.pkg!)}
                     {...(installedOf(current.pkg) ? { installedOn: installedOf(current.pkg)! } : {})}
                     {...links}
                     editable={packages.state.editable && current.pkg!.status === 'ready'}

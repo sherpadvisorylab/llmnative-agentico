@@ -390,6 +390,31 @@ describe('CR-076: one table and one sheet, the workflows of the app', () => {
         expect(screen.queryByText('Engine agent')).toBeNull();
     });
 
+    it('CR-090: each workflow with its orchestrator first, by the name the workflow gives it; a group of the app; a sub agent and its package one row; how each is used', async () => {
+        const { backend, client } = declared();
+        registerSubagents([
+            manifest('delivery__analyst', 'Analyst'), manifest('seo', 'SEO writer', ['read_sitemap']), manifest('project-chat', 'Orchestrator'),
+            { ...manifest('studio__design_bmad', 'BMAD'), package: 'design-bmad', group: 'Designers', onlyWhenAnchored: true },
+        ]);
+        const bmad: PackageView = { kind: 'agent', name: 'cms/design-bmad', owner: 'cms', own: true, version: '1.0.1', label: 'BMAD package', description: '', status: 'ready', active: true, writes: false, session: true, commands: [] };
+        const state = await client.get();
+        client.get.mockResolvedValue({ ...state, packages: [...state.packages, bmad], workflows: state.workflows!.map((item) => (item.id === 'delivery' ? { ...item, orchestrator: { id: 'project-chat', label: 'Jonny' } } : item)) });
+        render(<AgenticoSubagentsSettings />, { wrapper: wrap(backend) });
+        await screen.findByText('Classifier');
+        const rows = rowsOf();
+        expect(rows[0]).toBe('Software delivery');
+        expect(rows[1]).toContain('Jonny');
+        expect(rows[1]).toContain('Orchestrator');
+        expect(rows[2]).toContain('Analyst');
+        expect(rows[2]).toContain('In the background');
+        expect(rows.slice(3).filter((row) => ['This app', 'Designers', 'App crm'].includes(row))).toEqual(['This app', 'Designers', 'App crm']);
+        const designer = rows.find((row) => row.includes('BMAD'))!;
+        expect(designer).toContain('Chat · from its page');
+        // The package that does its work is no row of its own.
+        expect(screen.queryByText('BMAD package')).toBeNull();
+        expect(rows.find((row) => row.includes('SEO writer'))).toContain('Not offered');
+    });
+
     it('CR-079: a sub agent of a workflow on GitHub issues is installed where the package of its workflow is', async () => {
         const { backend, client } = declared();
         const own: PackageView = { kind: 'workflow', name: 'cms/acme--delivery', owner: 'cms', own: true, version: '22.0.0', label: 'Software delivery', description: '', status: 'ready', active: true, writes: false, type: 'github-issues', agents: ['runner/github-issues-agent'], triggers };

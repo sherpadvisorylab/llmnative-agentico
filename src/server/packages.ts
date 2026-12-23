@@ -624,6 +624,7 @@ export function createPackages(deps: {
                 const on = views.some((view) => view.kind === 'workflow' && view.name === engine && view.active);
                 return [{
                     id: item.id, name: item.name, ...(item.description ? { description: item.description } : {}), engine, agents: item.agents,
+                    ...(item.orchestrator ? { orchestrator: item.orchestrator } : {}),
                     projects: item.projects.map(({ id, name }) => ({ id, name })),
                     active: own ? on : !off.has(item.id) && on,
                     ...(item.package ? { package: fullNameOf(app, item.package) } : {}),
