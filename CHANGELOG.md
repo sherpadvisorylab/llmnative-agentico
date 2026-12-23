@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CR-091 (#99): the agent chats of a package (`session: true`, CR-084) as chats of Agentico. A sub agent with
+  `agentChat: { package }` answers on its chat on the runner of the organization, in streaming from the browser
+  (`createAgentChatExecutor`, `useSubagentDefinition`): the reply, the reasoning, the steps and the questions as they
+  come, the models of the runner with the model and effort of the chat, the files sent with a message, the answers with
+  the next one; a reload resumes the chat. The server has the routes `agents/-/agent-chats/:id` (`messages` as one JSON
+  per line, `stop`, `files`, `DELETE`) and asks the app through `agents.agentChats`: `authorize` (required: without it
+  every route answers 403), `prepare` (repository, token, variables and the context of the first message: they stay on
+  the server) and `onTurn` (each turn once over, for the app that keeps the conversation). The first message of a new
+  chat runs the skill of the package (its command) on the topic (`agentChatFirstMessage`). Client:
+  `backend.agentChats`.
+
 ## [0.106.0] - 2026-12-23
 
 ### Changed

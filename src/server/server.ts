@@ -29,6 +29,7 @@ import { planPlaces, type OrganizationPlace, type PlaceDefault } from '../domain
 import { resolveAgentModel, runnerDefaultModel, type AgentEffort, type AgentProjectModels } from '../domain/projectModels';
 import { agentPackageOf, GITHUB_ISSUES, GITHUB_ISSUES_WEBHOOK, packageName, type AppPackage, type PackageKind, type PackagesState, type WebhookFollowed } from '../domain/runnerPackages';
 import type { AppWorkflows } from '../domain/appWorkflows';
+import { agentChatRoute, type AgentChatsHooks } from './agentChatRoute';
 import { createPackages, PACKAGE_RUNS, PackagesError, type AgentChatClient, type AgentChatsMoved, type AgenticoPackages, type PackageLaunch, type PackageRunStreamItem } from './packages';
 import { latestImageRelease } from './imageReleases';
 
@@ -135,6 +136,12 @@ export type AgenticoServerOptions = {
          * to another: the app closes them (`packages(app).agentChats.close`), with their work when there is some.
          */
         onAgentChatsMoved?: (moved: AgentChatsMoved) => Promise<void>;
+        /**
+         * CR-091: the agent chats of the app as chats of Agentico (`agents/-/agent-chats/:id…`): who may open, write to,
+         * read and close one (`authorize`, required), what one starts with (`prepare`) and each turn once over (`onTurn`).
+         * Absent: the routes answer 403.
+         */
+        agentChats?: AgentChatsHooks;
         // CR-078: for the one address of the GitHub App of an organization (its workflows on GitHub issues), `workflow` is
         // `github-issues` and `trigger` is `github`.
         /**
@@ -1842,6 +1849,19 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
             return json(404, { error: 'not found' });
         }
         if (area === 'agents') {
+            // CR-091: the agent chats of a package, under the session of the person; the app says who may.
+            if (id === '-' && sub === 'agent-chats' && options.agents) {
+                const own = options.agents.packages ?? [];
+                return agentChatRoute(request, {
+                    app: scope.app,
+                    service: packagesOf(scope.app),
+                    hooks: options.agents.agentChats,
+                    startSkillOf: (agent) => own.find((pkg): pkg is Extract<AppPackage, { kind: 'agent' }> => pkg.kind === 'agent' && pkg.name === agent)?.commands[0]?.name,
+                    info: { namespace: scope.key, ...(scope.organization ? { organization: scope.organization } : {}), ...(scope.project ? { project: scope.project } : {}), user: identity.user, role: identity.role },
+                    log,
+                    now: () => (options.now ?? Date.now)(),
+                }, parts.slice(3));
+            }
             if (!agentRegistry || !agentRunner) return json(404, { error: 'not found' });
             const viewer = { organization: scope.organization, project: scope.project };
             const admin = RANK[identity.role] >= RANK.admin;

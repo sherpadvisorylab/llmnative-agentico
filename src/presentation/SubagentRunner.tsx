@@ -16,6 +16,7 @@ import { buildLiveAnchorDestination } from './liveAnchorDestination';
 import { getSubagentControls, type UseSubagentControls } from './subagentControls';
 import { chatHasPersonMessage, saveEntityChat } from '../domain/entityChatStore';
 import { useChatTitles } from './chatTitles';
+import { useSubagentDefinition } from './agentChatDefinition';
 
 /** Monta il vero subagent (useAgent(manifest.definition)) e lo esegue una volta al mount con i
  * parametri già raccolti dall'orchestratore Agentico — nessun passo utente aggiuntivo, la
@@ -77,7 +78,9 @@ export function SubagentRunner({
     onStepEnd?: (step: { activity: AgentActivityEntry[]; entityId?: string; href?: string }) => void;
 }) {
     const sidebar = useAgentico();
-    const agent = useAgent(manifest.definition, { defaultEnabled: true, agent: manifest.id, ...(sidebar.person ? { author: sidebar.person } : {}) });
+    // CR-091: an agent chat of a package answers on its chat, through the server of Agentico.
+    const definition = useSubagentDefinition(manifest);
+    const agent = useAgent(definition, { defaultEnabled: true, agent: manifest.id, ...(sidebar.person ? { author: sidebar.person } : {}) });
     // CR-018: the chat this one is a session of, and who answers in it.
     const thread = manifest.thread?.(params) || undefined;
     const speaker = manifest.speaker?.(params);
