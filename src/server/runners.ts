@@ -112,6 +112,11 @@ export interface RunnerConnection {
     registerPackage?(kind: RunnerPackageKind, name: string, archive: Uint8Array, digest?: string): Promise<{ result: 'created' | 'replaced' | 'unchanged'; package: RunnerPackage }>;
     removePackage?(kind: RunnerPackageKind, name: string): Promise<boolean>;
     removeAllPackages?(): Promise<Array<{ kind: RunnerPackageKind; name: string }>>;
+    /** CR-093 (runner 2.23): the copy of a package for the tenant of the client (`as({ tenant })`). */
+    registerTenantPackage?(kind: RunnerPackageKind, name: string, archive: Uint8Array, digest?: string): Promise<{ result: 'created' | 'replaced' | 'unchanged'; package: RunnerPackage }>;
+    removeTenantPackage?(kind: RunnerPackageKind, name: string): Promise<boolean>;
+    /** CR-093: the same connection for a tenant (the key of the platform with `X-Runner-Tenant`). */
+    as?(scope: { tenant?: string; user?: string }): RunnerConnection;
     tenantPackages?(): Promise<RunnerActivePackages>;
     setTenantPackages?(active: RunnerActivePackages): Promise<RunnerActivePackages>;
     toolConfig?(name: string): Promise<RunnerToolConfigView>;

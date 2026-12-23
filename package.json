@@ -59,7 +59,7 @@
     "zod": "^3.24.1"
   },
   "dependencies": {
-    "@llmnative/runner": "^2.21.1",
+    "@llmnative/runner": "^2.23.0",
     "zod-to-json-schema": "^3.24.1"
   },
   "devDependencies": {

@@ -890,6 +890,8 @@ export interface AgenticoDict {
     packagesColApp: string;
     packagesColState: string;
     packagesOwn: string;
+    /** CR-093: the apps that installed a package on the runner, with their versions. */
+    packagesInstalledBy: string;
     packagesActive: string;
     packagesInactive: string;
     packagesBroken: string;

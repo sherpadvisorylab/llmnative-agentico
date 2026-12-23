@@ -5,7 +5,7 @@ import React, { useEffect, useState } from 'react';
 import { Alert, Badge, LoadingButton, ModalYesNo, Table, interpolate } from '@llmnative/react';
 import { AgenticoBackendError, type AgenticoBackend } from '../backend/agenticoBackend';
 import { reloadChatPackages } from '../domain/chatPackages';
-import type { RunnerPackageItem, RunnerPackagesState } from '../domain/runnerInstalled';
+import { installedByText, type RunnerPackageItem, type RunnerPackagesState } from '../domain/runnerInstalled';
 import type { PackageKind } from '../domain/runnerPackages';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
 
@@ -124,6 +124,8 @@ export function AgenticoRunnerPackages({ backend, runnerId }: { backend: Agentic
                                         <span className="text-xs font-normal text-muted-foreground">v{item.version}</span>
                                     </div>
                                     {item.problem && <div className="text-xs text-warning">{item.problem}</div>}
+                                    {/* CR-093: a package more apps installed says them, each with its version. */}
+                                    {(item.installedBy?.length ?? 0) > 1 && <div className="text-xs text-muted-foreground" data-installed-by>{interpolate(t.packagesInstalledBy, { apps: installedByText(item.installedBy!) })}</div>}
                                     {/* CR-079: why it cannot be uninstalled, before the click. */}
                                     {item.blocked && <div className="text-xs text-muted-foreground" data-blocked>{blockedText(t, item.blocked)}</div>}
                                     {refused?.key === keyOf(item) && <Alert variant="warning">{refused.text}</Alert>}

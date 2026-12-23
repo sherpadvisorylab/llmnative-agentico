@@ -800,6 +800,7 @@ export const agenticoEn: AgenticoDict = {
     packagesColApp: "App",
     packagesColState: "State",
     packagesOwn: "This app",
+    packagesInstalledBy: "Installed by {apps}",
     packagesActive: "Active",
     packagesInactive: "Not active",
     packagesBroken: "Broken",

@@ -5,7 +5,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
-import { RunnerError, type RunnerChatEvent, type RunnerPackage, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord, type RunnerRunRequest } from '@llmnative/runner/client';
+import { RunnerError, type RunnerChatEvent, type RunnerPackage, type RunnerPackageKind, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord, type RunnerRunRequest } from '@llmnative/runner/client';
 import {
     agentPackageOf, checkPackage, defineAgentPackage, createAgenticoServer, defineGitHubIssuesPackage, isActive, defineToolPackage, defineWorkflowPackage, memoryStores, packPackage, packageFiles, packageVersion,
     type AgentPackage, type AgentSpec, type AgenticoIdentity, type AppPackage, type RunnerConnection, type AppWorkflow, type AppWorkflows,
@@ -88,6 +88,8 @@ function fakeRunner() {
     const decisions: Array<{ runId: string; approved: boolean; ids?: string[]; reason?: string }> = [];
     const sessionsDeleted: string[] = [];
     let since2_8 = true;
+    // CR-093: a runner 2.23 keeps the copies of the tenants (`as({ tenant })`); off, as one before.
+    let since2_23 = false;
     let made = 0;
     const emit = (runId: string, event: Record<string, unknown>) => {
         const item = background.get(runId)!;
@@ -135,7 +137,7 @@ function fakeRunner() {
     const connection = (_url: string, key?: string): RunnerConnection => {
         const app = key?.startsWith('rk_platform_') ? key.slice('rk_platform_'.length) : undefined;
         const newKey = (tenant: string) => ({ key: `rk_tenant_${tenant}_${++keys}`, record: { id: `k${keys}`, kind: 'project' as const, tenant, name: 'x', permissions: [], createdAt: '', expiresAt: null } });
-        return {
+        const methods: RunnerConnection = {
             async pair(_code, _name, scope) {
                 const owner = typeof scope === 'object' && scope.app ? scope.app : 'legacy';
                 return { key: `rk_platform_${owner}`, record: { id: `pk-${owner}`, kind: 'platform', name: owner, permissions: [], createdAt: '', expiresAt: null, app: owner }, version: '2.7.0' };
@@ -154,12 +156,22 @@ function fakeRunner() {
                 async revokeKey() { return true; },
                 async revokePlatformKey() { return true; },
             },
-            async packages() { return [...packages.values()].map(({ digestGiven: _d, ...item }) => item); },
-            async registerPackage(kind, name, archive, digest) {
+            // CR-093 (runner 2.23): a package by its identity; `owner` the asking app when it uses it.
+            async packages() { return [...packages.values()].map(({ digestGiven: _d, ...item }) => ({ ...item, owner: app && item.installedBy.some((one) => one.app === app) ? app : item.installedBy[0]?.app ?? item.owner })); },
+            async registerPackage(kind, name, archive, digest) { return register(kind, name, archive, digest); },
+            ...(since2_23 ? {
+                as: (scope: { tenant?: string }) => ({
+                    ...connection(_url, key),
+                    async registerTenantPackage(kind: RunnerPackageKind, name: string, archive: Uint8Array, digest?: string) { return register(kind, name, archive, digest, scope.tenant); },
+                    async removeTenantPackage(kind: RunnerPackageKind, name: string) { return takeOff(kind, name, scope.tenant); },
+                }),
+            } : {}),
+        };
+        function register(kind: RunnerPackageKind, name: string, archive: Uint8Array, digest?: string, tenant?: string) {
                 if (!app) throw new RunnerError(403, 'no-app');
                 const files = filesOf(archive);
                 const manifest = JSON.parse(files['agentico.json']);
-                if (manifest.name !== name) throw new RunnerError(422, 'invalid manifest', { problems: ['name'] });
+                if (manifest.name !== name.split('/').pop()) throw new RunnerError(422, 'invalid manifest', { problems: ['name'] });
                 // CR-078: a workflow on GitHub issues as the runner 2.19 makes it: its engine, its agent, its webhook.
                 if (manifest.type === 'github-issues') {
                     Object.assign(manifest, {
@@ -169,18 +181,46 @@ function fakeRunner() {
                         rules: manifest.rules ?? {},
                     });
                 }
-                const full = `${app}/${name}`;
-                const before = packages.get(`${kind}:${full}`);
-                if (before && before.digest === digest) return { result: 'unchanged' as const, package: before };
-                const item = { kind, name: full, owner: app, version: manifest.version, digest: digest!, digestGiven: digest!, size: archive.length, registeredAt: '', status: 'ready' as const, manifest };
-                packages.set(`${kind}:${full}`, item);
-                return { result: before ? 'replaced' : 'created', package: item };
-            },
-            async removePackage(kind, name) { return packages.delete(`${kind}:${app}/${name}`); },
+                const full = name.includes('/') ? name : `${app}/${name}`;
+                const at = `${kind}:${full}${tenant ? `@${tenant}` : ''}`;
+                if (tenant) manifest.tenant = tenant;
+                const before = packages.get(at);
+                const others = (before?.installedBy ?? []).filter((one) => one.app !== app);
+                const installedBy = [...others, { app, version: manifest.version, at: '' }];
+                if (before && before.digest === digest) {
+                    packages.set(at, { ...before, installedBy });
+                    return { result: 'unchanged' as const, package: { ...before, installedBy } };
+                }
+                if (before && others.length && before.version.localeCompare(manifest.version, undefined, { numeric: true }) > 0) throw new RunnerError(409, 'newer-installed', { problems: [`${before.version} is installed by ${others.map((one) => one.app).join(', ')}`] });
+                const item = { kind, name: full, owner: app, installedBy, ...(tenant ? { tenant } : {}), version: manifest.version, digest: digest!, digestGiven: digest!, size: archive.length, registeredAt: '', status: 'ready' as const, manifest };
+                packages.set(at, item);
+                return { result: before ? 'replaced' as const : 'created' as const, package: item };
+        }
+        function takeOff(kind: RunnerPackageKind, name: string, tenant?: string) {
+            const full = name.includes('/') ? name : `${app}/${name}`;
+            const at = `${kind}:${full}${tenant ? `@${tenant}` : ''}`;
+            const item = packages.get(at);
+            if (!item || !item.installedBy.some((one) => one.app === app)) return false;
+            const left = item.installedBy.filter((one) => one.app !== app);
+            if (left.length) packages.set(at, { ...item, installedBy: left });
+            else packages.delete(at);
+            return true;
+        }
+        return {
+            ...methods,
+            async removePackage(kind: RunnerPackageKind, name: string) { return takeOff(kind, name); },
             async removeAllPackages() {
-                const gone = [...packages.values()].filter((item) => item.owner === app);
-                for (const item of gone) packages.delete(`${item.kind}:${item.name}`);
-                return gone.map((item) => ({ kind: item.kind, name: item.name }));
+                const mine = [...packages.entries()].filter(([, item]) => item.installedBy.some((one) => one.app === app));
+                const gone: Array<{ kind: RunnerPackageKind; name: string }> = [];
+                for (const [at, item] of mine) {
+                    const left = item.installedBy.filter((one) => one.app !== app);
+                    if (left.length) packages.set(at, { ...item, installedBy: left });
+                    else {
+                        packages.delete(at);
+                        gone.push({ kind: item.kind, name: item.name });
+                    }
+                }
+                return gone;
             },
             async tenantPackages() { return active.get(tenantCall(key)) ?? { agents: [], tools: [] }; },
             async setTenantPackages(given) {
@@ -347,7 +387,7 @@ function fakeRunner() {
             },
         };
     };
-    return { connections, connectionHooks, githubEvents, contract, rules, engineConfig, refuseConfig: (value: boolean) => { refusedConfig = value; }, connection, packages, active, configs, runs, old, background, drive, decisions, sessionsDeleted, notify, schedules, applies, before2_8: () => { since2_8 = false; }, refuseWorkflows: () => { incomplete = true; } };
+    return { connections, connectionHooks, githubEvents, contract, rules, engineConfig, refuseConfig: (value: boolean) => { refusedConfig = value; }, connection, packages, active, configs, runs, old, background, drive, decisions, sessionsDeleted, notify, schedules, applies, before2_8: () => { since2_8 = false; }, tenantCopies: () => { since2_23 = true; }, refuseWorkflows: () => { incomplete = true; } };
 }
 
 /** The files of a package archive: gunzip, then the headers of the tar. */
@@ -800,6 +840,104 @@ describe('packages on the runner', () => {
         expect((await mcp('tools/list')).result.tools.map((tool: any) => tool.name)).toEqual(['crm.summarize']);
         const called = await mcp('tools/call', { name: 'crm.summarize', arguments: { text: 'hello' } });
         expect(called.result.structuredContent).toEqual({ summary: 'short: hello' });
+    });
+});
+
+describe('CR-093: the packages on the runner by their identity (runner 2.23)', () => {
+    const shared = (version = '1.0.0') => ({ ...sitemap(version), group: 'web-tools' });
+
+    it('a package with a group of its own is that identity, of the app; two apps install it, each takes itself off', async () => {
+        const runner = fakeRunner();
+        const cms = serverOf('cms', runner, { packages: [shared()] });
+        const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+        await cms.server.fleet('cms').assign('acme', entry.id);
+        expect([...runner.packages.keys()]).toEqual(['tool:web-tools/read_sitemap']);
+        const crm = serverOf('crm', runner, { packages: [shared()] });
+        await crm.call(crm.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'X' });
+        expect(runner.packages.get('tool:web-tools/read_sitemap')!.installedBy.map((one) => one.app)).toEqual(['cms', 'crm']);
+
+        // Of the app, on by default; who installed it is said.
+        const state = (await cms.call(cms.admin, 'GET', '/packages')).json;
+        const item = state.packages.find((one: any) => one.name === 'web-tools/read_sitemap');
+        expect([item.own, item.active]).toEqual([true, true]);
+        expect(item.installedBy).toEqual([{ app: 'cms', version: '1.0.0' }, { app: 'crm', version: '1.0.0' }]);
+        expect(runner.active.get('acme')).toMatchObject({ tools: ['web-tools/read_sitemap'] });
+
+        // One app goes: the package stays for the other.
+        const [mine] = (await cms.call(cms.platform, 'GET', '/runners')).json.runners;
+        await cms.call(cms.platform, 'DELETE', `/runners/${mine.id}`);
+        expect(runner.packages.get('tool:web-tools/read_sitemap')!.installedBy.map((one) => one.app)).toEqual(['crm']);
+    });
+
+    it('a newer version another app installed stays: said in the report, not outdated, never replaced', async () => {
+        const runner = fakeRunner();
+        const crm = serverOf('crm', runner, { packages: [shared('1.2.0')] });
+        await crm.call(crm.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'X' });
+        const cms = serverOf('cms', runner, { packages: [shared('1.0.0')] });
+        const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+        const report = (await cms.stores.records.list<any>('agentico_package_sync'))[0];
+        expect(report.newer).toEqual([{ name: 'web-tools/read_sitemap', problems: ['1.2.0 is installed by crm'] }]);
+        expect(report.removed).toEqual([]);
+        expect(runner.packages.get('tool:web-tools/read_sitemap')).toMatchObject({ version: '1.2.0' });
+        const sheet = (await cms.call(cms.platform, 'GET', `/runners/${entry.id}/packages`)).json.packages;
+        expect(sheet.find((one: any) => one.name === 'web-tools/read_sitemap').state).toBe('ready');
+        // Again: the same, nothing taken away.
+        await cms.call(cms.platform, 'POST', '/packages/sync');
+        expect(runner.packages.get('tool:web-tools/read_sitemap')).toMatchObject({ version: '1.2.0' });
+    });
+
+    it('formerly: the choices, what is kept off and the agent chats of the app follow the new name, once', async () => {
+        const runner = fakeRunner();
+        const stores = memoryStores();
+        const cms = serverOf('cms', runner, { code: [classifier], packages: [sitemap()] }, stores);
+        const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+        await cms.server.fleet('cms').assign('acme', entry.id);
+        await cms.call(cms.admin, 'PUT', '/packages/active', { kind: 'tool', name: 'cms/read_sitemap', active: false });
+        await stores.records.put('agentico_runner_packages', { id: entry.id, out: { 'tool:cms/read_sitemap': { at: '' } } });
+        await stores.records.put('agentico_agent_chats', { id: 'c1', app: 'cms', namespace: 'acme', chat: 'c1', runnerId: entry.id, agent: 'cms/classifier', at: '' });
+        await stores.records.put('agentico_agent_chats', { id: 'c2', app: 'crm', namespace: 'acme', chat: 'c2', runnerId: entry.id, agent: 'cms/classifier', at: '' });
+
+        const renamed = { ...sitemap(), group: 'web-tools', formerly: ['cms/read_sitemap'] };
+        const agent: AgentPackage = { ...(agentPackageOf(classifier) as { package: AgentPackage }).package, group: 'triage', formerly: ['cms/classifier'] };
+        const after = serverOf('cms', runner, { packages: [renamed, agent] }, stores);
+        await after.call(after.admin, 'GET', '/packages');
+        const activation = await stores.records.get<any>('agentico_package_activation', 'acme');
+        expect(activation.choices).toEqual({ 'tool:web-tools/read_sitemap': false });
+        expect((await stores.records.get<any>('agentico_runner_packages', entry.id)).out).toEqual({ 'tool:web-tools/read_sitemap': { at: '' } });
+        expect((await stores.records.get<any>('agentico_agent_chats', 'c1')).agent).toBe('triage/classifier');
+        expect((await stores.records.get<any>('agentico_agent_chats', 'c2')).agent).toBe('cms/classifier');
+        expect(after.lines.some((line) => line.includes('packages renamed'))).toBe(true);
+        // The one of before leaves the runner; the new one is there, the tool kept off as it was.
+        expect([...runner.packages.keys()]).toEqual(['agent:triage/classifier']);
+    });
+
+    it('the package of an organization goes in its tenant; the copy of before, common, leaves; a runner before 2.23 keeps it common', async () => {
+        const runner = fakeRunner();
+        const delivery: AppWorkflow = { id: 'delivery', name: 'Software delivery', package: 'acme--delivery', agents: [{ id: 'developer', label: 'Leo' }], projects: [{ id: 'shop', name: 'Shop', objects: 'acme/shop#' }] };
+        const packagesOf = (namespace: string) => [defineGitHubIssuesPackage({ name: `${namespace}--delivery`, version: '1.0.0', label: 'Software delivery', description: 'x', workflowId: 'software_delivery', agents: [{ id: 'developer', name: 'Leo' }] })];
+        const stores = memoryStores();
+        const make = () => serverOf('cms', runner, { code: [classifier] }, stores, { workflows: { list: () => [delivery], packages: packagesOf } });
+        const cms = make();
+        const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+        await cms.server.fleet('cms').assign('acme', entry.id);
+        await cms.server.fleet('cms').assign('beta', entry.id);
+        await cms.server.packages('cms').syncAll();
+        // Before 2.23: common, with its tenant in the manifest (CR-078).
+        expect([...runner.packages.keys()].filter((key) => key.startsWith('workflow:')).sort()).toEqual(['workflow:cms/acme--delivery', 'workflow:cms/beta--delivery']);
+
+        runner.tenantCopies();
+        const again = make();
+        await again.server.packages('cms').syncAll();
+        expect([...runner.packages.keys()].filter((key) => key.startsWith('workflow:')).sort()).toEqual(['workflow:cms/acme--delivery@acme', 'workflow:cms/beta--delivery@beta']);
+        expect(runner.packages.get('workflow:cms/acme--delivery@acme')).toMatchObject({ tenant: 'acme' });
+        // Each organization sees its own.
+        const beta: AgenticoIdentity = { user: { id: 'bea' }, role: 'admin', app: 'cms', organization: 'beta' };
+        const names = async (as: AgenticoIdentity) => (await again.call(as, 'GET', '/packages')).json.packages.filter((item: any) => item.kind === 'workflow').map((item: any) => item.name);
+        expect(await names(again.admin)).toEqual(['cms/acme--delivery']);
+        expect(await names(beta)).toEqual(['cms/beta--delivery']);
+        // Nothing changes at the next sync.
+        const report = (await again.server.packages('cms').syncAll())[0];
+        expect(report).toMatchObject({ created: [], replaced: [], removed: [] });
     });
 });
 
