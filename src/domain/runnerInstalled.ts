@@ -57,6 +57,9 @@ export function uninstallPlan(target: PackageRef, installed: LinkedPackage[], ow
 }
 
 /** A package in the sheet of a runner. */
+/** CR-093: the apps that installed a package, as the pages say them: `playbook 1.2.0, cms 1.0.0`. */
+export const installedByText = (installedBy: ReadonlyArray<{ app: string; version: string }>) => installedBy.map((item) => `${item.app} ${item.version}`).join(', ');
+
 export interface RunnerPackageItem extends PackageRef {
     owner: string;
     /** Of this app: only these are installed and uninstalled here. */
@@ -69,6 +72,8 @@ export interface RunnerPackageItem extends PackageRef {
     state: 'ready' | 'broken' | 'outdated' | 'not-installed';
     /** CR-079: `outdated`: the version the app has. */
     latest?: string;
+    /** CR-093 (runner 2.23): the apps that installed it there, each with its version. */
+    installedBy?: Array<{ app: string; version: string }>;
     /**
      * CR-079: why it cannot be uninstalled now, said before the click: the packages that need it (by name; `others`:
      * those of organizations the viewer does not see), or the organizations that have it on (a workflow).

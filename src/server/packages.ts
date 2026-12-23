@@ -8,7 +8,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { RunnerClient, RunnerError, type RunnerAgentChatFile, type RunnerAgentChatFiles, type RunnerAgentChatOptions, type RunnerChatEvent, type RunnerChatModel, type RunnerPackage, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord } from '@llmnative/runner/client';
 import { isRunSettled, type AgentRun, type AgentRunRequest, type AgentRunStatus, type AgentWrite } from '../domain/agentRun';
 import {
-    activationKey, checkPackage, GITHUB_ISSUES, GITHUB_ISSUES_AGENT, GITHUB_ISSUES_TRIGGERS, GITHUB_ISSUES_WEBHOOK, isActive, isGitHubIssues, MIGRATION_STEPS, PACKAGE_MAX_BYTES, toolLabel,
+    activationKey, checkPackage, groupOf, identityOf, nameIn, GITHUB_ISSUES, GITHUB_ISSUES_AGENT, GITHUB_ISSUES_TRIGGERS, GITHUB_ISSUES_WEBHOOK, isActive, isGitHubIssues, MIGRATION_STEPS, PACKAGE_MAX_BYTES, toolLabel,
     type AppPackage, type GitHubIssuesConnection, type GitHubIssuesMigration, type GitHubIssuesPackage, type GitHubIssuesState, type MigrationStep, type PackageKind,
     type PackageSyncReport, type PackageView, type PackagesState, type WebhookFollowed, type WorkflowRulesPatch, type WorkflowState,
 } from '../domain/runnerPackages';
@@ -137,9 +137,11 @@ export class PackagesError extends Error {
     }
 }
 
-type Packed = { pkg: AppPackage; fullName: string; archive: Uint8Array; digest: string };
+/** `tenant` (CR-093): the organization whose copy it is, kept in its tenant on the runner (a workflow of that organization). */
+type Packed = { pkg: AppPackage; fullName: string; archive: Uint8Array; digest: string; tenant?: string };
 
-const fullNameOf = (app: string, name: string) => `${app}/${name}`;
+/** CR-093: a name as the runner has it — one with a group as it is, one alone of the app. */
+const fullNameOf = nameIn;
 /** CR-078: the organization a package on the runner is of (a workflow `github-issues`), none: of every one. */
 const tenantOf = (item: RunnerPackage): string | undefined => {
     const tenant = (item.manifest as { tenant?: unknown }).tenant;
@@ -211,9 +213,15 @@ export function createPackages(deps: {
     const now = deps.now ?? (() => new Date());
     const log = deps.log ?? (() => undefined);
 
-    const toolLabels = new Map(deps.declared().packages.flatMap((pkg) => (pkg.kind === 'tool' && pkg.label ? [[fullNameOf(app, pkg.name), pkg.label] as const] : [])));
+    const toolLabels = new Map(deps.declared().packages.flatMap((pkg) => (pkg.kind === 'tool' && pkg.label ? [[identityOf(app, pkg), pkg.label] as const] : [])));
     // CR-084: the agents of the sessions of the app (the runner keeps only their `chat: false`).
-    const sessionAgents = new Set(deps.declared().packages.flatMap((pkg) => (pkg.kind === 'agent' && pkg.session ? [fullNameOf(app, pkg.name)] : [])));
+    const sessionAgents = new Set(deps.declared().packages.flatMap((pkg) => (pkg.kind === 'agent' && pkg.session ? [identityOf(app, pkg)] : [])));
+    // CR-093: the packages of the app have an identity of their own (`<group>/<name>`): "of the app" is what it declares,
+    // or a name of before (`<app>/<name>`). The names of the workflows of the organizations join when they are packed.
+    const ownNames = new Set(deps.declared().packages.map((pkg) => identityOf(app, pkg)));
+    const isOwnName = (name: string) => name.startsWith(`${app}/`) || ownNames.has(name);
+    /** CR-093: the name a runner is asked with: alone for `<app>/<name>` (every runner takes it), else the identity (2.23). */
+    const askedAs = (name: string) => (name.startsWith(`${app}/`) ? name.slice(app.length + 1) : name);
     let packing: Promise<{ packed: Packed[]; skipped: Array<{ name: string; reason: string }> }> | null = null;
     /** The packages of the app with their archive and digest, made once. */
     const packed = () => {
@@ -234,7 +242,7 @@ export function createPackages(deps: {
                         refused.push({ name: pkg.name, reason: `${pkg.name}: ${Math.round(PACKAGE_MAX_BYTES / 1024 / 1024)} MB at most packed (${(made.archive.byteLength / 1024 / 1024).toFixed(1)} MB)` });
                         continue;
                     }
-                    out.push({ pkg, fullName: fullNameOf(app, pkg.name), ...made });
+                    out.push({ pkg, fullName: identityOf(app, pkg), ...made });
                 }
                 return { packed: out, skipped: refused };
             })();
@@ -268,11 +276,12 @@ export function createPackages(deps: {
             const problems = checkPackage(pkg);
             if (!problems.length && (ofApp.some((item) => item.pkg.name === pkg.name) || out.some((item) => item.pkg.name === pkg.name))) problems.push(`${pkg.name}: the name of another package of the app`);
             if (problems.length) {
-                skipped.push({ name: fullNameOf(app, pkg.name), reason: problems.join('; ') });
+                skipped.push({ name: identityOf(app, pkg), reason: problems.join('; ') });
                 continue;
             }
             const own: GitHubIssuesPackage = { ...pkg, tenant: namespace };
-            out.push({ pkg: own, fullName: fullNameOf(app, pkg.name), ...(await packPackage(own)) });
+            ownNames.add(identityOf(app, own));
+            out.push({ pkg: own, fullName: identityOf(app, own), tenant: namespace, ...(await packPackage(own)) });
         }
         const made = { key, packed: out, skipped };
         orgPacking.set(namespace, made);
@@ -335,6 +344,84 @@ export function createPackages(deps: {
 
     const syncRunner = (runnerId: string, runner: RunnerConnection) => inTurn(runnerId, () => syncNow(runnerId, runner));
 
+    /**
+     * CR-093: a package of the app that changed its name (`formerly`, e.g. `<app>/<name>` → `<group>/<name>`): the choices
+     * of the organizations, what is kept off the runners and the agent chats follow it to the new one, once (before the
+     * first sync: the one of before, no longer declared, then leaves the runners).
+     */
+    async function followFormerNames(): Promise<void> {
+        const renames = new Map<string, string>();
+        for (const pkg of deps.declared().packages) {
+            for (const before of pkg.formerly ?? []) renames.set(activationKey(pkg.kind, before), activationKey(pkg.kind, identityOf(app, pkg)));
+        }
+        if (!renames.size) return;
+        const moved = <T>(given: Record<string, T>): Record<string, T> | null => {
+            if (![...renames.keys()].some((from) => from in given)) return null;
+            const next = { ...given };
+            for (const [from, to] of renames) {
+                if (!(from in next)) continue;
+                if (!(to in next)) next[to] = next[from]!;
+                delete next[from];
+            }
+            return next;
+        };
+        let changed = 0;
+        for (const record of await records.list<ActivationRecord>(PACKAGE_ACTIVATION)) {
+            const next = moved(record.choices ?? {});
+            if (!next) continue;
+            await records.put<ActivationRecord>(PACKAGE_ACTIVATION, { ...record, choices: next });
+            changed += 1;
+        }
+        for (const record of await records.list<RunnerChoices>(PACKAGE_CHOICES)) {
+            const next = moved(record.out);
+            if (!next) continue;
+            await records.put<RunnerChoices>(PACKAGE_CHOICES, { ...record, out: next });
+            changed += 1;
+        }
+        const agents = new Map([...renames].filter(([from]) => from.startsWith('agent:')).map(([from, to]) => [from.slice('agent:'.length), to.slice('agent:'.length)]));
+        for (const chat of await records.list<AgentChatRecord>(AGENT_CHATS)) {
+            const to = agents.get(chat.agent);
+            if (!to || chat.app !== app) continue;
+            await records.put<AgentChatRecord>(AGENT_CHATS, { ...chat, agent: to });
+            changed += 1;
+        }
+        if (changed) log('packages renamed', { app, renames: renames.size, records: changed });
+    }
+
+    /** CR-093: where a package is on a runner — common, or the copy of a tenant. */
+    const placeOf = (item: { kind: PackageKind; name: string; tenant?: string }) => `${item.kind}:${item.name}@${item.tenant ?? ''}`;
+    /** CR-093: the runners that keep the copies of the tenants (2.23); one before answers 404 and they stay common. */
+    const tenantless = new WeakSet<RunnerConnection>();
+    const tenantRegistry = (runner: RunnerConnection) => (!tenantless.has(runner) && runner.as ? runner : undefined);
+    /**
+     * CR-093: registers a package of the app on a runner: by its identity, and a workflow of an organization in its tenant
+     * (runner 2.23; before, common with its `tenant`, as CR-078 made it). `tenant`: where it went.
+     */
+    async function registerOn(runner: RunnerConnection, item: Packed): Promise<{ result: 'created' | 'replaced' | 'unchanged'; tenant?: string }> {
+        const scoped = item.tenant && tenantRegistry(runner) ? runner.as!({ tenant: item.tenant }) : undefined;
+        if (scoped?.registerTenantPackage) {
+            try {
+                return { ...(await scoped.registerTenantPackage(item.pkg.kind, item.fullName, item.archive, item.digest)), tenant: item.tenant };
+            } catch (failure) {
+                if (!(failure instanceof RunnerError && failure.status === 404)) throw failure;
+                tenantless.add(runner);
+                log('runner keeps no copies of the tenants', { app });
+            }
+        }
+        return runner.registerPackage!(item.pkg.kind, askedAs(item.fullName), item.archive, item.digest);
+    }
+    /** CR-093: takes the app off a package on a runner (the copy of a tenant with the key of the platform for it). */
+    async function removeFrom(runner: RunnerConnection, item: { kind: PackageKind; name: string; tenant?: string }): Promise<void> {
+        if (item.tenant && runner.as) {
+            const scoped = runner.as({ tenant: item.tenant });
+            if (scoped.removeTenantPackage) {
+                await scoped.removeTenantPackage(item.kind, item.name);
+                return;
+            }
+        }
+        await runner.removePackage!(item.kind, askedAs(item.name));
+    }
+
     /** Brings the packages of the app to one runner: only those changed; those no longer declared, or uninstalled there, go. */
     async function syncNow(runnerId: string, runner: RunnerConnection): Promise<PackageSyncReport> {
         const { packed: mine, skipped, unknown } = await mineOn(runnerId);
@@ -347,30 +434,39 @@ export function createPackages(deps: {
             const isOut = (kind: PackageKind, name: string) => !!out[activationKey(kind, name)];
             const left = mine.filter((item) => isOut(item.pkg.kind, item.fullName)).map((item) => item.fullName);
             if (left.length) report.uninstalled = left;
+            // CR-093: where each package of the app is kept now — common, or in the tenant of its organization.
+            const kept = new Set<string>();
             for (const item of mine) {
                 if (isOut(item.pkg.kind, item.fullName)) continue;
-                const present = there.find((pkg) => pkg.kind === item.pkg.kind && pkg.name === item.fullName);
+                const tenant = item.tenant && tenantRegistry(runner) ? item.tenant : undefined;
+                const present = there.find((pkg) => pkg.kind === item.pkg.kind && pkg.name === item.fullName && pkg.tenant === tenant);
                 if (present?.digest === item.digest) {
+                    kept.add(placeOf(present));
                     report.unchanged.push(item.fullName);
                     continue;
                 }
                 try {
-                    const done = await runner.registerPackage(item.pkg.kind, item.pkg.name, item.archive, item.digest);
+                    const done = await registerOn(runner, item);
+                    kept.add(placeOf({ kind: item.pkg.kind, name: item.fullName, ...(done.tenant ? { tenant: done.tenant } : {}) }));
                     (done.result === 'created' ? report.created : done.result === 'replaced' ? report.replaced : report.unchanged).push(item.fullName);
                 } catch (failure) {
                     if (failure instanceof RunnerError && failure.status === 422) report.refused.push({ name: item.fullName, problems: failure.problems ?? [failure.code] });
-                    else throw failure;
+                    else if (failure instanceof RunnerError && failure.code === 'newer-installed') {
+                        // CR-093: another app installed a newer version: it stays, said, not tried again until the app changes it.
+                        if (present) kept.add(placeOf(present));
+                        (report.newer ??= []).push({ name: item.fullName, problems: failure.problems ?? [] });
+                    } else throw failure;
                 }
             }
             for (const pkg of there) {
+                if (kept.has(placeOf(pkg))) continue;
                 const uninstalled = isOut(pkg.kind, pkg.name);
                 // CR-078: of an organization whose packages the app could not say now: kept as it is.
                 const tenant = tenantOf(pkg);
                 if (tenant && unknown.has(tenant)) continue;
-                if (!uninstalled && mine.some((item) => item.pkg.kind === pkg.kind && item.fullName === pkg.name)) continue;
                 // Uninstalled while it could not be taken away: not if a package of another app came to need it meanwhile.
-                if (uninstalled && neededBy(pkg, all.map((item) => viewOf(item, {}))).some((user) => !user.name.startsWith(`${app}/`))) continue;
-                await runner.removePackage(pkg.kind, pkg.name.slice(app.length + 1));
+                if (uninstalled && neededBy(pkg, all.map((item) => viewOf(item, {}))).some((user) => !isOwnName(user.name))) continue;
+                await removeFrom(runner, pkg);
                 report.removed.push(pkg.name);
             }
         } catch (failure) {
@@ -417,7 +513,7 @@ export function createPackages(deps: {
             const background = namespace.runnerId === runnerId;
             if (!background && namespace.chatWhere !== runnerId) continue;
             const choices = await choicesOf(namespace.id);
-            if (!refs.some((item) => (background || item.kind !== 'workflow') && isActive(item.kind, item.name, app, choices))) continue;
+            if (!refs.some((item) => (background || item.kind !== 'workflow') && isActive(item.kind, item.name, isOwnName, choices))) continue;
             if (viewer.platform || viewer.namespace === namespace.id) users.organizations.push(deps.organizationOf?.(namespace.id) ?? namespace.id);
             else users.others += 1;
         }
@@ -432,7 +528,7 @@ export function createPackages(deps: {
         const { runner, items } = await changeable(runnerId);
         const missing = wanted.filter((ref) => !items.some((item) => samePackage(item, ref)));
         // What is of another app only that app brings to the runner.
-        const foreign = missing.filter((ref) => !ref.name.startsWith(`${app}/`));
+        const foreign = missing.filter((ref) => !isOwnName(ref.name));
         if (foreign.length) throw new PackagesError('conflict', 'needs-other-app', { packages: foreign.map((item) => item.name) });
         const along = missing.filter((ref) => !targets.some((target) => samePackage(target, ref)));
         if (along.length && !options.confirm) throw new PackagesError('conflict', 'needs-confirmation', { install: missing });
@@ -447,8 +543,8 @@ export function createPackages(deps: {
                 continue;
             }
             if (items.some((one) => samePackage(one, ref) && one.digest === item.digest)) continue;
-            await runner.registerPackage!(item.pkg.kind, item.pkg.name, item.archive, item.digest).catch((failure: unknown) => {
-                if (failure instanceof RunnerError && failure.status === 422) throw new PackagesError('conflict', 'refused', { package: item.fullName, problems: failure.problems ?? [failure.code] });
+            await registerOn(runner, item).catch((failure: unknown) => {
+                if (failure instanceof RunnerError && (failure.status === 422 || failure.code === 'newer-installed')) throw new PackagesError('conflict', 'refused', { package: item.fullName, problems: failure.problems ?? [failure.code] });
                 throw failure;
             });
         }
@@ -471,7 +567,7 @@ export function createPackages(deps: {
         },
         /** Once per start of the server (after a deploy): the runners get what changed. */
         ensureSynced(): Promise<void> {
-            if (!started) started = packages.syncAll().then(() => undefined, (failure: unknown) => log('packages sync failed', { app, error: String(failure) }));
+            if (!started) started = followFormerNames().then(() => packages.syncAll()).then(() => undefined, (failure: unknown) => log('packages sync failed', { app, error: String(failure) }));
             return started;
         },
         /** A runner just connected. */
@@ -479,7 +575,10 @@ export function createPackages(deps: {
             const { connection } = await fleet.platform(runnerId);
             await syncRunner(runnerId, connection);
         },
-        /** A runner about to be disconnected: every package of the app leaves it, even those other apps use. */
+        /**
+         * A runner about to be disconnected: the app leaves every package it installed there. CR-093 (runner 2.23): one
+         * another app uses stays for it; before 2.23 every package of the app goes.
+         */
         async removing(runnerId: string, runner: RunnerConnection): Promise<void> {
             if (!runner.removeAllPackages) return;
             const removed = await runner.removeAllPackages().catch(() => []);
@@ -496,14 +595,17 @@ export function createPackages(deps: {
             // CR-078: the workflows of an organization only for it.
             const mine = all.filter((item) => !viewer || viewer.platform || !isGitHubIssues(item.pkg) || item.pkg.tenant === viewer.namespace);
             const out = await outOf(runnerId);
-            const refused = (await records.get<PackageSyncReport & { id: string }>(PACKAGE_SYNC, runnerId))?.refused ?? [];
+            const sync = await records.get<PackageSyncReport & { id: string }>(PACKAGE_SYNC, runnerId);
+            const refused = sync?.refused ?? [];
+            // CR-093: one another app installed in a newer version is not behind: the app's older one never replaces it.
+            const newer = new Set((sync?.newer ?? []).map((item) => item.name));
             const list: RunnerPackageItem[] = read.items.filter((item) => seenBy(item, viewer)).map((item) => {
-                const { kind, name, owner, own, label, description, version, status, problem } = viewOf(item, {});
+                const { kind, name, owner, own, label, description, version, status, problem, installedBy } = viewOf(item, {});
                 const declared = own ? mine.find((one) => one.pkg.kind === kind && one.fullName === name) : undefined;
-                const outdated = !!declared && declared.digest !== item.digest;
+                const outdated = !!declared && declared.digest !== item.digest && !newer.has(name);
                 const why = problem ?? (outdated ? refused.find((one) => one.name === name)?.problems.join('; ') : undefined);
                 // CR-079: the version the app has, said where the state is.
-                return { kind, name, owner, own, label, description, version, state: status === 'broken' ? 'broken' : outdated ? 'outdated' : 'ready', ...(outdated ? { latest: declared!.pkg.version } : {}), ...(why ? { problem: why } : {}) };
+                return { kind, name, owner, own, label, description, version, state: status === 'broken' ? 'broken' : outdated ? 'outdated' : 'ready', ...(outdated ? { latest: declared!.pkg.version } : {}), ...(why ? { problem: why } : {}), ...(installedBy ? { installedBy } : {}) };
             });
             for (const item of mine) {
                 const { kind, name, owner, label, description, version } = declaredView(item, {});
@@ -515,7 +617,7 @@ export function createPackages(deps: {
             // CR-079: why one of the app cannot be uninstalled, said before the click: what needs it (by name; those of
             // an organization the viewer does not see only counted), who has it on.
             const views = read.items.map((item) => ({ item, view: viewOf(item, {}) }));
-            const isOwn = (item: PackageRef) => item.name.startsWith(`${app}/`);
+            const isOwn = (item: PackageRef) => isOwnName(item.name);
             for (const entry of list) {
                 if (!entry.own || entry.state === 'not-installed') continue;
                 const { remove, blockedBy } = uninstallPlan(entry, views.map((one) => one.view), isOwn);
@@ -533,7 +635,7 @@ export function createPackages(deps: {
 
         /** CR-075: installs a package of the app on a runner, with what it needs (`needs-confirmation`, `install`: all that comes). */
         async install(runnerId: string, target: PackageRef, options: { confirm?: boolean; by?: string } = {}): Promise<void> {
-            if (!target.name.startsWith(`${app}/`)) throw new PackagesError('conflict', 'not-own');
+            if (!isOwnName(target.name)) throw new PackagesError('conflict', 'not-own');
             const { packed: mine } = await mineOn(runnerId);
             if (!mine.some((item) => item.pkg.kind === target.kind && item.fullName === target.name)) throw new PackagesError('not-found', 'package not found');
             await inTurn(runnerId, () => installOn(runnerId, [target], options));
@@ -545,11 +647,11 @@ export function createPackages(deps: {
          * has on (`workflow-active`); else confirmed first (`needs-confirmation`: `uninstall`, and who has something of it on).
          */
         async uninstall(runnerId: string, target: PackageRef, viewer: RunnerViewer, options: { confirm?: boolean; by?: string } = {}): Promise<void> {
-            if (!target.name.startsWith(`${app}/`)) throw new PackagesError('conflict', 'not-own');
+            if (!isOwnName(target.name)) throw new PackagesError('conflict', 'not-own');
             await inTurn(runnerId, async () => {
                 const { runner, items } = await changeable(runnerId);
                 if (!items.some((item) => samePackage(item, target))) throw new PackagesError('not-found', 'package not found');
-                const own = (item: PackageRef) => item.name.startsWith(`${app}/`);
+                const own = (item: PackageRef) => isOwnName(item.name);
                 const { remove, blockedBy } = uninstallPlan(target, items.map((item) => viewOf(item, {})), own);
                 if (blockedBy.length) throw new PackagesError('conflict', 'needed-by', { packages: blockedBy });
                 const flows = await usersOn(runnerId, remove.filter((item) => item.kind === 'workflow'), viewer);
@@ -558,7 +660,7 @@ export function createPackages(deps: {
                 // The choice first: what the runner does not give back now goes with the next sync.
                 const at = now().toISOString();
                 await keepOut(runnerId, { ...(await outOf(runnerId)), ...Object.fromEntries(remove.map((item) => [refKey(item), { at, ...(options.by ? { by: options.by } : {}) }])) });
-                for (const item of remove) await runner.removePackage!(item.kind, item.name.slice(app.length + 1));
+                for (const item of remove) await removeFrom(runner, items.find((one) => samePackage(one, item)) ?? item);
                 await pushAll(runnerId);
                 log('packages uninstalled', { app, runner: runnerId, packages: remove.map((item) => item.name), ...(options.by ? { by: options.by } : {}) });
             });
@@ -598,7 +700,7 @@ export function createPackages(deps: {
                 return use === 'chat' && item.active && !item.own;
             });
             return withNeeds(used, views).filter((ref) => !ofRunner(ref) && !items.some((item) => samePackage(item, ref))).map((ref) => ({
-                ...ref, label: views.find((item) => samePackage(item, ref))?.label ?? ref.name, own: ref.name.startsWith(`${app}/`),
+                ...ref, label: views.find((item) => samePackage(item, ref))?.label ?? ref.name, own: isOwnName(ref.name),
             }));
         },
         /** CR-075: installs what is missing (of the app) for the places just chosen. */
@@ -652,7 +754,7 @@ export function createPackages(deps: {
                 return next;
             }
             const engine = fullNameOf(app, workflow.engine!);
-            const engineWasOn = isActive('workflow', engine, app, await choicesOf(namespace));
+            const engineWasOn = isActive('workflow', engine, isOwnName, await choicesOf(namespace));
             if (!active && !engineWasOn) return packages.state(namespace, true);
             const before = await records.get<SwitchesRecord>(WORKFLOW_SWITCHES, namespace);
             const own = new Set(siblings.map((item) => item.id));
@@ -678,7 +780,7 @@ export function createPackages(deps: {
             const { workflow, moved } = await workflowOf(namespace, id);
             const own = runsOwn(workflow, moved);
             const engine = fullNameOf(app, own ? workflow.package! : workflow.engine!);
-            if ((!own && (await offWorkflows(namespace)).has(id)) || !isActive('workflow', engine, app, await choicesOf(namespace))) throw new PackagesError('conflict', 'not-active');
+            if ((!own && (await offWorkflows(namespace)).has(id)) || !isActive('workflow', engine, isOwnName, await choicesOf(namespace))) throw new PackagesError('conflict', 'not-active');
             const done: Awaited<ReturnType<typeof packages.launchWorkflow>> = { launched: [], skipped: [] };
             const events = workflow.projects.flatMap((project) => (project.event ? [project.event] : []));
             // CR-078: its own package sees only its repositories: once, on all of them.
@@ -811,7 +913,7 @@ export function createPackages(deps: {
             // CR-078: in its own package, all the runs of that package are its own.
             const alone = own ? runsOwn(own, found!.moved) : false;
             if (own && fullNameOf(app, (alone ? own.package : own.engine)!) !== name) throw new PackagesError('not-found', 'workflow not found');
-            const active = isActive('workflow', name, app, await choicesOf(namespace)) && !(declared && !alone && (await offWorkflows(namespace)).has(declared));
+            const active = isActive('workflow', name, isOwnName, await choicesOf(namespace)) && !(declared && !alone && (await offWorkflows(namespace)).has(declared));
             const tenant = await fleet.tenant(namespace).catch(() => null);
             const runnerRef = tenant ? { id: tenant.runner.id, name: tenant.runner.name } : null;
             const empty: WorkflowState = { name, active, editable, triggers: [], pendingApplies: [], runs: [], runner: runnerRef, capable: false };
@@ -1247,7 +1349,7 @@ export function createPackages(deps: {
                     started = await ask();
                 } catch (failure) {
                     if (!(failure instanceof RunnerError)) throw failure;
-                    if (failure.code === 'no-package' && name.startsWith(`${app}/`)) {
+                    if (failure.code === 'no-package' && isOwnName(name)) {
                         // Not on this runner yet (kept off it, or not synced): the agent and what it needs, as a run would.
                         await packages.install(target.runnerId, { kind: 'agent', name }, { confirm: true, by: 'agent-chat' });
                         started = await ask();
@@ -1587,7 +1689,7 @@ export function createPackages(deps: {
         const workflows = !background || background === runnerId;
         const choices = await choicesOf(namespace);
         const all = await runner.packages();
-        const on = (kind: PackageKind) => all.filter((item) => item.kind === kind && isActive(kind, item.name, app, choices)).map((item) => item.name).sort();
+        const on = (kind: PackageKind) => all.filter((item) => item.kind === kind && isActive(kind, item.name, isOwnName, choices)).map((item) => item.name).sort();
         // CR-076: told first which of its workflows are off, so that an engine never starts one that is.
         if (workflows) await giveOff(namespace, runner, on('workflow'), all);
         await runner.setTenantPackages({ agents: on('agent'), tools: on('tool'), workflows: workflows ? on('workflow') : [] });
@@ -1704,9 +1806,9 @@ export function createPackages(deps: {
         await step('stop', async () => {
             const choices = await choicesOf(namespace);
             const off = await offWorkflows(namespace);
-            wasOn = toMove.filter((item) => isActive('workflow', fullNameOf(app, item.engine!), app, choices) && !off.has(item.id)).map((item) => item.id);
+            wasOn = toMove.filter((item) => isActive('workflow', fullNameOf(app, item.engine!), isOwnName, choices) && !off.has(item.id)).map((item) => item.id);
             await save({ wasOn });
-            for (const engine of engines) if (isActive('workflow', engine, app, choices)) await packages.setActive(namespace, 'workflow', engine, false, how);
+            for (const engine of engines) if (isActive('workflow', engine, isOwnName, choices)) await packages.setActive(namespace, 'workflow', engine, false, how);
             // An issue is never of two engines: the new one starts once the old one has no run going nor waiting.
             const started = Date.now();
             for (;;) {
@@ -1910,11 +2012,11 @@ export function createPackages(deps: {
 
     /** A package of the app as the pages show it when it is not on the runner. */
     function declaredView({ pkg, fullName }: Packed, choices: Record<string, boolean>): PackageView {
-        const full = (ref: string) => (ref.includes('/') ? ref : `${app}/${ref}`);
+        const full = (ref: string) => nameIn(pkg.group ?? app, ref);
         const base = {
             kind: pkg.kind, name: fullName, owner: app, own: true, version: pkg.version,
             label: pkg.kind === 'tool' ? pkg.label ?? toolLabel(pkg.name) : pkg.label, description: pkg.description,
-            status: 'not-registered' as const, active: isActive(pkg.kind, fullName, app, choices),
+            status: 'not-registered' as const, active: isActive(pkg.kind, fullName, isOwnName, choices),
         };
         // CR-078: what the runner 2.19 makes of it: its engine, its agent, its webhook and its times.
         if (isGitHubIssues(pkg)) {
@@ -1934,19 +2036,20 @@ export function createPackages(deps: {
         const manifest = item.manifest;
         const base = {
             kind: item.kind, name: item.name, owner: item.owner, own: item.owner === app, version: item.version,
+            ...(item.installedBy?.length ? { installedBy: item.installedBy.map(({ app: by, version }) => ({ app: by, version })) } : {}),
             // CR-076: the runner does not keep the name of a tool for people: that of the app, else made from its name.
             label: manifest.kind === 'tool' ? (item.owner === app ? toolLabels.get(item.name) : undefined) ?? (manifest as { label?: string }).label ?? toolLabel(manifest.name) : manifest.label,
             description: manifest.description,
             status: item.status, ...(item.problem ? { problem: item.problem } : {}),
-            active: isActive(item.kind, item.name, app, choices),
+            active: isActive(item.kind, item.name, isOwnName, choices),
         };
         if (manifest.kind === 'workflow') {
-            const full = (ref: string) => (ref.includes('/') ? ref : `${item.owner}/${ref}`);
+            const full = (ref: string) => (ref.includes('/') ? ref : `${groupOf(item.name)}/${ref}`);
             const typed = (manifest as { type?: unknown }).type === GITHUB_ISSUES ? { type: GITHUB_ISSUES as typeof GITHUB_ISSUES } : {};
             return { ...base, writes: false, runtime: manifest.runtime, agents: manifest.agents.map(full), ...(manifest.tools.length ? { tools: manifest.tools.map(full) } : {}), triggers: manifest.triggers, ...(manifest.config.length ? { config: manifest.config } : {}), ...workflowExtras(manifest.hooks, manifest.rules), ...typed };
         }
         if (manifest.kind === 'agent') {
-            return { ...base, writes: false, commands: manifest.commands.map(({ instruction: _i, ...command }) => command) as PackageView['commands'], ...((manifest as { defaults?: PackageView['defaults'] }).defaults ? { defaults: (manifest as { defaults?: PackageView['defaults'] }).defaults! } : {}), ...(manifest.execution === 'harness' ? { execution: 'harness' as const } : {}), tools: manifest.tools.map((tool) => (tool.includes('/') ? tool : `${item.owner}/${tool}`)), ...((manifest as { chat?: boolean }).chat === false ? { chat: false as const } : {}), ...(item.owner === app && sessionAgents.has(item.name) ? { session: true as const } : {}) };
+            return { ...base, writes: false, commands: manifest.commands.map(({ instruction: _i, ...command }) => command) as PackageView['commands'], ...((manifest as { defaults?: PackageView['defaults'] }).defaults ? { defaults: (manifest as { defaults?: PackageView['defaults'] }).defaults! } : {}), ...(manifest.execution === 'harness' ? { execution: 'harness' as const } : {}), tools: manifest.tools.map((tool) => (tool.includes('/') ? tool : `${groupOf(item.name)}/${tool}`)), ...((manifest as { chat?: boolean }).chat === false ? { chat: false as const } : {}), ...(item.owner === app && sessionAgents.has(item.name) ? { session: true as const } : {}) };
         }
         return { ...base, writes: manifest.effect === 'write', runtime: manifest.runtime, inputSchema: manifest.inputSchema as PackageView['inputSchema'], outputSchema: manifest.outputSchema as PackageView['outputSchema'], ...(manifest.config.length ? { config: manifest.config } : {}) };
     }

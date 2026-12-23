@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CR-093 (#103, runner 2.23): the packages of an app on the runner by their identity, not by the app. `group` on a
+  package names it `<group>/<name>` on the runner (absent: `<app>/<name>`, as before): it stays of the app (on by
+  default, `own`), and two apps that bring the same identity both install it: who did is said (`installedBy` in
+  `PackageView` and in the sheet of a runner, "Installed by" when more than one). An app takes only itself off a
+  package (a sync, uninstall, disconnecting): the package goes when no app has it any more. A newer version another app
+  installed is kept: said in `PackageSyncReport.newer`, not outdated, never replaced by the older one (an install from
+  the sheet answers `refused`). `formerly: ['<app>/<name>']` moves a package to its new name: the choices of the
+  organizations, what is kept off the runners and the agent chats of the app follow it, once, before the first sync.
+  The package of an organization (CR-078) goes in the tenant of that organization on a runner 2.23 (the copy of
+  before, common, leaves); on a runner before it stays common with its `tenant`. `RunnerConnection.as`,
+  `registerTenantPackage`, `removeTenantPackage`. Dependency `@llmnative/runner` ^2.23.0.
+
 ## [0.107.1] - 2026-12-23
 
 ### Fixed

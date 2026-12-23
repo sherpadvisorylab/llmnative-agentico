@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActionButton, Alert, Badge, Form, Icon, LoadingButton, Modal, Password, String as TextInput, Switch, Table, interpolate } from '@llmnative/react';
 import { AgenticoBackendError } from '../backend/agenticoBackend';
-import type { PackageInstalledOn, PackagesInstalled } from '../domain/runnerInstalled';
+import { installedByText, type PackageInstalledOn, type PackagesInstalled } from '../domain/runnerInstalled';
 import { activationKey, switchOnEffects, toolLabel, type PackagesState, type PackageView } from '../domain/runnerPackages';
 import { useAgenticoI18n, type AgenticoDict } from '../i18n';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
@@ -397,7 +397,7 @@ export function PackageModal({ t, pkg, workflow, packages, mcp, where, onOpenToo
     return (
         <Modal
             title={workflow?.name ?? pkg.label}
-            header={<span className="text-sm text-muted-foreground">{workflow ? t.packagesOwn : <><code>{pkg.name}</code> · {pkg.own ? t.packagesOwn : interpolate(t.agentsGroupOther, { name: pkg.owner })} · v{pkg.version}</>}</span>}
+            header={<span className="text-sm text-muted-foreground">{workflow ? t.packagesOwn : <><code>{pkg.name}</code> · {pkg.own ? t.packagesOwn : interpolate(t.agentsGroupOther, { name: pkg.owner })} · v{pkg.version}{(pkg.installedBy?.length ?? 0) > 1 ? <> · {interpolate(t.packagesInstalledBy, { apps: installedByText(pkg.installedBy!) })}</> : null}</>}</span>}
             position="right"
             size="xl"
             onClose={onClose}

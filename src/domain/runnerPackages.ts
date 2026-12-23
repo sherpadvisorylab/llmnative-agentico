@@ -24,8 +24,15 @@ export interface ToolConfigField {
 /** A tool as a package: a program the runner runs in a container of its own, the input on stdin, JSON on stdout. */
 export interface ToolPackage {
     kind: 'tool';
-    /** `[a-z][a-z0-9_-]*`: the runner names it `<app>/<name>`. */
+    /** `[a-z][a-z0-9_-]*`: the runner names it `<app>/<name>`, or `<group>/<name>` (CR-093). */
     name: string;
+    /**
+     * CR-093 (runner 2.23): the group of its identity, its own (the workflow it belongs to, `designers`): the runner
+     * names it `<group>/<name>`. Absent: `<app>/<name>`, as before.
+     */
+    group?: string;
+    /** CR-093: the names it had before (`<app>/<name>`): the choices, exclusions and agent chats follow it to the new one. */
+    formerly?: string[];
     version: string;
     /** CR-076: its name for people (`Read the sitemap`); absent, made from `name`. */
     label?: string;
@@ -52,6 +59,13 @@ export interface ToolPackage {
 export interface AgentPackage {
     kind: 'agent';
     name: string;
+    /**
+     * CR-093 (runner 2.23): the group of its identity, its own (the workflow it belongs to, `designers`): the runner
+     * names it `<group>/<name>`. Absent: `<app>/<name>`, as before.
+     */
+    group?: string;
+    /** CR-093: the names it had before (`<app>/<name>`): the choices, exclusions and agent chats follow it to the new one. */
+    formerly?: string[];
     version: string;
     label: string;
     description: string;
@@ -59,7 +73,7 @@ export interface AgentPackage {
     commands: Array<{ name: string; summary: string; instruction: string; inputSchema: AgentSchema; outputSchema: AgentSchema }>;
     /** CR-056: default `model`; `harness` for an agent with tools. */
     execution?: 'model' | 'harness';
-    /** CR-056: the tool packages it uses: `<name>` of the app, or `<app>/<name>` of another (20 at most). */
+    /** CR-056: the tool packages it uses: `<name>` of its group, or `<group>/<name>` (20 at most). */
     tools?: string[];
     /**
      * CR-056: its skills, by name: the text of `skills/<name>/SKILL.md`. CR-084: or the files of the folder of the skill,
@@ -110,6 +124,10 @@ export interface WorkflowPackage {
     /** CR-078: a workflow with hooks of its own has no type (see `GitHubIssuesPackage`). */
     type?: never;
     name: string;
+    /** CR-093: the group of its identity (`<group>/<name>` on the runner); absent: `<app>/<name>`. */
+    group?: string;
+    /** CR-093: the names it had before: the choices, exclusions and agent chats follow it to the new one. */
+    formerly?: string[];
     version: string;
     label: string;
     description: string;
@@ -180,6 +198,10 @@ export interface GitHubIssuesPackage {
     type: typeof GITHUB_ISSUES;
     /** `[a-z][a-z0-9_-]*`, unique in the app: the organization in it (`acme--software_delivery`). */
     name: string;
+    /** CR-093: the group of its identity (`<group>/<name>` on the runner); absent: `<app>/<name>`. */
+    group?: string;
+    /** CR-093: the names it had before: the choices, exclusions and agent chats follow it to the new one. */
+    formerly?: string[];
     version: string;
     label: string;
     description: string;
@@ -209,6 +231,9 @@ export function defineGitHubIssuesPackage(workflow: Omit<GitHubIssuesPackage, 'k
 export type WebhookFollowed = { ok: true } | { ok: false; detail?: string };
 
 const NAME = /^[a-z][a-z0-9_-]{0,62}$/;
+/** CR-093: the group of an identity, as the runner checks it. */
+const GROUP = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const FULL_NAME = /^[a-z0-9][a-z0-9-]{0,62}\/[a-z][a-z0-9_-]{0,62}$/;
 const SEMVER = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 
 /** Declares a tool of the app as a package (checked when Agentico starts, as the tools of CR-049). */
@@ -331,6 +356,9 @@ export function checkPackage(pkg: AppPackage): string[] {
     const problems: string[] = [];
     if (!NAME.test(pkg.name)) problems.push(`${pkg.name}: name a-z, 0-9, _ and -, starting with a letter`);
     if (!SEMVER.test(pkg.version)) problems.push(`${pkg.name}: version 1.2.3`);
+    // CR-093: the group of its identity; `runner` is the runner's own.
+    if (pkg.group !== undefined && (!GROUP.test(pkg.group) || pkg.group === 'runner')) problems.push(`${pkg.name}: group a-z, 0-9 and -, not runner`);
+    for (const before of pkg.formerly ?? []) if (!FULL_NAME.test(before)) problems.push(`${pkg.name}: formerly ${before}: <group>/<name>`);
     if (pkg.kind === 'tool') {
         if (!pkg.command.length) problems.push(`${pkg.name}: command`);
         if (!['node24', 'python3'].includes(pkg.runtime)) problems.push(`${pkg.name}: runtime node24 or python3`);
@@ -455,9 +483,12 @@ function checkWorkflow(pkg: WorkflowPackage): string[] {
 /** A package as the pages Sub agents and Tools show it. */
 export interface PackageView {
     kind: PackageKind;
-    /** `<owner>/<name>`. */
+    /** `<group>/<name>` (CR-093: its identity; before, `<app>/<name>`). */
     name: string;
+    /** The app it is of for who looks (the runner says it: this app when it uses it). */
     owner: string;
+    /** CR-093 (runner 2.23): the apps that installed it on the runner, each with its version. */
+    installedBy?: Array<{ app: string; version: string }>;
     /** Of this app. */
     own: boolean;
     version: string;
@@ -621,6 +652,8 @@ export interface PackageSyncReport {
     skipped: Array<{ name: string; reason: string }>;
     /** CR-075: left out of the runner, as whoever administers it chose. */
     uninstalled?: string[];
+    /** CR-093 (runner 2.23): kept as they are, another app installed a newer version (`problems`: which, by whom). */
+    newer?: Array<{ name: string; problems: string[] }>;
     error?: string;
 }
 
@@ -630,6 +663,13 @@ export function toolLabel(name: string): string {
     return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** CR-093: the group of a name `<group>/<name>`. */
+export const groupOf = (name: string) => name.slice(0, Math.max(0, name.indexOf('/')));
+/** CR-093: a name as the runner has it: one with a group as it is, one alone of the app (`<app>/<name>`). */
+export const nameIn = (app: string, name: string) => (name.includes('/') ? name : `${app}/${name}`);
+/** CR-093: the identity of a package of the app on the runner: `<group>/<name>`, or `<app>/<name>` without a group. */
+export const identityOf = (app: string, pkg: Pick<AppPackage, 'name' | 'group'>) => `${pkg.group ?? app}/${pkg.name}`;
+
 /** The key of a package in the choices of an organization. */
 export const activationKey = (kind: PackageKind, name: string) => `${kind}:${name}`;
 
@@ -638,10 +678,12 @@ export const activationKey = (kind: PackageKind, name: string) => `${kind}:${nam
  * the app and off for those of the others. A workflow starts by itself: it is on only once switched on (a workflow of
  * the app on by default would be given to the runner before its configuration, and the runner refuses the whole list).
  */
-export function isActive(kind: PackageKind, name: string, app: string, choices: Record<string, boolean>): boolean {
+export function isActive(kind: PackageKind, name: string, app: string | ((name: string) => boolean), choices: Record<string, boolean>): boolean {
     const chosen = choices[activationKey(kind, name)];
     if (typeof chosen === 'boolean') return chosen;
-    return kind !== 'workflow' && name.startsWith(`${app}/`);
+    // CR-093: whether it is of the app, as the app says it (its identities have a group of their own).
+    const own = typeof app === 'string' ? name.startsWith(`${app}/`) : app(name);
+    return kind !== 'workflow' && own;
 }
 
 /**

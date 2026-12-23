@@ -200,6 +200,15 @@ l'app, che registra sempre un insieme coerente (i suoi agenti con i suoi tools).
 
 ### 5.2 Proprietà
 
+> CR-093 (runner 2.23): un pacchetto ha un'identità sua, `<gruppo>/<nome>`, non quella dell'app. Senza `group` resta
+> `<app>/<nome>` come prima. Il runner tiene chi lo ha installato (`installedBy`, app e versione): ogni app che porta la
+> stessa identità lo installa, e la versione più nuova resta (una più vecchia è rifiutata con `newer-installed`, che
+> Agentico mette tra gli avvisi della sync). Un'app toglie solo sé stessa; i file se ne vanno quando nessuna app lo ha
+> più. `formerly` porta un pacchetto al nome nuovo: scelte delle organizzazioni, pacchetti tenuti fuori e agent chat
+> lo seguono una volta, prima della prima sync. Il pacchetto di un'organizzazione (CR-078) sta nel suo tenant
+> (`tenants/<t>/packages/`), comune con `tenant` su un runner più vecchio. Quello che segue descrive il modello di
+> prima, che vale ancora per i pacchetti senza gruppo.
+
 - Ogni pacchetto ha un proprietario: l'app che lo ha registrato (dalla chiave di piattaforma con cui lo manda).
 - Solo il proprietario aggiorna o toglie un suo pacchetto. Le altre app lo usano e basta.
 - Un agente può usare tools di un altro proprietario; se il proprietario li toglie, l'agente non parte più finché
@@ -209,6 +218,7 @@ l'app, che registra sempre un insieme coerente (i suoi agenti con i suoi tools).
 
 Scollegando un runner, Agentico toglie dal runner **tutti i pacchetti di cui l'app è proprietaria**, anche se altre
 app li usano: quelle app li vedono sparire dal catalogo, e i loro agenti che ne dipendevano non partono più.
+Da CR-093 l'app toglie solo sé stessa: un pacchetto che anche un'altra app ha installato resta.
 
 ### 5.4 API
 
