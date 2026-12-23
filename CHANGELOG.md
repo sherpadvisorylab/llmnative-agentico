@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.108.0] - 2026-12-23
+
 ### Added
 
 - CR-093 (#103, runner 2.23): the packages of an app on the runner by their identity, not by the app. `group` on a
