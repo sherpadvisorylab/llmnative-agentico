@@ -343,7 +343,8 @@ function agentRows(t: AgenticoDict, known: Known, state: PackagesState | null): 
     const keys = new Set<string>();
     const rowOf = (subagent: KnownSubagent, group: string, extra: Partial<AgentRow> = {}): AgentRow => {
         const wanted = subagent.package ?? packageName(subagent.id);
-        const pkg = agents.find((item) => item.own && item.name.slice(item.name.indexOf('/') + 1) === wanted);
+        // CR-093: `package` is its name in the app, or its identity `<group>/<name>`.
+        const pkg = agents.find((item) => item.own && (item.name === wanted || item.name.slice(item.name.indexOf('/') + 1) === wanted));
         if (pkg) twins.add(pkg.name);
         // The same orchestrator for two workflows: a row in each.
         const key = keys.has(subagent.id) ? `${subagent.id}@${group}` : subagent.id;

@@ -415,6 +415,18 @@ describe('CR-076: one table and one sheet, the workflows of the app', () => {
         expect(rows.find((row) => row.includes('SEO writer'))).toContain('Not offered');
     });
 
+    it('CR-093: a sub agent and its package with a group of its own (`designers/bmad`) are one row', async () => {
+        const { backend, client } = declared();
+        registerSubagents([{ ...manifest('studio__design_bmad', 'BMAD'), package: 'designers/bmad', group: 'Designers', onlyWhenAnchored: true }]);
+        const bmad: PackageView = { kind: 'agent', name: 'designers/bmad', owner: 'cms', own: true, version: '1.0.1', label: 'BMAD package', description: '', status: 'ready', active: true, writes: false, session: true, commands: [] };
+        const state = await client.get();
+        client.get.mockResolvedValue({ ...state, packages: [...state.packages, bmad] });
+        render(<AgenticoSubagentsSettings />, { wrapper: wrap(backend) });
+        await screen.findByText('BMAD');
+        expect(rowsOf().find((row) => row.includes('BMAD'))).toContain('Chat · from its page');
+        expect(screen.queryByText('BMAD package')).toBeNull();
+    });
+
     it('CR-079: a sub agent of a workflow on GitHub issues is installed where the package of its workflow is', async () => {
         const { backend, client } = declared();
         const own: PackageView = { kind: 'workflow', name: 'cms/acme--delivery', owner: 'cms', own: true, version: '22.0.0', label: 'Software delivery', description: '', status: 'ready', active: true, writes: false, type: 'github-issues', agents: ['runner/github-issues-agent'], triggers };

@@ -4,8 +4,11 @@ import type { RunnerChatModel } from '@llmnative/runner/client';
 
 /** The id of an agent chat: 8 hex characters. */
 export const AGENT_CHAT_ID = /^[a-f0-9]{8}$/;
-/** The name of the package of an agent of the app (without `<app>/`). */
-export const AGENT_CHAT_NAME = /^[a-z][a-z0-9-]{0,62}$/;
+/**
+ * The name of the package of an agent of the app (without `<app>/`), or its identity `<group>/<name>` (CR-093: a package
+ * with a group of its own).
+ */
+export const AGENT_CHAT_NAME = /^(?:[a-z0-9][a-z0-9-]{0,62}\/)?[a-z][a-z0-9-]{0,62}$/;
 
 /** What a person does with an agent chat, as the app is asked (`authorize`). */
 export type AgentChatAction = 'start' | 'send' | 'read' | 'close';
