@@ -39,12 +39,12 @@ export type { McpAccessItems, McpAccessView, McpClientKind, McpKeyInput, McpKeyV
 export { MCP_COMMAND_SEPARATOR, MCP_PROTOCOL_VERSIONS, agentWrites, createMcpEndpoint, type McpEndpoint } from './mcpEndpoint';
 export type { McpCatalog } from '../domain/mcpAccess';
 // CR-054: the packages of the app on its runners (runner 2.7): declared, packed, brought to the runners, switched on per organization.
-export { AGENT_CHATS, PACKAGE_ACTIVATION, PACKAGE_SYNC, PackagesError, WORKFLOW_SYNC, choiceContext, createPackages, notifySecret, type AgenticoPackages } from './packages';
-export type { AgentChatClient, AgentChatMessage, AgentChatRecord, AgentChatStart, AgentChatsMoved } from './packages';
+export { AGENT_CHATS, PACKAGE_ACTIVATION, PACKAGE_SYNC, PROJECT_CONFIGS, PROJECT_NAME, PackagesError, WORKFLOW_SYNC, checkProjectConfig, choiceContext, createPackages, notifySecret, type AgenticoPackages } from './packages';
+export type { AgentChatClient, AgentChatMessage, AgentChatRecord, AgentChatStart, AgentChatsMoved, ProjectConfigRecord } from './packages';
 export { agentChatRoute, readSendBody, type AgentChatPrepared, type AgentChatRequestInfo, type AgentChatsHooks, type AgentChatTurn } from './agentChatRoute';
 export { agentChatFirstMessage, type AgentChatAction, type AgentChatSendBody } from '../domain/agentChat';
 export { digestOf, packPackage, tarOf } from './packing';
 export { mcpPackageId, type McpRemotePackages } from './mcpEndpoint';
 export type { AppWorkflow, AppWorkflows, AppWorkflowView, WorkflowOff } from '../domain/appWorkflows';
-export { activationKey, agentPackageOf, checkPackage, defineAgentPackage, defineGitHubIssuesPackage, defineToolPackage, defineWorkflowPackage, envelopeOf, GITHUB_ISSUES, GITHUB_ISSUES_AGENT, GITHUB_ISSUES_WEBHOOK, isGitHubIssues, MIGRATION_STEPS, isActive, isCron, packageFiles, packageName, packageVersion, PACKAGE_MAX_BYTES, PACKAGE_MAX_FILES } from '../domain/runnerPackages';
-export type { AgentPackage, AgentSkillFiles, AppPackage, GitHubIssuesConnection, GitHubIssuesMigration, GitHubIssuesPackage, GitHubIssuesState, MigrationStep, PackageKind, PackageSyncReport, PackageView, PackagesState, ToolConfigField, ToolPackage, ToolRuntime, WorkflowPackage, WorkflowState, WorkflowTrigger, WebhookFollowed } from '../domain/runnerPackages';
+export { activationKey, agentPackageOf, checkPackage, defineAgentPackage, defineGitHubIssuesPackage, defineToolPackage, defineWorkflowPackage, envelopeOf, GITHUB_ISSUES, GITHUB_ISSUES_AGENT, GITHUB_ISSUES_WEBHOOK, isGitHubIssues, MIGRATION_STEPS, isActive, isCron, needsToolFields, packageFiles, packageName, packageVersion, PACKAGE_MAX_BYTES, PACKAGE_MAX_FILES, TOOL_CONNECTIONS, TOOL_FIELDS_RUNNER, versionAtLeast } from '../domain/runnerPackages';
+export type { AgentPackage, AgentSkillFiles, AppPackage, GitHubIssuesConnection, GitHubIssuesMigration, GitHubIssuesPackage, GitHubIssuesState, MigrationStep, PackageKind, PackageSyncReport, PackageView, PackagesState, ToolConfigField, ToolConnection, ToolPackage, ToolRuntime, WorkflowPackage, WorkflowState, WorkflowTrigger, WebhookFollowed } from '../domain/runnerPackages';

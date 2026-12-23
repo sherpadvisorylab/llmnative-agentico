@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CR-095 (#108, runner 2.24): a tool package declares `approval`, `connections`, `github`, `project` and `display`,
+  checked as the runner does and written in its manifest. A runner before 2.24 does not get such a tool: refused in
+  the sync report (`needs runner 2.24.0`), refused from the sheet. `server.packages(app).projects` (`get`, `set`,
+  `remove`): the configuration of a project on the runner of the organization, in its tenant, checked first (no
+  secrets, `repository` as `owner/name`, 64 KB), kept by Agentico and given again when the organization moves.
+
 ## [0.109.0] - 2026-12-23
 
 ### Added

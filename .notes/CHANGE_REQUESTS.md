@@ -93,6 +93,7 @@
 | [CR-085](https://github.com/sherpadvisorylab/llmnative-agentico/issues/85) | Gli agenti remoti con il modello e l'effort della chat: i modelli del runner, il default del progetto, l'effort nel turno | Media | CR-003, CR-047, CR-061, CR-065, CR-084 | ✅ rilasciata (0.101.0) |
 | [CR-086](https://github.com/sherpadvisorylab/llmnative-agentico/issues/87) | Agenti avviati dalla chat con i parametri dell'app: il menu /, una chat nuova con l'agente scelto, il modello del runner | Media | CR-003, CR-060, CR-061, CR-085 | ✅ rilasciata (0.102.0) |
 | [CR-091](https://github.com/sherpadvisorylab/llmnative-agentico/issues/99) | Le agent chat di un pacchetto come chat standard di Agentico | Alta | CR-084, CR-085, CR-088, CR-089 | ✅ rilasciata (0.107.0) |
+| [CR-095](https://github.com/sherpadvisorylab/llmnative-agentico/issues/108) | Gli strumenti del runner 2.24 e la configurazione dei progetti | Alta | CR-074, CR-093, CR-094, runner #36 (2.24.0) | 🔄 in corso |
 | [CR-094](https://github.com/sherpadvisorylab/llmnative-agentico/issues/106) | Le approvazioni della persona nelle chat d'agente | Alta | CR-008, CR-091, CR-092, runner #36 (2.24.0) | ✅ rilasciata (0.109.0) |
 | [CR-093](https://github.com/sherpadvisorylab/llmnative-agentico/issues/103) | Le risorse dell'app sul runner per identità, non per app | Alta | CR-078, runner #33 (2.23.0) | ✅ rilasciata (0.108.0, 0.108.1) |
 | [CR-092](https://github.com/sherpadvisorylab/llmnative-agentico/issues/101) | Il turno di una agent chat non si ferma se il browser si scollega | Alta | CR-091 | ✅ rilasciata (0.107.1) |
@@ -100,6 +101,28 @@
 | [CR-087](https://github.com/sherpadvisorylab/llmnative-agentico/issues/89) | Il nome della memoria nei Progetti come nella scheda Memoria: solo il namespace | Bassa | CR-047, framework CR-173 | ✅ rilasciata (0.105.0) |
 | [CR-088](https://github.com/sherpadvisorylab/llmnative-agentico/issues/90) | Uscire dalle domande: rispondere a parole proprie dal campo di testo | Media | CR-004, CR-005 | ✅ rilasciata (0.103.0) |
 | [CR-089](https://github.com/sherpadvisorylab/llmnative-agentico/issues/92) | Il modello scelto resta con la chat; "Skip" accanto a Next nelle domande | Media | CR-065, CR-085, CR-088, framework CR-172 | ✅ rilasciata (0.104.0) |
+
+---
+
+## CR-095 — Gli strumenti del runner 2.24 e la configurazione dei progetti
+
+**Stato:** 🔄 in corso · Issue #108 · dipende da runner #36 (2.24.0)
+**Origine:** gli strumenti dell'orchestratore di Playbook sul runner (#96, passo 4; decisione del 23/12/2026: prima
+questa CR, poi Playbook).
+
+- `ToolPackage`: `approval`, `connections`, `github`, `project`, `display`, controllati come il runner (stessi
+  messaggi) e scritti nel manifest.
+- Un runner prima della 2.24 li ignorerebbe e farebbe girare il tool senza approvazione o senza token: Agentico ne
+  legge la versione (`platform.status()`) e non lo installa (`refused` nella sync, `409 refused` dalla scheda).
+- `packages(app).projects` (`get`, `set`, `remove`): la configurazione di un progetto sul runner del background
+  dell'organizzazione, con la chiave del suo tenant (`packages:tenant`). Nel testo della issue era la chiave di
+  piattaforma con `X-Runner-Tenant`: la chiave del tenant è quella che il runner chiede per questa route e non
+  può toccare un altro tenant.
+- Controllata prima del runner: nessun campo con nome da segreto a qualunque profondità (anche `secretName`: il
+  nome del secret del deploy va in un campo come `variable`), `repository` `owner/name`, 64 KB.
+- Una copia in `agentico_project_configs`, riscritta sul runner nuovo quando l'organizzazione si sposta (`moved`).
+- Nei log solo il nome del progetto.
+- Test: `tests/server/packages.test.ts` (CR-095).
 
 ---
 

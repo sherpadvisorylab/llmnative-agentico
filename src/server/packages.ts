@@ -5,10 +5,10 @@
 // it says otherwise); Agentico keeps its choices and gives the runner a copy, which the runner enforces. A package runs
 // on the runner of the organization, and its outcome is an `AgentRun` like any other.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { RunnerClient, RunnerError, type RunnerAgentChatFile, type RunnerAgentChatFiles, type RunnerAgentChatOptions, type RunnerChatEvent, type RunnerChatModel, type RunnerPackage, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord } from '@llmnative/runner/client';
+import { RunnerClient, RunnerError, type RunnerProjectConfig, type RunnerAgentChatFile, type RunnerAgentChatFiles, type RunnerAgentChatOptions, type RunnerChatEvent, type RunnerChatModel, type RunnerPackage, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord } from '@llmnative/runner/client';
 import { isRunSettled, type AgentRun, type AgentRunRequest, type AgentRunStatus, type AgentWrite } from '../domain/agentRun';
 import {
-    activationKey, checkPackage, groupOf, identityOf, nameIn, GITHUB_ISSUES, GITHUB_ISSUES_AGENT, GITHUB_ISSUES_TRIGGERS, GITHUB_ISSUES_WEBHOOK, isActive, isGitHubIssues, MIGRATION_STEPS, PACKAGE_MAX_BYTES, toolLabel,
+    activationKey, checkPackage, groupOf, needsToolFields, TOOL_FIELDS_RUNNER, versionAtLeast, identityOf, nameIn, GITHUB_ISSUES, GITHUB_ISSUES_AGENT, GITHUB_ISSUES_TRIGGERS, GITHUB_ISSUES_WEBHOOK, isActive, isGitHubIssues, MIGRATION_STEPS, PACKAGE_MAX_BYTES, toolLabel,
     type AppPackage, type GitHubIssuesConnection, type GitHubIssuesMigration, type GitHubIssuesPackage, type GitHubIssuesState, type MigrationStep, type PackageKind,
     type PackageSyncReport, type PackageView, type PackagesState, type WebhookFollowed, type WorkflowRulesPatch, type WorkflowState,
 } from '../domain/runnerPackages';
@@ -28,6 +28,44 @@ export const PACKAGE_ACTIVATION = 'agentico_package_activation';
 export const PACKAGE_SYNC = 'agentico_package_sync';
 /** CR-084: the agent chats of the organizations (id: `<app>_<namespace>_<chat>`): on which runner, with which agent. */
 export const AGENT_CHATS = 'agentico_agent_chats';
+/**
+ * CR-095: the configurations of the projects an app pushed to the runner of an organization (id:
+ * `<app>_<namespace>_<project, base64url>`): written again on its runner when it moves. Never a secret.
+ */
+export const PROJECT_CONFIGS = 'agentico_project_configs';
+
+/** CR-095: the configuration of a project as Agentico keeps it. */
+export interface ProjectConfigRecord {
+    id: string;
+    app: string;
+    namespace: string;
+    project: string;
+    config: RunnerProjectConfig;
+    at: string;
+}
+
+/** CR-095: a project as the runner names it (a site, a repository). */
+export const PROJECT_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
+const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/;
+const SECRET_FIELD = /secret|token|password|private_?key|api_?key|credential/i;
+const PROJECT_CONFIG_MAX_BYTES = 64 * 1024;
+
+/** CR-095: what the runner would refuse in the configuration of a project, said before it goes (none: it goes). */
+export function checkProjectConfig(config: unknown): string[] {
+    if (!config || typeof config !== 'object' || Array.isArray(config)) return ['an object'];
+    const problems: string[] = [];
+    const given = config as RunnerProjectConfig;
+    if (given.repository !== undefined && (typeof given.repository !== 'string' || !REPOSITORY.test(given.repository))) problems.push('repository must be owner/name');
+    const secrets = (value: unknown, path = ''): string[] => {
+        if (Array.isArray(value)) return value.flatMap((item, index) => secrets(item, `${path}/${index}`));
+        if (!value || typeof value !== 'object') return [];
+        return Object.entries(value as Record<string, unknown>).flatMap(([name, item]) => [...(SECRET_FIELD.test(name) ? [`${path}/${name}`] : []), ...secrets(item, `${path}/${name}`)]);
+    };
+    const found = secrets(given);
+    if (found.length) problems.push(`no secrets in the configuration of a project: ${found.join(', ')}`);
+    if (Buffer.byteLength(JSON.stringify(given), 'utf8') > PROJECT_CONFIG_MAX_BYTES) problems.push(`at most ${PROJECT_CONFIG_MAX_BYTES / 1024} KB`);
+    return problems;
+}
 
 /** CR-084: an agent chat as Agentico keeps it: never what it says, never a secret. */
 export interface AgentChatRecord {
@@ -434,6 +472,8 @@ export function createPackages(deps: {
             if (!runner.packages || !runner.registerPackage || !runner.removePackage) throw new Error('runner-too-old');
             const all = await runner.packages();
             const there = all.filter((item) => item.owner === app);
+            // CR-095: a tool with the fields of runner 2.24 would run without them on one before: not installed there.
+            const tooOld = mine.some((item) => needsToolFields(item.pkg)) ? await olderThanToolFields(runner) : undefined;
             const out = await keptOut(runnerId, mine);
             const isOut = (kind: PackageKind, name: string) => !!out[activationKey(kind, name)];
             const left = mine.filter((item) => isOut(item.pkg.kind, item.fullName)).map((item) => item.fullName);
@@ -444,6 +484,10 @@ export function createPackages(deps: {
                 if (isOut(item.pkg.kind, item.fullName)) continue;
                 const tenant = item.tenant && tenantRegistry(runner) ? item.tenant : undefined;
                 const present = there.find((pkg) => pkg.kind === item.pkg.kind && pkg.name === item.fullName && pkg.tenant === tenant);
+                if (tooOld && needsToolFields(item.pkg)) {
+                    report.refused.push({ name: item.fullName, problems: [tooOld] });
+                    continue;
+                }
                 if (present?.digest === item.digest) {
                     kept.add(placeOf(present));
                     report.unchanged.push(item.fullName);
@@ -482,6 +526,13 @@ export function createPackages(deps: {
         // What the organizations on it switched on, given again (a package new on the runner is on for them by default).
         if (!report.error) await pushAll(runnerId);
         return report;
+    }
+
+    /** CR-095: why a runner cannot take the tools of runner 2.24 (its release before it), or undefined when it can. */
+    async function olderThanToolFields(runner: RunnerConnection): Promise<string | undefined> {
+        const version = await runner.platform.status().then((status) => status.version, () => undefined);
+        if (version && versionAtLeast(version, TOOL_FIELDS_RUNNER)) return undefined;
+        return `needs runner ${TOOL_FIELDS_RUNNER}${version ? ` (this one is ${version})` : ''}`;
     }
 
     /** What every organization on a runner switched on, given to it again. */
@@ -547,6 +598,8 @@ export function createPackages(deps: {
                 continue;
             }
             if (items.some((one) => samePackage(one, ref) && one.digest === item.digest)) continue;
+            const tooOld = needsToolFields(item.pkg) ? await olderThanToolFields(runner) : undefined;
+            if (tooOld) throw new PackagesError('conflict', 'refused', { package: item.fullName, problems: [tooOld] });
             await registerOn(runner, item).catch((failure: unknown) => {
                 if (failure instanceof RunnerError && (failure.status === 422 || failure.code === 'newer-installed')) throw new PackagesError('conflict', 'refused', { package: item.fullName, problems: failure.problems ?? [failure.code] });
                 throw failure;
@@ -874,6 +927,8 @@ export function createPackages(deps: {
         /** CR-074: what the organization switched on, given to the runners it was just put on. */
         async moved(namespace: string): Promise<void> {
             await push(namespace).catch((failure: unknown) => log('packages not given to the runner', { namespace, error: String(failure) }));
+            // CR-095: the configurations of its projects, on its runner of now.
+            await projectsAgain(namespace).catch((failure: unknown) => log('project configs not given to the runner', { app, namespace, error: String(failure) }));
             // CR-084: the agent chats left on the runner of before: the app closes them (with their work, when there is some).
             await agentChatsLeft(namespace).catch((failure: unknown) => log('agent chats moved not told', { namespace, error: String(failure) }));
         },
@@ -1338,6 +1393,39 @@ export function createPackages(deps: {
          * runner of the background work of the organization with its key, as the organization (no person): the app
          * decides who sees it. Never a route for the browser.
          */
+        /**
+         * CR-095 (runner 2.24): the configuration of the projects of an organization on its runner, for the tools that ask
+         * for it (`project: true`): what they work with besides the repository. Checked here as the runner does (never a
+         * secret); a copy kept, written again on the runner the organization moves to. Never on the log.
+         */
+        projects: {
+            /** Its configuration on the runner; null when the app gave none. */
+            async get(namespace: string, project: string): Promise<RunnerProjectConfig | null> {
+                checkedProject(project);
+                return onProjects(namespace, (runner) => runner.project!(project).catch((failure: unknown) => {
+                    if (failure instanceof RunnerError && failure.code === 'no-project') return null;
+                    throw failure;
+                }));
+            },
+            /** Replaces it (the runner and the copy); refused before the runner when the runner would refuse it. */
+            async set(namespace: string, project: string, config: RunnerProjectConfig): Promise<RunnerProjectConfig> {
+                checkedProject(project);
+                const problems = checkProjectConfig(config);
+                if (problems.length) throw new PackagesError('invalid', 'invalid', { problems });
+                const saved = await onProjects(namespace, (runner) => runner.setProject!(project, config));
+                await records.put<ProjectConfigRecord>(PROJECT_CONFIGS, { id: projectKey(namespace, project), app, namespace, project, config: saved, at: now().toISOString() });
+                log('project config given', { app, namespace, project });
+                return saved;
+            },
+            /** Takes it away (the runner and the copy); false when the runner had none. */
+            async remove(namespace: string, project: string): Promise<boolean> {
+                checkedProject(project);
+                const removed = await onProjects(namespace, (runner) => runner.removeProject!(project));
+                await records.delete(PROJECT_CONFIGS, projectKey(namespace, project));
+                log('project config removed', { app, namespace, project, removed });
+                return removed;
+            },
+        },
         agentChats: {
             /** Starts one (or opens the one there again: `resumed`); its package installed on the runner when missing. */
             async start(namespace: string, given: AgentChatStart): Promise<{ id: string; resumed?: true; runnerId: string }> {
@@ -1507,6 +1595,35 @@ export function createPackages(deps: {
             log('agent chats moved told', { app, namespace, from, chats: chats.length });
         }
     }
+
+    const projectKey = (namespace: string, project: string) => `${app}_${namespace}_${Buffer.from(project, 'utf8').toString('base64url')}`;
+    /** CR-095: the configuration of a project on the runner of the organization, with the key of its tenant. */
+    async function onProjects<T>(namespace: string, work: (runner: RunnerConnection) => Promise<T>): Promise<T> {
+        return withTenant(namespace, async (runner) => {
+            if (!runner.project || !runner.setProject || !runner.removeProject) throw new PackagesError('conflict', 'runner-too-old');
+            try {
+                return await work(runner);
+            } catch (failure) {
+                // A runner before 2.24 has no such route: its 404 is not that of a project without configuration.
+                if (failure instanceof RunnerError && failure.status === 404 && failure.code !== 'no-project') throw new PackagesError('conflict', 'runner-too-old');
+                if (failure instanceof RunnerError && failure.status === 400) throw new PackagesError('invalid', 'invalid', { problems: failure.problems ?? [failure.code] });
+                throw failure;
+            }
+        });
+    }
+    /** CR-095: the configurations kept of an organization, written again on its runner (after a move). */
+    async function projectsAgain(namespace: string): Promise<void> {
+        const kept = (await records.list<ProjectConfigRecord>(PROJECT_CONFIGS)).filter((item) => item.app === app && item.namespace === namespace);
+        if (!kept.length) return;
+        await onProjects(namespace, async (runner) => {
+            for (const item of kept) await runner.setProject!(item.project, item.config);
+        });
+        log('project configs given again', { app, namespace, projects: kept.length });
+    }
+    const checkedProject = (project: string) => {
+        if (!PROJECT_NAME.test(project)) throw new PackagesError('invalid', 'invalid project');
+        return project;
+    };
 
     async function choicesOf(namespace: string): Promise<Record<string, boolean>> {
         return (await records.get<ActivationRecord>(PACKAGE_ACTIVATION, namespace))?.choices ?? {};

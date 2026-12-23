@@ -3,7 +3,7 @@
 // state. CR-031: with the names of the organization the platform key is paired for the app (runner 2.0) and the
 // tenant is the organization, shared with the other apps of the suite; before, it was paired with the project and
 // owned `<project>` and `<project>-…` (runner 1.2).
-import { RunnerClient, RunnerError, type RunnerActivePackages, type RunnerConnectionName, type RunnerConnectionView, type RunnerKey, type RunnerLimits, type RunnerLimitsPatch, type RunnerPackage, type RunnerPackageKind, type RunnerPairingPoll, type RunnerPairingRequest, type RunnerPermission, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord, type RunnerRunRequest, type RunnerStatus, type RunnerTenant, type RunnerToolConfigView, type RunnerWorkflowLaunch, type RunnerWorkflowRules, type RunnerWorkflowRulesPatch, type RunnerWorkflowTriggerView, type RunnerWorkflowView } from '@llmnative/runner/client';
+import { RunnerClient, RunnerError, type RunnerActivePackages, type RunnerConnectionName, type RunnerConnectionView, type RunnerKey, type RunnerLimits, type RunnerLimitsPatch, type RunnerPackage, type RunnerPackageKind, type RunnerPairingPoll, type RunnerPairingRequest, type RunnerPermission, type RunnerProjectConfig, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord, type RunnerRunRequest, type RunnerStatus, type RunnerTenant, type RunnerToolConfigView, type RunnerWorkflowLaunch, type RunnerWorkflowRules, type RunnerWorkflowRulesPatch, type RunnerWorkflowTriggerView, type RunnerWorkflowView } from '@llmnative/runner/client';
 import { checkCoolify, CoolifyError, installOverSsh, updateOnCoolify, type InstallProgress, type SshTarget } from '@llmnative/runner/setup';
 import type { AgenticoRecords, AgenticoSecrets } from './ports';
 
@@ -118,6 +118,10 @@ export interface RunnerConnection {
     /** CR-093: the same connection for a tenant (the key of the platform with `X-Runner-Tenant`). */
     as?(scope: { tenant?: string; user?: string }): RunnerConnection;
     tenantPackages?(): Promise<RunnerActivePackages>;
+    /** CR-095 (runner 2.24): the configuration of a project of the tenant of the key, as the app pushed it. */
+    project?(project: string): Promise<RunnerProjectConfig>;
+    setProject?(project: string, config: RunnerProjectConfig): Promise<RunnerProjectConfig>;
+    removeProject?(project: string): Promise<boolean>;
     setTenantPackages?(active: RunnerActivePackages): Promise<RunnerActivePackages>;
     toolConfig?(name: string): Promise<RunnerToolConfigView>;
     setToolConfig?(name: string, values: Record<string, string | null>): Promise<RunnerToolConfigView>;

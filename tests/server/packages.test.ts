@@ -7,7 +7,7 @@ import { gunzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import { RunnerError, type RunnerChatEvent, type RunnerPackage, type RunnerPackageKind, type RunnerRun, type RunnerRunEvent, type RunnerRunRecord, type RunnerRunRequest } from '@llmnative/runner/client';
 import {
-    agentPackageOf, checkPackage, defineAgentPackage, createAgenticoServer, defineGitHubIssuesPackage, isActive, defineToolPackage, defineWorkflowPackage, memoryStores, packPackage, packageFiles, packageVersion,
+    agentPackageOf, checkPackage, checkProjectConfig, needsToolFields, versionAtLeast, defineAgentPackage, createAgenticoServer, defineGitHubIssuesPackage, isActive, defineToolPackage, defineWorkflowPackage, memoryStores, packPackage, packageFiles, packageVersion,
     type AgentPackage, type AgentSpec, type AgenticoIdentity, type AppPackage, type RunnerConnection, type AppWorkflow, type AppWorkflows,
 } from '../../src/server';
 import { choiceContext } from '../../src/server/packages';
@@ -90,6 +90,10 @@ function fakeRunner() {
     let since2_8 = true;
     // CR-093: a runner 2.23 keeps the copies of the tenants (`as({ tenant })`); off, as one before.
     let since2_23 = false;
+    // CR-095 (runner 2.24): its release, and the configurations of the projects of each tenant (`<tenant>/<project>`).
+    let release = '2.7.0';
+    let since2_24 = false;
+    const projects = new Map<string, Record<string, unknown>>();
     let made = 0;
     const emit = (runId: string, event: Record<string, unknown>) => {
         const item = background.get(runId)!;
@@ -145,7 +149,7 @@ function fakeRunner() {
             async requestPairing() { throw new Error('not here'); },
             async pollPairing() { throw new Error('not here'); },
             platform: {
-                async status() { return { version: '2.7.0' } as never; },
+                async status() { return { version: release } as never; },
                 async tenants() { return tenants; },
                 async createTenant(id, options) {
                     tenants.push({ id, name: options?.name ?? id, createdAt: '' });
@@ -230,6 +234,25 @@ function fakeRunner() {
                 return given;
             },
             async setNotify(set) { notify.push(set); return { url: set.url }; },
+            // CR-095: before 2.24 the route is not there (a 404 of the router, not `no-project`).
+            async project(project: string) {
+                const tenant = tenantCall(key);
+                if (!since2_24) throw new RunnerError(404, 'not found');
+                const config = projects.get(`${tenant}/${project}`);
+                if (!config) throw new RunnerError(404, 'no-project');
+                return config;
+            },
+            async setProject(project: string, config: Record<string, unknown>) {
+                const tenant = tenantCall(key);
+                if (!since2_24) throw new RunnerError(404, 'not found');
+                projects.set(`${tenant}/${project}`, config);
+                return config;
+            },
+            async removeProject(project: string) {
+                const tenant = tenantCall(key);
+                if (!since2_24) throw new RunnerError(404, 'not found');
+                return projects.delete(`${tenant}/${project}`);
+            },
             async tenantWorkflow(name) {
                 const tenant = tenantCall(key);
                 const item = packages.get(`workflow:${name}`);
@@ -387,7 +410,7 @@ function fakeRunner() {
             },
         };
     };
-    return { connections, connectionHooks, githubEvents, contract, rules, engineConfig, refuseConfig: (value: boolean) => { refusedConfig = value; }, connection, packages, active, configs, runs, old, background, drive, decisions, sessionsDeleted, notify, schedules, applies, before2_8: () => { since2_8 = false; }, tenantCopies: () => { since2_23 = true; }, refuseWorkflows: () => { incomplete = true; } };
+    return { connections, connectionHooks, githubEvents, contract, rules, engineConfig, refuseConfig: (value: boolean) => { refusedConfig = value; }, connection, packages, active, configs, runs, old, background, drive, decisions, sessionsDeleted, notify, schedules, applies, before2_8: () => { since2_8 = false; }, tenantCopies: () => { since2_23 = true; }, refuseWorkflows: () => { incomplete = true; }, projects, release2_24: () => { since2_24 = true; release = '2.24.0'; } };
 }
 
 /** The files of a package archive: gunzip, then the headers of the tar. */
@@ -2133,5 +2156,92 @@ describe('CR-084: the agents of the sessions and their agent chats (runner 2.21.
         expect(await agentChats.list('acme')).toEqual([]);
         // A new one opens on the runner of now.
         expect((await agentChats.start('acme', { id: 'b1b2c3d4', agent: 'designer' } as never)).runnerId).toBe(ids.two);
+    });
+});
+
+describe('CR-095: the tools of runner 2.24 and the configuration of the projects', () => {
+    /** A tool of the chats of a project: it writes on GitHub after the person approves, with the project and a card. */
+    const openCr = (extra: Partial<Parameters<typeof defineToolPackage>[0]> = {}) => defineToolPackage({
+        name: 'open_cr', version: '1.0.0', description: 'Opens a CR.', runtime: 'node24', command: ['node', 'bin/tool.mjs'],
+        inputSchema: { type: 'object', properties: { title: { type: 'string' } } }, outputSchema: { type: 'object' },
+        effect: 'write', network: ['api.github.com'], approval: 'person', connections: ['github', 'memory'], github: { issues: 'write' }, project: true, display: 'card',
+        files: { 'bin/tool.mjs': '' }, ...extra,
+    });
+
+    it('declared and checked as the runner does, with its words; written in the manifest', () => {
+        expect(checkPackage(openCr())).toEqual([]);
+        const manifest = JSON.parse(String(packageFiles(openCr())[0]!.data));
+        expect(manifest).toMatchObject({ approval: 'person', connections: ['github', 'memory'], github: { issues: 'write' }, project: true, display: 'card' });
+        expect(JSON.parse(String(packageFiles(sitemap())[0]!.data))).not.toHaveProperty('approval');
+        expect(checkPackage(openCr({ effect: 'read' }))).toEqual(['open_cr: approval is for a tool that writes (effect "write")']);
+        expect(checkPackage(openCr({ network: [] }))).toEqual(['open_cr: a tool with connections needs network (the hosts it reaches)']);
+        expect(checkPackage(openCr({ connections: ['memory'] }))).toEqual(['open_cr: github is for a tool with the connection github']);
+        expect(checkPackage(openCr({ github: undefined }))).toEqual(['open_cr: a tool with the connection github needs github (the permissions of its token)']);
+        expect(checkPackage(openCr({ github: { issues: 'admin' as never } }))).toEqual(['open_cr: github must name its permissions, each "read" or "write"']);
+        expect(checkPackage(openCr({ connections: ['github', 'slack' as never] }))).toEqual(['open_cr: connections must be a list of github, memory']);
+        expect(checkPackage(openCr({ approval: 'admin' as never, project: false as never, display: 'page' as never }))).toEqual(['open_cr: approval must be "person"', 'open_cr: project must be true', 'open_cr: display must be "card"']);
+        expect(needsToolFields(openCr())).toBe(true);
+        expect(needsToolFields(sitemap())).toBe(false);
+        expect([versionAtLeast('2.24.0', '2.24.0'), versionAtLeast('2.30.1-rc.1', '2.24.0'), versionAtLeast('2.23.9', '2.24.0'), versionAtLeast('10.0.0', '2.24.0'), versionAtLeast('x', '2.24.0')]).toEqual([true, true, false, true, false]);
+    });
+
+    it('a runner before 2.24 does not get them: refused in the report, the others installed; one of 2.24 gets them', async () => {
+        const runner = fakeRunner();
+        const cms = serverOf('cms', runner, { packages: [sitemap(), openCr()] });
+        await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+        const report = (await cms.server.packages('cms').syncAll())[0]!;
+        expect(report.refused).toEqual([{ name: 'cms/open_cr', problems: ['needs runner 2.24.0 (this one is 2.7.0)'] }]);
+        expect(runner.packages.has('tool:cms/read_sitemap')).toBe(true);
+        expect(runner.packages.has('tool:cms/open_cr')).toBe(false);
+
+        runner.release2_24();
+        const again = (await cms.server.packages('cms').syncAll())[0]!;
+        expect(again.created).toEqual(['cms/open_cr']);
+        expect(again.refused).toEqual([]);
+        expect(runner.packages.get('tool:cms/open_cr')!.manifest).toMatchObject({ approval: 'person', connections: ['github', 'memory'], project: true });
+    });
+
+    it('the configuration of a project: on the runner of the organization, in its tenant; checked first; kept, and given again after a move', async () => {
+        const main = fakeRunner();
+        const next = fakeRunner();
+        const both = { ...main, connection: ((url: string, key?: string) => (url.includes('runner2') ? next : main).connection(url, key as never)) as typeof main.connection };
+        const cms = serverOf('cms', both, { packages: [sitemap()] });
+        const { json: { runner: first } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+        const { json: { runner: second } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner2.test', code: 'Z' });
+        for (const { id } of [first, second]) await cms.stores.records.put('agentico_runners', { ...(await cms.stores.records.get<{ id: string }>('agentico_runners', id))!, owners: ['acme'] });
+        await cms.server.fleet('cms').assign('acme', first.id);
+        const projects = cms.server.packages('cms').projects;
+
+        // A runner before 2.24: said, nothing kept.
+        await expect(projects.set('acme', 'shop', { repository: 'acme/shop' })).rejects.toMatchObject({ code: 'conflict', message: 'runner-too-old' });
+        expect(await cms.stores.records.list('agentico_project_configs')).toEqual([]);
+
+        main.release2_24();
+        next.release2_24();
+        const config = { repository: 'acme/shop', branches: { main: 'main' }, deploy: { secret_name: 'DEPLOY_KEY' } };
+        // A field named as a secret, a repository that is not one, too big: refused here, before the runner.
+        await expect(projects.set('acme', 'shop', config)).rejects.toMatchObject({ code: 'invalid', extra: { problems: ['no secrets in the configuration of a project: /deploy/secret_name'] } });
+        await expect(projects.set('acme', 'shop', { repository: 'shop' })).rejects.toMatchObject({ extra: { problems: ['repository must be owner/name'] } });
+        await expect(projects.set('acme', 'shop', { notes: 'x'.repeat(70_000) })).rejects.toMatchObject({ extra: { problems: ['at most 64 KB'] } });
+        await expect(projects.set('acme', '../shop', { repository: 'acme/shop' })).rejects.toMatchObject({ code: 'invalid', message: 'invalid project' });
+        expect(main.projects.size).toBe(0);
+
+        const good = { repository: 'acme/shop', branches: { main: 'main' }, deploy: { variable: 'DEPLOY' } };
+        expect(await projects.set('acme', 'shop', good)).toEqual(good);
+        expect(main.projects.get('acme/shop')).toEqual(good);
+        expect(await projects.get('acme', 'shop')).toEqual(good);
+        expect(await projects.get('acme', 'blog')).toBeNull();
+        // Never on the log: the name of the project only.
+        expect(cms.lines.join('\n')).not.toContain('DEPLOY');
+        expect(cms.lines.some((line) => line.includes('project config given') && line.includes('"project":"shop"'))).toBe(true);
+
+        // The organization moves: its configurations go to its runner of now.
+        expect((await cms.call(cms.admin, 'PUT', '/organization', { background: { runnerId: second.id } })).status).toBe(200);
+        expect(next.projects.get('acme/shop')).toEqual(good);
+
+        expect(await projects.remove('acme', 'shop')).toBe(true);
+        expect(next.projects.has('acme/shop')).toBe(false);
+        expect(await cms.stores.records.list('agentico_project_configs')).toEqual([]);
+        expect(checkProjectConfig([])).toEqual(['an object']);
     });
 });
