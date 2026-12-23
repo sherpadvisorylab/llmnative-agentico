@@ -1760,6 +1760,9 @@ describe('CR-084: the agents of the sessions and their agent chats (runner 2.21.
         let release = () => undefined as void;
         const hold = () => { gate = new Promise<void>((resolve) => { release = () => { gate = undefined; resolve(); }; }); };
         const signals: AbortSignal[] = [];
+        // CR-094: the events of the next turns, as written, when given; what `approve` answers.
+        let script: RunnerChatEvent[] | undefined;
+        let answers = true;
         const connect = (target: { url: string; key: string; headers: Record<string, string> }) => {
             const note = (op: string, id: string, input?: unknown) => calls.push({ ...target, op, id, ...(input !== undefined ? { input } : {}) });
             return {
@@ -1772,6 +1775,10 @@ describe('CR-084: the agents of the sessions and their agent chats (runner 2.21.
                 async *send(id: string, message: unknown, signal?: AbortSignal): AsyncGenerator<RunnerChatEvent> {
                     note('send', id, message);
                     if (signal) signals.push(signal);
+                    if (script) {
+                        for (const event of script) yield event;
+                        return;
+                    }
                     yield { type: 'text', text: 'Which repository?' };
                     if (gate) {
                         await Promise.race([gate, new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true }))]);
@@ -1784,9 +1791,15 @@ describe('CR-084: the agents of the sessions and their agent chats (runner 2.21.
                 async files(id: string) { note('files', id); return { files: [{ path: 'workflow.yaml', status: 'new' as const, bytes: 4 }], cut: false, live: true }; },
                 async file(id: string, path: string) { note('file', id, path); return { path, status: 'new' as const, content: 'name' }; },
                 async close(id: string, options?: { forget?: boolean }) { note('close', id, options ?? {}); return true; },
+                async approve(id: string, call: string, decision: unknown) { note('approve', id, { call, decision }); return answers; },
             };
         };
-        return { calls, refusals, connect: connect as never, hold, release: () => release(), signals };
+        return {
+            calls, refusals, connect: connect as never, hold, release: () => release(), signals,
+            script: (events: RunnerChatEvent[]) => { script = events; }, answering: (value: boolean) => { answers = value; },
+            /** A runner before 2.24: no approvals. */
+            old: ((target: { url: string; key: string; headers: Record<string, string> }) => { const client: Partial<ReturnType<typeof connect>> = connect(target); delete client.approve; return client; }) as never,
+        };
     }
 
     it('a skill is a folder of files, the files of the folder of the skills beside them; what is wrong is said first', () => {
@@ -1970,6 +1983,81 @@ describe('CR-084: the agents of the sessions and their agent chats (runner 2.21.
         expect((await cms.call(cms.member, 'POST', `${path}/messages`, { text: 'Go on' })).status).toBe(200);
         expect(asked.map((item) => item.agent)).toEqual(['designers/designer', 'designers/designer']);
         expect((await cms.call(cms.member, 'POST', '/agents/-/agent-chats/b1b2c3d4/messages', { text: 'x', start: { agent: 'Designers/x/y', params: {} } })).json).toEqual({ error: 'invalid agent' });
+    });
+
+    it('CR-094: a call waiting for a person: decided by the person of the session as the app lets them; each turn told how it ended', async () => {
+        const runner = fakeRunner();
+        const chats = fakeChats();
+        const asked: Array<Record<string, unknown>> = [];
+        const turns: Array<Record<string, unknown>> = [];
+        let approve = true;
+        const hooks = {
+            authorize: (input: Record<string, unknown>) => { asked.push(input); return input.action !== 'approve' || approve; },
+            onTurn: (turn: Record<string, unknown>) => { turns.push(turn); },
+        };
+        const cms = serverOf('cms', runner, { packages: [designer()] }, memoryStores(), { connectAgentChats: chats.connect, agentChats: hooks as never });
+        const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+        await cms.server.fleet('cms').assign('acme', entry.id);
+        const path = '/agents/-/agent-chats/a1b2c3d4';
+        const input = { title: 'Login broken', body: 'secret-body-of-the-issue' };
+        chats.script([
+            { type: 'approval', id: 'c1', tool: 'create_issue', input, until: '2026-12-23T10:14:00.000Z' },
+            { type: 'approval-decided', id: 'c1', approved: true, by: { id: 'ana' } },
+            { type: 'tool-result', id: 'c1', tool: 'create_issue', output: { number: 7 } },
+            { type: 'approval', id: 'c2', tool: 'close_issue', input: { number: 3 }, until: '2026-12-23T10:14:00.000Z' },
+            { type: 'approval-decided', id: 'c2', approved: false, reason: 'not now' },
+            { type: 'approval', id: 'c3', tool: 'close_issue', input: { number: 4 }, until: '2026-12-23T10:14:00.000Z' },
+            { type: 'approval-decided', id: 'c3', approved: false, expired: true },
+            { type: 'text', text: 'Done.' },
+        ] as RunnerChatEvent[]);
+
+        // Who wrote the message goes with it, from the session.
+        expect((await cms.call(cms.member, 'POST', `${path}/messages`, { text: 'Open the issue', start: { agent: 'designer', params: {} } })).status).toBe(200);
+        expect(chats.calls.find((item) => item.op === 'send')!.input).toMatchObject({ by: { id: 'ana' } });
+        expect(turns[0]).toMatchObject({
+            reply: 'Done.',
+            approvals: [{ id: 'c1', tool: 'create_issue', approved: true, by: { id: 'ana' } }, { id: 'c2', tool: 'close_issue', approved: false, reason: 'not now' }, { id: 'c3', approved: false, expired: true }],
+            toolResults: [{ id: 'c1', tool: 'create_issue', output: { number: 7 } }],
+        });
+        expect(cms.lines.find((line) => line.includes('agent chat turn'))).toMatch(/"approvals":3,"approved":1/);
+        // The input of a call is never on the log.
+        expect(cms.lines.join('\n')).not.toContain('secret-body-of-the-issue');
+
+        // The decision: who decides is the session, never the body; the other input and the reason go as given.
+        const decided = await cms.call(cms.member, 'POST', `${path}/approvals/c9`, { approved: true, by: { id: 'mallory' }, input: { title: 'Login broken (fixed)' } });
+        expect(decided.json).toEqual({ answered: true });
+        expect(asked.at(-1)).toMatchObject({ action: 'approve', agent: 'designer', user: { id: 'ana' } });
+        expect(chats.calls.at(-1)).toMatchObject({ op: 'approve', id: 'a1b2c3d4', input: { call: 'c9', decision: { approved: true, by: { id: 'ana' }, input: { title: 'Login broken (fixed)' } } } });
+        expect(cms.lines.at(-1)).toContain('agent chat approval');
+        expect(cms.lines.at(-1)).not.toContain('fixed');
+        chats.answering(false);
+        expect((await cms.call(cms.member, 'POST', `${path}/approvals/c9`, { approved: false, reason: '  not now  ' })).json).toEqual({ answered: false });
+        expect(chats.calls.at(-1)!.input).toEqual({ call: 'c9', decision: { approved: false, reason: 'not now', by: { id: 'ana' } } });
+
+        // What the body may carry, checked; not allowed by the app: refused, nothing reaches the runner.
+        const before = chats.calls.length;
+        expect((await cms.call(cms.member, 'POST', `${path}/approvals/c9`, { approved: 'yes' })).json).toEqual({ error: 'invalid approval' });
+        expect((await cms.call(cms.member, 'POST', `${path}/approvals/c9`, { approved: true, input: [1] })).json).toEqual({ error: 'invalid input' });
+        expect((await cms.call(cms.member, 'POST', `${path}/approvals/c9`, { approved: false, reason: 'x'.repeat(1001) })).json).toEqual({ error: 'invalid reason' });
+        approve = false;
+        expect((await cms.call(cms.member, 'POST', `${path}/approvals/c9`, { approved: true })).status).toBe(403);
+        approve = true;
+        expect((await cms.call(cms.member, 'POST', '/agents/-/agent-chats/e5f6a7b8/approvals/c9', { approved: true })).status).toBe(404);
+        expect(chats.calls.length).toBe(before);
+    });
+
+    it('CR-094: a runner before 2.24 has no approvals: said, not failed', async () => {
+        const runner = fakeRunner();
+        const chats = fakeChats();
+        const hooks = { authorize: () => true };
+        const cms = serverOf('cms', runner, { packages: [designer()] }, memoryStores(), { connectAgentChats: chats.old, agentChats: hooks as never });
+        const { json: { runner: entry } } = await cms.call(cms.platform, 'POST', '/runners', { url: 'https://runner.test', code: 'Y' });
+        await cms.server.fleet('cms').assign('acme', entry.id);
+        const path = '/agents/-/agent-chats/a1b2c3d4';
+        expect((await cms.call(cms.member, 'POST', `${path}/messages`, { text: 'Hi', start: { agent: 'designer', params: {} } })).status).toBe(200);
+        const refused = await cms.call(cms.member, 'POST', `${path}/approvals/c1`, { approved: true });
+        expect(refused.status).toBe(404);
+        expect(refused.json).toEqual({ error: 'no-approval' });
     });
 
     it('an agent chat: on the runner of the background work, as the organization; its package installed when missing; its files; closed and forgotten', async () => {

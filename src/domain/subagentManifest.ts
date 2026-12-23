@@ -8,6 +8,7 @@
 import type { z } from 'zod';
 import type { ChatAuthor } from './entityChatStore';
 import type { AgentDefinition } from './agentDefinition';
+import type { AgentCard } from './messageParts';
 import type { NewChatStart } from './subagentRegistry';
 
 /** Una singola capability offerta dal subagent (oggi quasi sempre una sola per manifest). */
@@ -220,8 +221,14 @@ export interface SubagentManifest<TParams = any, TContext = any, TResult = any> 
      * CR-091: the subagent is an agent chat of this package of the app (`session: true`, CR-084): Agentico answers its
      * turns there, in streaming, through `agents/-/agent-chats` of its server (the app says who may), with the models of
      * the runner. `definition.executor` is then not used; `chatEntityId` names the chat (8 hex), `modelProject` its project.
+     * CR-094: `describeApproval` says what a call of a tool waiting for the person does ("Close CR #12"; absent: the tool
+     * and its input); `cardOf` makes the card of a tool shown as a card (`display: "card"`; absent or undefined: none).
      */
-    agentChat?: { package: string };
+    agentChat?: {
+        package: string;
+        describeApproval?(tool: string, input: Record<string, unknown>): string | undefined;
+        cardOf?(tool: string, output: unknown): AgentCard | undefined;
+    };
     /**
      * CR-060: its name in the menu "/" of the chat, with "/" between its levels (`playbook/software_delivery/alex_reviewer`).
      * Absent: the name of its package (`cms/redirects`), else its id. The id stays what the tools of the model are named

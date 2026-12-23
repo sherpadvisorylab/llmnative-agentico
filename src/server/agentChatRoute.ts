@@ -41,6 +41,10 @@ export type AgentChatTurn = AgentChatRequestInfo & {
     reply: string;
     steps: Array<{ id: string; label: string }>;
     questions?: Extract<RunnerChatEvent, { type: 'question' }>;
+    /** CR-094: the calls of tools that waited for a person in the turn, and how each ended (never their input). */
+    approvals?: AgentChatApproval[];
+    /** CR-094: the outputs of its tools shown as cards (`display: "card"`), for the app that keeps them. */
+    toolResults?: Array<{ id: string; tool: string; output: unknown }>;
     outcome?: RunnerOutcome;
     /** What went wrong, when the turn failed. */
     error?: string;
@@ -48,6 +52,9 @@ export type AgentChatTurn = AgentChatRequestInfo & {
     stopped?: true;
     seconds: number;
 };
+
+/** CR-094: a call that waited for a person: its tool, and approved (by whom), rejected (why) or expired. */
+export type AgentChatApproval = { id: string; tool: string; approved: boolean; by?: { id: string; name?: string }; reason?: string; expired?: true };
 
 /**
  * CR-092: the turns of the agent chats running now, by `<namespace>/<id>`: one at a time per chat. A turn goes on to its
@@ -94,6 +101,16 @@ type RouteContext = {
     log: (event: string, details?: Record<string, unknown>) => void;
     now: () => number;
 };
+
+/** CR-094: reads the decision of a person on a call: `approved`, a reason, another input; never who (the session says). */
+export function readApproval(raw: Record<string, unknown>): { approved: boolean; reason?: string; input?: Record<string, unknown> } | string {
+    if (typeof raw.approved !== 'boolean') return 'invalid approval';
+    if (raw.reason !== undefined && (typeof raw.reason !== 'string' || raw.reason.length > 1000)) return 'invalid reason';
+    const input = raw.input;
+    if (input !== undefined && (!input || typeof input !== 'object' || Array.isArray(input))) return 'invalid input';
+    const reason = typeof raw.reason === 'string' ? raw.reason.trim() : '';
+    return { approved: raw.approved, ...(reason ? { reason } : {}), ...(input ? { input: input as Record<string, unknown> } : {}) };
+}
 
 /** Reads the body of a message: only what a message may carry, checked. */
 export function readSendBody(raw: Record<string, unknown>): AgentChatSendBody | string {
@@ -219,7 +236,9 @@ export async function agentChatRoute(request: Request, context: RouteContext, re
                 text = agentChatFirstMessage({ skill: context.startSkillOf(agent), topic: given.text, context: firstMessage, files: given.attachments?.map((file) => file.name) });
             }
         }
-        const message = { text, ...(given.model ? { model: given.model } : {}), ...(given.answers ? { answers: given.answers } : {}), ...(given.attachments?.length ? { attachments: given.attachments } : {}), ...(project ? { project } : {}) };
+        // CR-094: who wrote it, from the session (never from the browser): its tools get it on the runner.
+        const by = { id: info.user.id, ...(info.user.name ? { name: info.user.name } : {}) };
+        const message = { text, ...(given.model ? { model: given.model } : {}), ...(given.answers ? { answers: given.answers } : {}), ...(given.attachments?.length ? { attachments: given.attachments } : {}), ...(project ? { project } : {}), by };
         const turn: AgentChatTurn = {
             ...who, first, text: given.text, ...(given.answers ? { answers: given.answers } : {}),
             ...(given.attachments?.length ? { attachments: given.attachments.map((file) => file.name) } : {}),
@@ -239,6 +258,11 @@ export async function agentChatRoute(request: Request, context: RouteContext, re
                     if (event.type === 'text') turn.reply += event.text;
                     else if (event.type === 'step' && event.status === 'running') turn.steps.push({ id: event.id, label: event.label });
                     else if (event.type === 'question') turn.questions = event;
+                    else if (event.type === 'approval') (turn.approvals ??= []).push({ id: event.id, tool: event.tool, approved: false });
+                    else if (event.type === 'approval-decided') {
+                        const asked = turn.approvals?.find((item) => item.id === event.id);
+                        if (asked) Object.assign(asked, { approved: event.approved, ...(event.by ? { by: event.by } : {}), ...(event.reason ? { reason: event.reason } : {}), ...(event.expired ? { expired: true } : {}) });
+                    } else if (event.type === 'tool-result') (turn.toolResults ??= []).push({ id: event.id, tool: event.tool, output: event.output });
                     else if (event.type === 'done' || event.type === 'error') {
                         if (event.outcome) turn.outcome = event.outcome;
                         if (event.type === 'error') turn.error = event.message;
@@ -257,7 +281,7 @@ export async function agentChatRoute(request: Request, context: RouteContext, re
             if (running.stopped) turn.stopped = true;
             turn.seconds = Math.round((context.now() - started) / 1000);
             if (hooks.onTurn) await Promise.resolve(hooks.onTurn(turn)).catch((failure: unknown) => log('agent chat turn not kept', { app, namespace: info.namespace, chat: id, error: String(failure).slice(0, 300) }));
-            log('agent chat turn', { app, namespace: info.namespace, chat: id, agent, steps: turn.steps.length, seconds: turn.seconds, ...(turn.questions ? { questions: turn.questions.questions.length } : {}), ...(turn.error ? { error: turn.error.slice(0, 300) } : {}), ...(turn.stopped ? { stopped: true } : {}) });
+            log('agent chat turn', { app, namespace: info.namespace, chat: id, agent, steps: turn.steps.length, seconds: turn.seconds, ...(turn.questions ? { questions: turn.questions.questions.length } : {}), ...(turn.approvals ? { approvals: turn.approvals.length, approved: turn.approvals.filter((item) => item.approved).length } : {}), ...(turn.error ? { error: turn.error.slice(0, 300) } : {}), ...(turn.stopped ? { stopped: true } : {}) });
             context.turns.delete(key);
             tell(null);
         })();
@@ -274,6 +298,22 @@ export async function agentChatRoute(request: Request, context: RouteContext, re
         const stopped = await service.agentChats.stop(info.namespace, id);
         running?.controller.abort();
         return json(200, { stopped: stopped || !!running });
+    }
+    // CR-094: a call of a tool waiting for a person, decided by the person of the session (`approve` of the app).
+    if (action === 'approvals' && path.length === 1 && method === 'POST') {
+        if (!(await allowed(agent, 'approve'))) return json(403, { error: 'forbidden' });
+        let raw: Record<string, unknown>;
+        try {
+            raw = await request.json() as Record<string, unknown>;
+        } catch {
+            return json(400, { error: 'invalid body' });
+        }
+        const decision = readApproval(raw && typeof raw === 'object' ? raw : {});
+        if (typeof decision === 'string') return json(400, { error: decision });
+        const by = { id: info.user.id, ...(info.user.name ? { name: info.user.name } : {}) };
+        const answered = await service.agentChats.approve(info.namespace, id, path[0]!, { ...decision, by });
+        log('agent chat approval', { app, namespace: info.namespace, chat: id, agent, approved: decision.approved, answered });
+        return json(200, { answered });
     }
     // CR-092: whether a turn runs now, and its events so far then the next ones until it ends.
     if (!action && method === 'GET') {

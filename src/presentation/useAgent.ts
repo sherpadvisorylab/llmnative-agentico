@@ -592,6 +592,15 @@ export function useAgent<TParams, TContext, TResult>(
                 pendingQuestionsRef.current.set(key, { resolve, reject });
             });
         };
+        // CR-094: questions no longer waiting (decided elsewhere, past their time): shown answered or skipped, and closed.
+        const onQuestionsClosed = (partId: string, closedWith?: AgentQuestionAnswer[]) => {
+            updateParts((parts) => parts.map((part) => (part.type === 'questions' && part.id === partId
+                ? { ...part, ...(closedWith?.length ? { answers: closedWith } : { skipped: true }) }
+                : part)));
+            const key = `${thinkingId}:${partId}`;
+            pendingQuestionsRef.current.delete(key);
+            turnQuestions.delete(key);
+        };
 
         /** End of the turn: nothing streams any more, and answers to its questions now go to a new turn. */
         const finish = (status: AgentActivityEntry['status'], finalText?: string) => {
@@ -620,7 +629,7 @@ export function useAgent<TParams, TContext, TResult>(
             const rewound = back ? { activity: back.fresh ? back.activity : (sendingAt >= 0 ? logNow.slice(0, sendingAt) : logNow).filter((entry) => entry.id !== thinkingId) } : undefined;
             // CR-092: a turn running elsewhere, followed: nothing to send; none any more, no message.
             if (following) {
-                const followed = await executor.follow!({ params: session.params, context: session.context, signal: controller.signal, onText, onReasoning, onStep, onQuestions, onCard });
+                const followed = await executor.follow!({ params: session.params, context: session.context, signal: controller.signal, onText, onReasoning, onStep, onQuestions, onCard, onQuestionsClosed });
                 if (!followed) {
                     setActivity((prev) => prev.filter((entry) => entry.id !== thinkingId));
                     return null;
@@ -641,7 +650,7 @@ export function useAgent<TParams, TContext, TResult>(
                     return reasoning ? { reasoning } : {};
                 })(),
                 ...(answers ? { answers: { id: answers.id, answers: answers.answers } } : {}),
-                onText, onReasoning, onStep, onQuestions, onCard,
+                onText, onReasoning, onStep, onQuestions, onCard, onQuestionsClosed,
             });
             finish('done', shown(reply.text));
             // CR-034: the tokens of the turn and who paid, under the reply.

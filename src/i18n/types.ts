@@ -40,6 +40,13 @@ export interface AgenticoDict {
     approve: string;
     reject: string;
     approveQuestion: string;
+    /** CR-094: an approval in an agent chat: until when it waits ({time}), and how it ended. */
+    approvalWaitsUntil: string;
+    approvalApproved: string;
+    approvalApprovedBy: string;
+    approvalRejected: string;
+    approvalRejectedBy: string;
+    approvalExpired: string;
     requestInProgress: string;
     invalidResponse: string;
     responseReceived: string;

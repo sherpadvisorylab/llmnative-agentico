@@ -320,6 +320,14 @@ Poiché agenti e tools non scrivono i dati delle app, ciò che "scrive" è di du
 - **un tool con effetto `write`** su qualcosa di esterno (inviare un'email): nei lanci in background e via MCP non
   parte, il lancio finisce `needs-approval` e parte con `approve`.
 
+> CR-094 (runner 2.24): in una chat d'agente un tool che scrive può partire, ma con `approval: "person"` aspetta la
+> persona. Il runner manda `approval` e Agentico la chiede in chat con la domanda delle approvazioni (CR-008):
+> Approva / Rifiuta, con le parole dell'app (`agentChat.describeApproval`). La risposta va al runner da chi è nella
+> sessione, se l'app lo permette (`authorize` con `approve`); decisa altrove o scaduta, la domanda si chiude. Il
+> runner aspetta al massimo fino a `until` (14 minuti meno il tempo del tool). Ogni messaggio porta chi l'ha scritto,
+> e il tool sa chi l'ha chiesto e chi l'ha approvato. Il risultato di un tool `display: "card"` diventa una card
+> dell'app (`agentChat.cardOf`). Nel turno restano le approvazioni e come sono finite, mai l'ingresso del tool.
+
 ### 7.5 Limiti
 
 Quelli di oggi (`MAX_CHATS`, `MAX_CHATS_PER_TENANT`, memoria e CPU per container, credito degli account), più una
