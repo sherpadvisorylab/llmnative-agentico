@@ -8,7 +8,7 @@
 import './i18n/types';
 
 // ── Adapter contract (see subagentManifest.ts for the two halves) ─────────────────────────────
-export type { AgentDefinition, AgentTool, AgentToolWork, LatestAttachmentsRef, AgentExecutor, AgentExecutorTurn, AgentExecutorStep, AgentExecutorPartOptions, AgentExecutorModel, AgentModelGroupBadge, AgentRunOutcome } from './domain/agentDefinition';
+export type { AgentDefinition, AgentTool, AgentToolWork, LatestAttachmentsRef, AgentExecutor, AgentExecutorTurn, AgentExecutorFollow, AgentExecutorStep, AgentExecutorPartOptions, AgentExecutorModel, AgentModelGroupBadge, AgentRunOutcome } from './domain/agentDefinition';
 export {
     DEFAULT_TEXT_PART_ID,
     DEFAULT_REASONING_PART_ID,

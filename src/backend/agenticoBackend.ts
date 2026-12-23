@@ -233,6 +233,10 @@ export interface AgenticoBackend {
     agentChats?: {
         send(id: string, body: AgentChatSendBody, signal?: AbortSignal): AsyncIterable<RunnerChatEvent>;
         stop(id: string): Promise<boolean>;
+        /** CR-092: whether a turn of the chat runs now (sent from another page, before a reload). */
+        busy?(id: string): Promise<boolean>;
+        /** CR-092: the turn running now: its events so far, then the next ones until it ends; none when none runs. */
+        follow?(id: string, signal?: AbortSignal): AsyncIterable<RunnerChatEvent>;
         files(id: string): Promise<RunnerAgentChatFiles>;
         file(id: string, path: string): Promise<RunnerAgentChatFile>;
         close(id: string, options?: { forget?: boolean }): Promise<boolean>;
@@ -474,12 +478,15 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
         }
     }
 
-    /** CR-091: a message to an agent chat, its events as they come (one JSON per line). */
-    async function* agentChatEvents(id: string, body: AgentChatSendBody, signal?: AbortSignal): AsyncGenerator<RunnerChatEvent> {
-        const response = await fetchImpl(`${base}/agents/-/agent-chats/${encodeURIComponent(id)}/messages`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json', ...(await options.headers?.()) },
-            body: JSON.stringify(body),
+    /**
+     * CR-091: a message to an agent chat, its events as they come (one JSON per line). CR-092: without a body, the turn
+     * running now followed (`GET …/events`).
+     */
+    async function* agentChatEvents(id: string, body: AgentChatSendBody | undefined, signal?: AbortSignal): AsyncGenerator<RunnerChatEvent> {
+        const response = await fetchImpl(`${base}/agents/-/agent-chats/${encodeURIComponent(id)}/${body ? 'messages' : 'events'}`, {
+            method: body ? 'POST' : 'GET',
+            headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(await options.headers?.()) },
+            ...(body ? { body: JSON.stringify(body) } : {}),
             ...(signal ? { signal } : {}),
         });
         if (!response.ok || !response.body) {
@@ -510,8 +517,8 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
                 } catch {
                     continue;
                 }
-                // The runner keeps the line open with pings.
-                if (event.type !== 'ping') yield event as RunnerChatEvent;
+                // The runner keeps the line open with pings; `{ busy: false }`: no turn to follow.
+                if (typeof event.type === 'string' && event.type !== 'ping') yield event as RunnerChatEvent;
             }
             if (done) return;
         }
@@ -741,6 +748,8 @@ export function createAgenticoBackend(options: AgenticoBackendOptions): Agentico
         agentChats: {
             send: agentChatEvents,
             stop: async (id) => (await call<{ stopped: boolean }>('POST', `/agents/-/agent-chats/${encodeURIComponent(id)}/stop`)).stopped,
+            busy: async (id) => (await call<{ busy: boolean }>('GET', `/agents/-/agent-chats/${encodeURIComponent(id)}`)).busy,
+            follow: (id, signal) => agentChatEvents(id, undefined, signal),
             files: (id) => call<RunnerAgentChatFiles>('GET', `/agents/-/agent-chats/${encodeURIComponent(id)}/files`),
             file: (id, path) => call<RunnerAgentChatFile>('GET', `/agents/-/agent-chats/${encodeURIComponent(id)}/files/${path.split('/').map(encodeURIComponent).join('/')}`),
             close: async (id, given = {}) => (await call<{ closed: boolean }>('DELETE', `/agents/-/agent-chats/${encodeURIComponent(id)}${given.forget ? '?forget=true' : ''}`)).closed,

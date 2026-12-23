@@ -44,8 +44,25 @@ export type AgentChatTurn = AgentChatRequestInfo & {
     outcome?: RunnerOutcome;
     /** What went wrong, when the turn failed. */
     error?: string;
+    /** CR-092: the person stopped it (`POST …/stop`): what it did until then. */
+    stopped?: true;
     seconds: number;
 };
+
+/**
+ * CR-092: the turns of the agent chats running now, by `<namespace>/<id>`: one at a time per chat. A turn goes on to its
+ * end whoever follows it (the browser that sent it may go away); its events so far are kept for whoever comes to
+ * follow it (a reload, another browser), until it ends. In memory: a restart of the server loses them, never the turn
+ * on the runner.
+ */
+export type AgentChatTurns = Map<string, RunningTurn>;
+type RunningTurn = {
+    events: RunnerChatEvent[];
+    listeners: Set<(event: RunnerChatEvent | null) => void>;
+    controller: AbortController;
+    stopped: boolean;
+};
+export const createAgentChatTurns = (): AgentChatTurns => new Map();
 
 /** CR-091: what the app says of its agent chats (`createAgenticoServer({ agents: { agentChats } })`). */
 export type AgentChatsHooks = {
@@ -69,6 +86,8 @@ type RouteContext = {
     app: string;
     service: AgenticoPackages;
     hooks: AgentChatsHooks | undefined;
+    /** CR-092: the turns running now (one map for the server). */
+    turns: AgentChatTurns;
     /** The skill a chat of this agent starts with: the command of its package. */
     startSkillOf(agent: string): string | undefined;
     info: Omit<AgentChatRequestInfo, 'agent' | 'id'>;
@@ -119,7 +138,45 @@ export function readSendBody(raw: Record<string, unknown>): AgentChatSendBody | 
     return out;
 }
 
-/** `agents/-/agent-chats/:id[/messages|/stop|/files[/<path>]]`. */
+/**
+ * CR-092: a turn followed: its events so far, then the next ones, one JSON per line, until it ends. Whoever goes away
+ * only stops following.
+ */
+function follow(running: RunningTurn): Response {
+    const encoder = new TextEncoder();
+    let listener: ((event: RunnerChatEvent | null) => void) | undefined;
+    const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+            const write = (event: RunnerChatEvent) => {
+                try {
+                    controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+                } catch {
+                    // Gone meanwhile.
+                }
+            };
+            for (const event of running.events) write(event);
+            listener = (event) => {
+                if (event) {
+                    write(event);
+                    return;
+                }
+                running.listeners.delete(listener!);
+                try {
+                    controller.close();
+                } catch {
+                    // Closed already.
+                }
+            };
+            running.listeners.add(listener);
+        },
+        cancel() {
+            if (listener) running.listeners.delete(listener);
+        },
+    });
+    return new Response(stream, { status: 200, headers: { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } });
+}
+
+/** `agents/-/agent-chats/:id[/messages|/stop|/events|/files[/<path>]]`. */
 export async function agentChatRoute(request: Request, context: RouteContext, rest: string[]): Promise<Response> {
     const { service, hooks, app, info, log } = context;
     const [id, action, ...path] = rest;
@@ -128,6 +185,7 @@ export async function agentChatRoute(request: Request, context: RouteContext, re
     if (!hooks?.authorize) return json(403, { error: 'forbidden' });
     const method = request.method;
     const known = (await service.agentChats.list(info.namespace)).find((item) => item.id === id);
+    const key = `${info.namespace}/${id}`;
     const agentOf = (name: string) => (name.startsWith(`${app}/`) ? name.slice(app.length + 1) : name);
     const allowed = (agent: string, act: AgentChatAction) => Promise.resolve(hooks.authorize({ ...info, agent, id, action: act })).catch(() => false);
 
@@ -145,6 +203,8 @@ export async function agentChatRoute(request: Request, context: RouteContext, re
         if (!agent) return json(404, { error: 'no-chat' });
         if (given.start && given.start.agent !== agent) return json(409, { error: 'exists' });
         if (!(await allowed(agent, given.start && !known ? 'start' : 'send'))) return json(403, { error: 'forbidden' });
+        // CR-092: one turn at a time: the one running goes on (followed with `GET …/events`).
+        if (context.turns.has(key)) return json(409, { error: 'busy' });
         const project = given.start?.project ?? info.project;
         const who = { ...info, agent, id, ...(project ? { project } : {}) };
         let first = false;
@@ -160,58 +220,71 @@ export async function agentChatRoute(request: Request, context: RouteContext, re
             }
         }
         const message = { text, ...(given.model ? { model: given.model } : {}), ...(given.answers ? { answers: given.answers } : {}), ...(given.attachments?.length ? { attachments: given.attachments } : {}), ...(project ? { project } : {}) };
+        const turn: AgentChatTurn = {
+            ...who, first, text: given.text, ...(given.answers ? { answers: given.answers } : {}),
+            ...(given.attachments?.length ? { attachments: given.attachments.map((file) => file.name) } : {}),
+            reply: '', steps: [], seconds: 0,
+        };
+        // CR-092: the turn runs with a signal of the server, not of the request: a browser that goes away (a reload)
+        // stops nothing; only `POST …/stop` does.
+        const running: RunningTurn = { events: [], listeners: new Set(), controller: new AbortController(), stopped: false };
+        context.turns.set(key, running);
+        const tell = (event: RunnerChatEvent | null) => {
+            for (const listener of running.listeners) listener(event);
+        };
         const started = context.now();
-        const encoder = new TextEncoder();
-        const stream = new ReadableStream<Uint8Array>({
-            async start(controller) {
-                const turn: AgentChatTurn = {
-                    ...who, first, text: given.text, ...(given.answers ? { answers: given.answers } : {}),
-                    ...(given.attachments?.length ? { attachments: given.attachments.map((file) => file.name) } : {}),
-                    reply: '', steps: [], seconds: 0,
-                };
-                const write = (event: RunnerChatEvent) => {
-                    try {
-                        controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
-                    } catch {
-                        // The person left: the turn goes on on the runner, kept by `onTurn`.
+        void (async () => {
+            try {
+                for await (const event of service.agentChats.send(info.namespace, id, message, running.controller.signal)) {
+                    if (event.type === 'text') turn.reply += event.text;
+                    else if (event.type === 'step' && event.status === 'running') turn.steps.push({ id: event.id, label: event.label });
+                    else if (event.type === 'question') turn.questions = event;
+                    else if (event.type === 'done' || event.type === 'error') {
+                        if (event.outcome) turn.outcome = event.outcome;
+                        if (event.type === 'error') turn.error = event.message;
                     }
-                };
-                try {
-                    for await (const event of service.agentChats.send(info.namespace, id, message, request.signal)) {
-                        if (event.type === 'text') turn.reply += event.text;
-                        else if (event.type === 'step' && event.status === 'running') turn.steps.push({ id: event.id, label: event.label });
-                        else if (event.type === 'question') turn.questions = event;
-                        else if (event.type === 'done' || event.type === 'error') {
-                            if (event.outcome) turn.outcome = event.outcome;
-                            if (event.type === 'error') turn.error = event.message;
-                        }
-                        write(event);
-                    }
-                } catch (failure) {
-                    if (!request.signal.aborted) {
-                        turn.error = failure instanceof Error ? failure.message : String(failure);
-                        write({ type: 'error', message: turn.error });
-                    }
+                    running.events.push(event);
+                    tell(event);
                 }
-                turn.seconds = Math.round((context.now() - started) / 1000);
-                if (hooks.onTurn) await Promise.resolve(hooks.onTurn(turn)).catch((failure: unknown) => log('agent chat turn not kept', { app, namespace: info.namespace, chat: id, error: String(failure).slice(0, 300) }));
-                log('agent chat turn', { app, namespace: info.namespace, chat: id, agent, steps: turn.steps.length, seconds: turn.seconds, ...(turn.questions ? { questions: turn.questions.questions.length } : {}), ...(turn.error ? { error: turn.error.slice(0, 300) } : {}) });
-                try {
-                    controller.close();
-                } catch {
-                    // Closed already.
+            } catch (failure) {
+                if (!running.stopped) {
+                    turn.error = failure instanceof Error ? failure.message : String(failure);
+                    const event: RunnerChatEvent = { type: 'error', message: turn.error };
+                    running.events.push(event);
+                    tell(event);
                 }
-            },
-        });
-        return new Response(stream, { status: 200, headers: { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } });
+            }
+            if (running.stopped) turn.stopped = true;
+            turn.seconds = Math.round((context.now() - started) / 1000);
+            if (hooks.onTurn) await Promise.resolve(hooks.onTurn(turn)).catch((failure: unknown) => log('agent chat turn not kept', { app, namespace: info.namespace, chat: id, error: String(failure).slice(0, 300) }));
+            log('agent chat turn', { app, namespace: info.namespace, chat: id, agent, steps: turn.steps.length, seconds: turn.seconds, ...(turn.questions ? { questions: turn.questions.questions.length } : {}), ...(turn.error ? { error: turn.error.slice(0, 300) } : {}), ...(turn.stopped ? { stopped: true } : {}) });
+            context.turns.delete(key);
+            tell(null);
+        })();
+        return follow(running);
     }
 
-    // Every other route is of a chat that exists.
     if (!known) return json(404, { error: 'no-chat' });
     const agent = agentOf(known.agent);
     if (action === 'stop' && !path.length && method === 'POST') {
         if (!(await allowed(agent, 'send'))) return json(403, { error: 'forbidden' });
-        return json(200, { stopped: await service.agentChats.stop(info.namespace, id) });
+        // CR-092: the turn running stops on the runner, then its stream here.
+        const running = context.turns.get(key);
+        if (running) running.stopped = true;
+        const stopped = await service.agentChats.stop(info.namespace, id);
+        running?.controller.abort();
+        return json(200, { stopped: stopped || !!running });
+    }
+    // CR-092: whether a turn runs now, and its events so far then the next ones until it ends.
+    if (!action && method === 'GET') {
+        if (!(await allowed(agent, 'read'))) return json(403, { error: 'forbidden' });
+        return json(200, { busy: context.turns.has(key) });
+    }
+    if (action === 'events' && !path.length && method === 'GET') {
+        if (!(await allowed(agent, 'read'))) return json(403, { error: 'forbidden' });
+        const running = context.turns.get(key);
+        if (!running) return json(200, { busy: false });
+        return follow(running);
     }
     if (action === 'files' && method === 'GET') {
         if (!(await allowed(agent, 'read'))) return json(403, { error: 'forbidden' });

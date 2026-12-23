@@ -93,10 +93,28 @@
 | [CR-085](https://github.com/sherpadvisorylab/llmnative-agentico/issues/85) | Gli agenti remoti con il modello e l'effort della chat: i modelli del runner, il default del progetto, l'effort nel turno | Media | CR-003, CR-047, CR-061, CR-065, CR-084 | ✅ rilasciata (0.101.0) |
 | [CR-086](https://github.com/sherpadvisorylab/llmnative-agentico/issues/87) | Agenti avviati dalla chat con i parametri dell'app: il menu /, una chat nuova con l'agente scelto, il modello del runner | Media | CR-003, CR-060, CR-061, CR-085 | ✅ rilasciata (0.102.0) |
 | [CR-091](https://github.com/sherpadvisorylab/llmnative-agentico/issues/99) | Le agent chat di un pacchetto come chat standard di Agentico | Alta | CR-084, CR-085, CR-088, CR-089 | ✅ rilasciata (0.107.0) |
+| [CR-092](https://github.com/sherpadvisorylab/llmnative-agentico/issues/101) | Il turno di una agent chat non si ferma se il browser si scollega | Alta | CR-091 | 🟡 implementata (PR) |
 | [CR-090](https://github.com/sherpadvisorylab/llmnative-agentico/issues/97) | La tabella dei Subagenti per workflow, con il suo orchestratore in testa | Media | CR-076, CR-084, CR-086 | ✅ rilasciata (0.106.0) |
 | [CR-087](https://github.com/sherpadvisorylab/llmnative-agentico/issues/89) | Il nome della memoria nei Progetti come nella scheda Memoria: solo il namespace | Bassa | CR-047, framework CR-173 | ✅ rilasciata (0.105.0) |
 | [CR-088](https://github.com/sherpadvisorylab/llmnative-agentico/issues/90) | Uscire dalle domande: rispondere a parole proprie dal campo di testo | Media | CR-004, CR-005 | ✅ rilasciata (0.103.0) |
 | [CR-089](https://github.com/sherpadvisorylab/llmnative-agentico/issues/92) | Il modello scelto resta con la chat; "Skip" accanto a Next nelle domande | Media | CR-065, CR-085, CR-088, framework CR-172 | ✅ rilasciata (0.104.0) |
+
+---
+
+## CR-092 — Il turno di una agent chat non si ferma se il browser si scollega
+
+**Stato:** 🟡 implementata · Issue #101
+**Origine:** la prova dei kit di Playbook su un runner vero (Playbook #96): ricaricando la pagina l'agente si fermava a
+metà turno, perché la route passava al runner il segnale della richiesta del browser e il runner, vista la connessione
+chiusa, fermava l'agente.
+
+- Il turno gira con un segnale del server: chi se ne va smette solo di seguirlo; `onTurn` riceve il turno completo.
+- Lo stop è esplicito (`POST …/stop`, chiamato dall'executor quando la persona ferma il turno): il turno arriva a
+  `onTurn` con `stopped: true`. Un turno alla volta per chat: un altro messaggio intanto è `409 busy`.
+- `GET …/:id` (`{ busy }`) e `GET …/:id/events` (gli eventi del turno in corso, poi i prossimi fino alla fine), con
+  `authorize` in lettura; il pannello riaperto segue il turno in corso (`AgentExecutor.busy`/`follow`, in
+  `useAgent.resume`).
+- Test: `tests/server/packages.test.ts` (CR-092), `tests/unit/agentChatExecutor.test.ts`, `tests/unit/followTurn.test.tsx`.
 
 ---
 

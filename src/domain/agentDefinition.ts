@@ -254,10 +254,23 @@ export type AgentRunOutcome = {
     model?: string;
 };
 
+/** CR-092: a turn running elsewhere, followed: shown as it comes, as a turn of the executor. */
+export type AgentExecutorFollow<TParams, TContext> = Pick<AgentExecutorTurn<TParams, TContext>, 'params' | 'context' | 'signal' | 'onText' | 'onReasoning' | 'onStep' | 'onQuestions' | 'onCard'>;
+
 /** The host side of a remote agent: one call per turn, resolved when its reply is complete. */
 export interface AgentExecutor<TParams, TContext, TResult> {
     /** `outcome` (CR-034): how the turn ended, its tokens and who paid, when the executor knows. */
     turn(turn: AgentExecutorTurn<TParams, TContext>): Promise<{ text: string; result?: TResult; outcome?: AgentRunOutcome }>;
+    /**
+     * CR-092: whether a turn of this chat runs now elsewhere (sent before a reload, or from another page): asked when the
+     * chat is reopened. With `follow`.
+     */
+    busy?(params: TParams): Promise<boolean>;
+    /**
+     * CR-092: follows that turn to its end, shown as a reply that comes (the composer busy, the stop there); null when
+     * it ended meanwhile. `signal`: the person stopped it.
+     */
+    follow?(turn: AgentExecutorFollow<TParams, TContext>): Promise<{ text: string; outcome?: AgentRunOutcome } | null>;
     /** The models the person can pick in the composer, at any time: what one means is the host's
      * (e.g. the model of the remote session from the next message). Absent = no picker. */
     models?(params: TParams): AgentExecutorModel[];

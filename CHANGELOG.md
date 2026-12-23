@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- CR-092 (#101): a turn of an agent chat goes on when the browser that sent it goes away (a reload): the server sends it
+  to the runner with a signal of its own, `onTurn` always gets the whole turn. Stopping it is said
+  (`POST …/agent-chats/:id/stop`, from the stop of the panel): the turn is told as `stopped`. One turn at a time per
+  chat: another message meanwhile is `409 busy`. A chat reopened (a reload, another browser) follows the turn still
+  running: `GET …/agent-chats/:id` (`{ busy }`) and `GET …/agent-chats/:id/events` (its events so far, then the next
+  ones until it ends), both asked of `authorize` as `read`; the panel shows it as a reply that comes, busy until it
+  ends (`AgentExecutor.busy`, `AgentExecutor.follow`, `backend.agentChats.busy/follow`).
+
 ## [0.107.0] - 2026-12-23
 
 ### Added

@@ -29,7 +29,7 @@ import { planPlaces, type OrganizationPlace, type PlaceDefault } from '../domain
 import { resolveAgentModel, runnerDefaultModel, type AgentEffort, type AgentProjectModels } from '../domain/projectModels';
 import { agentPackageOf, GITHUB_ISSUES, GITHUB_ISSUES_WEBHOOK, packageName, type AppPackage, type PackageKind, type PackagesState, type WebhookFollowed } from '../domain/runnerPackages';
 import type { AppWorkflows } from '../domain/appWorkflows';
-import { agentChatRoute, type AgentChatsHooks } from './agentChatRoute';
+import { agentChatRoute, createAgentChatTurns, type AgentChatsHooks } from './agentChatRoute';
 import { createPackages, PACKAGE_RUNS, PackagesError, type AgentChatClient, type AgentChatsMoved, type AgenticoPackages, type PackageLaunch, type PackageRunStreamItem } from './packages';
 import { latestImageRelease } from './imageReleases';
 
@@ -245,6 +245,8 @@ const PROXY_HEADERS_DROPPED = new Set(['host', 'cookie', 'content-length', 'conn
 export function createAgenticoServer(options: AgenticoServerOptions) {
     const { records, secrets } = options;
     const log = options.log ?? (() => undefined);
+    // CR-092: the turns of the agent chats running now.
+    const agentChatTurns = createAgentChatTurns();
     const fetchImpl = options.fetch ?? fetch;
     // CR-038: the settings of the chats of each person and the chats, kept here.
     const personal = createPersonal({ records, ...(options.now ? { now: () => new Date(options.now!()) } : {}) });
@@ -1856,6 +1858,7 @@ export function createAgenticoServer(options: AgenticoServerOptions) {
                     app: scope.app,
                     service: packagesOf(scope.app),
                     hooks: options.agents.agentChats,
+                    turns: agentChatTurns,
                     startSkillOf: (agent) => own.find((pkg): pkg is Extract<AppPackage, { kind: 'agent' }> => pkg.kind === 'agent' && pkg.name === agent)?.commands[0]?.name,
                     info: { namespace: scope.key, ...(scope.organization ? { organization: scope.organization } : {}), ...(scope.project ? { project: scope.project } : {}), user: identity.user, role: identity.role },
                     log,
