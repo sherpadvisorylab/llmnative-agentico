@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.106.0] - 2026-12-23
+
 ### Changed
 
 - CR-090 (#97): the Subagents table by workflow. Each workflow the app declares opens with its orchestrator, under the
