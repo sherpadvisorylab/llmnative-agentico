@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.107.1] - 2026-12-23
+
 ### Fixed
 
 - CR-092 (#101): a turn of an agent chat goes on when the browser that sent it goes away (a reload): the server sends it
