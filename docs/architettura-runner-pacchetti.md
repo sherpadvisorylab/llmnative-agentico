@@ -122,6 +122,16 @@ Sotto agente:
   nell'harness, in un container.
 - `tools`: i tools che usa, per nome. L'agente vede solo quelli; se uno non c'è o non è attivo, l'agente non parte.
 - `config` (tool): i valori che il tenant deve dare per usarlo (es. `mailbox`, `password`), segreti o no.
+- CR-095 (runner 2.24), solo per un tool:
+  - `approval: "person"` (con `effect: "write"`): in una chat d'agente aspetta la persona (CR-094);
+  - `connections: ["github", "memory"]` (con `network`): riceve un token GitHub dell'installazione del tenant, limitato
+    al repository del progetto e ai permessi di `github` (`{ "issues": "write" }`), e l'indirizzo e la chiave della
+    memoria del tenant;
+  - `project: true`: riceve la configurazione del progetto della sua chat o run (§5.4);
+  - `display: "card"`: il suo risultato va in chat come card.
+
+  Agentico li controlla come il runner. Non installa un tool che li usa su un runner prima della 2.24, che lo farebbe
+  girare senza: lo dice nel report della sync.
 - Il nome completo di un pacchetto è `<proprietario>/<nome>` (es. `cms/read_sitemap`): due app non si pestano i piedi.
 
 ### 3.3 Dove gira un agente
@@ -235,6 +245,7 @@ Tutte sotto `/v1`, con le chiavi che il runner ha già e due permessi nuovi.
 | `DELETE /v1/packages/<tipo>/<nome>` | Toglie un pacchetto del chiamante. |
 | `DELETE /v1/packages?owner=<app>` | Toglie tutti i pacchetti dell'app (scollegamento). |
 | `GET /v1/packages` | Il catalogo: tipo, nome, proprietario, versione, impronta, dipendenze, manifest, stato (`ready` o `broken` con il motivo). |
+| `GET \| PUT \| DELETE /v1/tenant/projects/<progetto>` | CR-095 (runner 2.24): la configurazione di un progetto del tenant (chiave del tenant, `packages:tenant`), per i tools con `project: true`. Agentico la scrive dall'app (`packages(app).projects`), senza segreti, e ne tiene una copia che riscrive sul runner nuovo quando l'organizzazione si sposta. |
 
 ## 6. Attivo per un'organizzazione
 

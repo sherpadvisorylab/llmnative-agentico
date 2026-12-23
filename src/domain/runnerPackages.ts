@@ -47,8 +47,45 @@ export interface ToolPackage {
     network?: string[];
     config?: ToolConfigField[];
     timeoutSeconds?: number;
+    /**
+     * CR-095 (runner 2.24): a tool that writes waits for the person in an agent chat (the approval of CR-094) before it
+     * runs. Only with `effect: 'write'`.
+     */
+    approval?: 'person';
+    /**
+     * CR-095 (runner 2.24): what of the tenant it gets in `RUNNER_TOOL_CONNECTIONS`: `github` a token of the installation of
+     * its GitHub App for the repository of the project (with `github`, its permissions), `memory` the address and key of
+     * its memory. Needs `network`.
+     */
+    connections?: ToolConnection[];
+    /** CR-095 (runner 2.24): the permissions of its GitHub token (`issues: 'write'`), with the connection `github` only. */
+    github?: Record<string, 'read' | 'write'>;
+    /** CR-095 (runner 2.24): it gets the configuration of the project of its chat or run (`RUNNER_PROJECT`, `projects.set`). */
+    project?: true;
+    /** CR-095 (runner 2.24): its output goes to the chat as an event `tool-result` (a card of the app, CR-094). */
+    display?: 'card';
     /** Its files besides the manifest (the bundle the build of the app made), by path. */
     files: Record<string, string | Uint8Array>;
+}
+
+/** CR-095: what of its tenant a tool may get (runner 2.24). */
+export const TOOL_CONNECTIONS = ['github', 'memory'] as const;
+export type ToolConnection = (typeof TOOL_CONNECTIONS)[number];
+/** CR-095: the first release of the runner that reads `approval`, `connections`, `github`, `project`, `display`. */
+export const TOOL_FIELDS_RUNNER = '2.24.0';
+
+/** CR-095: whether a package needs a runner 2.24 (a tool with one of its fields): one before would run it without them. */
+export function needsToolFields(pkg: { kind: string } & Partial<Pick<ToolPackage, 'approval' | 'connections' | 'github' | 'project' | 'display'>>): boolean {
+    return pkg.kind === 'tool' && (pkg.approval !== undefined || pkg.connections !== undefined || pkg.github !== undefined || pkg.project !== undefined || pkg.display !== undefined);
+}
+
+/** CR-095: whether a release (`2.24.0`, `2.24.0-rc.1`) is at least another, by its numbers. */
+export function versionAtLeast(version: string, least: string): boolean {
+    const parts = (given: string) => (given.match(/^(\d+)\.(\d+)\.(\d+)/) ?? []).slice(1).map(Number);
+    const [a, b] = [parts(version), parts(least)];
+    if (a.length !== 3 || b.length !== 3) return false;
+    for (let index = 0; index < 3; index += 1) if (a[index] !== b[index]) return a[index]! > b[index]!;
+    return true;
 }
 
 /**
@@ -362,6 +399,7 @@ export function checkPackage(pkg: AppPackage): string[] {
     if (pkg.kind === 'tool') {
         if (!pkg.command.length) problems.push(`${pkg.name}: command`);
         if (!['node24', 'python3'].includes(pkg.runtime)) problems.push(`${pkg.name}: runtime node24 or python3`);
+        problems.push(...checkToolFields(pkg).map((problem) => `${pkg.name}: ${problem}`));
     } else if (isGitHubIssues(pkg)) {
         problems.push(...checkGitHubIssues(pkg));
     } else if (pkg.kind === 'workflow') {
@@ -394,6 +432,35 @@ export function checkPackage(pkg: AppPackage): string[] {
         const files = packageFiles(pkg);
         if (files.length > PACKAGE_MAX_FILES) problems.push(`${pkg.name}: ${PACKAGE_MAX_FILES} files at most (${files.length})`);
     }
+    return problems;
+}
+
+/** CR-095: the permissions of a GitHub token, as the runner reads them. */
+const GITHUB_PERMISSION = /^[a-z][a-z_]{0,49}$/;
+
+/** CR-095: the fields of runner 2.24 of a tool, checked as the runner does, with its words. */
+function checkToolFields(pkg: ToolPackage): string[] {
+    const problems: string[] = [];
+    if (pkg.approval !== undefined) {
+        if (pkg.approval !== 'person') problems.push('approval must be "person"');
+        else if (pkg.effect !== 'write') problems.push('approval is for a tool that writes (effect "write")');
+    }
+    const connections = pkg.connections;
+    if (connections !== undefined) {
+        if (!Array.isArray(connections) || !connections.length || !connections.every((item) => (TOOL_CONNECTIONS as readonly string[]).includes(item)) || new Set(connections).size !== connections.length) {
+            problems.push(`connections must be a list of ${TOOL_CONNECTIONS.join(', ')}`);
+        } else if (!pkg.network?.length) problems.push('a tool with connections needs network (the hosts it reaches)');
+    }
+    const github = pkg.github;
+    if (github !== undefined) {
+        const entries = github && typeof github === 'object' && !Array.isArray(github) ? Object.entries(github) : [];
+        if (!entries.length || entries.length > 30 || !entries.every(([name, level]) => GITHUB_PERMISSION.test(name) && (level === 'read' || level === 'write'))) problems.push('github must name its permissions, each "read" or "write"');
+    }
+    const withGitHub = Array.isArray(connections) && connections.includes('github');
+    if (withGitHub && github === undefined) problems.push('a tool with the connection github needs github (the permissions of its token)');
+    if (github !== undefined && !withGitHub) problems.push('github is for a tool with the connection github');
+    if (pkg.project !== undefined && pkg.project !== true) problems.push('project must be true');
+    if (pkg.display !== undefined && pkg.display !== 'card') problems.push('display must be "card"');
     return problems;
 }
 
