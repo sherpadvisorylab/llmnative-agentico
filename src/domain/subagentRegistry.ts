@@ -37,6 +37,10 @@ export interface NewChatStart {
      * agent with `executor.modelChoice`). Absent: `definition.modelProject` of the params `start('')` gives.
      */
     project?: string;
+    /** CR-097: the name of its line in "/" while it answers (e.g. the orchestrator of the project open); none: `slashLabel`. */
+    slashLabel?: string;
+    /** CR-097: the heading of its line in "/" while it answers; none: `slashGroup`. */
+    slashGroup?: string;
     /** The params of the subagent and its task, from the first message of the person. */
     start: (message: string) => { params: Record<string, unknown>; taskId?: string };
 }

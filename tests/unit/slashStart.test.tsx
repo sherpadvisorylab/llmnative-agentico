@@ -260,3 +260,62 @@ describe('CR-091: a sub agent that is an agent chat of a package', () => {
         expect(own).not.toHaveBeenCalled();
     });
 });
+
+describe('CR-097: the chat goes on with the agent picked with "/"', () => {
+    it('the messages before stay above under who wrote them, the agent hears them first; the person sees only their message', async () => {
+        const turns: Turn[] = [];
+        const others: Turn[] = [];
+        registerSubagents([designer(turns), { ...designer(others), id: 'project-chat', label: 'Jonny', speaker: () => ({ name: 'Jonny', role: 'Orchestrator' }), slashStart: undefined, onlyWhenAnchored: true } as never]);
+        const { harness } = harnessOf();
+        const { container } = renderPanel(harness);
+        await waitFor(() => expect(agentico).toBeDefined());
+        act(() => { agentico!.startSubagent('project-chat', { project: 'shop', session: 'c1', topic: 'What is open?' }, { taskId: 'chat-1', openingMessage: 'What is open?' }); });
+        await waitFor(() => expect(others).toHaveLength(1));
+        await act(async () => { others[0].reply('Two CRs are open.'); });
+        await screen.findByText('Two CRs are open.');
+        act(() => { agentico!.setSlashChoice('design-bmad'); });
+        await waitFor(() => expect(container.querySelector('[data-agent-band]')?.textContent).toContain('BMAD'));
+        send(container, 'Design the first one');
+        await waitFor(() => expect(turns).toHaveLength(1));
+        // The agent hears what was said, with who said it, then the message of the person.
+        expect(turns[0].text).toContain('Jonny (Orchestrator)');
+        expect(turns[0].text).toContain('Jonny: Two CRs are open.');
+        expect(turns[0].text).toContain('What is open?');
+        expect(turns[0].text.endsWith('Design the first one')).toBe(true);
+        expect(turns[0].params).toMatchObject({ topic: 'Design the first one' });
+        // In the panel: the messages before, the reply of Jonny under its name, and the new message only as written.
+        await waitFor(() => expect(agentico!.task?.id).toBe(`design-${turns[0].params.session.slice(1)}`));
+        expect(screen.getByText('What is open?')).toBeInTheDocument();
+        expect(screen.getByText('Two CRs are open.')).toBeInTheDocument();
+        expect(screen.getByText('Design the first one')).toBeInTheDocument();
+        expect(screen.getAllByText('Jonny (Orchestrator)').length).toBeGreaterThan(0);
+        expect(container.textContent).not.toContain('you did not take part');
+        await act(async () => { turns[0].reply('Here is the flow.'); });
+        await screen.findByText('Here is the flow.');
+        expect(screen.getByText('Two CRs are open.')).toBeInTheDocument();
+    });
+
+    it('a new chat with no messages starts as before, with no note', async () => {
+        const turns: Turn[] = [];
+        registerSubagents([designer(turns)]);
+        const { harness } = harnessOf();
+        const { container } = renderPanel(harness);
+        await waitFor(() => expect(agentico).toBeDefined());
+        act(() => { agentico!.openNewChat('design-bmad'); });
+        await waitFor(() => expect(container.querySelector('[data-agent-band]')).not.toBeNull());
+        send(container, 'A checkout');
+        await waitFor(() => expect(turns).toHaveLength(1));
+        expect(turns[0].text).toBe('A checkout');
+    });
+
+    it('"/" shows the name and heading its slashStart gives, else those of the manifest', () => {
+        registerSubagents([designer([], { slashStart: () => ({ label: 'Jonny', role: 'orchestrator', slashLabel: 'Jonny (orchestrator)', slashGroup: 'Software delivery', start: () => ({ params: {} }) }) }), other]);
+        const { result } = renderHook(() => useSlashSubagents(), {
+            wrapper: ({ children }) => <I18nProvider><AgenticoProvider scope={{ id: 'acme' } as AgenticoScope}>{children}</AgenticoProvider></I18nProvider>,
+        });
+        expect(result.current.map((command) => [command.label, command.group])).toEqual([['Jonny (orchestrator)', 'Software delivery'], ['Liquid importer', 'Sub agents']]);
+        // The picture of the name the page gives, as in its chat; none for the other line.
+        expect(result.current[0].avatar).toBeTruthy();
+        expect(result.current[1].avatar).toBeUndefined();
+    });
+});

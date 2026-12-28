@@ -32,6 +32,7 @@ export {
     type AgentQuestionsAnswers,
 } from './domain/messageParts';
 export type { SubagentCommand, SubagentManifest, SubagentComponentContext } from './domain/subagentManifest';
+export { speakerOf, authorLabel } from './domain/subagentManifest';
 export { defineSubagent } from './domain/defineSubagent';
 export { registerSubagents, getSubagentRegistry, findSubagentManifest, subagentAppOptions, getChatSubagents, registerPackageDestination, slashNameOf, newChatChanged, newChatSubagent, onNewChatChange, slashStartOf, type SubagentAppOptions, type NewChatStart } from './domain/subagentRegistry';
 export { chatPackageId, reloadChatPackages, followRun, runCard, runCardData, getChatPackagesClient, type ChatRunCardData, type ChatPackagesClient } from './domain/chatPackages';

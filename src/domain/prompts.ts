@@ -36,6 +36,11 @@ export interface AgenticoPrompts {
     agentLeft?: string;
     /** Told to the agent the person went back to with "/": `{agent}` = who answered meanwhile, `{transcript}` = what was said. */
     agentBack?: string;
+    /**
+     * CR-097: told with the first message to an agent the person picked with "/" in a chat that has messages:
+     * `{agents}` = who answered before, `{transcript}` = what was said.
+     */
+    agentJoined?: string;
     userRequestHeading: string;
     /** CLI catalog shown when no subagent is registered. */
     noToolsAvailable: string;
@@ -79,6 +84,7 @@ export const agenticoPromptsEn: AgenticoPrompts = {
     stepSaved: 'its result was saved as "{id}"',
     stepClosed: 'the person closed it without saving its result',
     agentBack: '[Meanwhile the person talked in this chat with {agent}, another agent. What was said:\n\n{transcript}\n\nNow you answer again in this chat: go on from there.]',
+    agentJoined: '[Until now the person talked in this chat with {agents}: you did not take part. What was said:\n\n{transcript}\n\nNow the person turns to you in this chat: go on from there.]',
     agentLeft: '[Until now the person talked in this chat with {agent}, another agent: you did not take part. What was said:\n\n{transcript}\n\nFrom now on you answer in this chat: go on from there. You do not have the tools of {agent}.]',
     pageContextIntro: 'The user is interacting from this point of the app — use it to understand what they refer to when the request is not explicit:',
     userRequestHeading: '## User request',
@@ -123,6 +129,7 @@ export const agenticoPromptsIt: AgenticoPrompts = {
     stepSaved: 'il suo risultato è stato salvato come "{id}"',
     stepClosed: 'la persona l\'ha chiuso senza salvarne il risultato',
     agentBack: '[Nel frattempo la persona ha parlato in questa chat con {agent}, un altro agente. Cosa si è detto:\n\n{transcript}\n\nOra rispondi di nuovo tu in questa chat: riprendi da lì.]',
+    agentJoined: '[Finora la persona ha parlato in questa chat con {agents}: tu non c\'eri. Cosa si è detto:\n\n{transcript}\n\nOra la persona si rivolge a te in questa chat: riprendi da lì.]',
     agentLeft: '[Finora la persona ha parlato in questa chat con {agent}, un altro agente: tu non c\'eri. Cosa si è detto:\n\n{transcript}\n\nDa ora rispondi tu in questa chat: riprendi da lì. Non hai gli strumenti di {agent}.]',
     pageContextIntro: 'L\'utente sta interagendo da questo punto dell\'app — usalo per capire a cosa si riferisce se non è esplicito nella richiesta:',
     userRequestHeading: '## Richiesta dell\'utente',

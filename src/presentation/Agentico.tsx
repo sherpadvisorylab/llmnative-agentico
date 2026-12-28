@@ -21,12 +21,13 @@ import { ORCHESTRATOR_TASK_ID } from './AgenticoContext';
 import type { AgenticoTask } from './AgenticoContext';
 import type { AgentActivityEntry } from './useAgent';
 import { newSessionId, type ChatAuthor, type EntityChatSnapshot } from '../domain/entityChatStore';
-import { chatTranscript } from '../domain/chatTranscript';
+import { chatTranscript, joinedActivity, joinedAgents } from '../domain/chatTranscript';
 import { getAgenticoPrompts } from '../domain/prompts';
 import { useAgenticoI18n } from '../i18n';
 import { useAIModelCatalog } from './useAIModelCatalog';
 import type { SubagentUsageCard } from '../domain/subagentUsageCard';
 import { findSubagentManifest } from '../domain/subagentRegistry';
+import { authorLabel } from '../domain/subagentManifest';
 import { forgetChatPackages, setChatPackagesChat } from '../domain/chatPackages';
 import { ORCHESTRATOR_CHAT_ID, chatStartedAt, chatTitle, entityChatTaskId, listEntityChats, onEntityChatsChange, removeEntityChat, renameEntityChat } from '../domain/entityChatStore';
 import { useChatTitles } from './chatTitles';
@@ -56,6 +57,9 @@ export interface AgenticoProps {
  * in usePromptCapabilities per il proprio model picker (Prompt.tsx). `group` = nome del provider
  * (header sticky nel picker), quindi `label` è solo il modello. `pricing: null` = prezzo
  * cercato ma non trovato: il picker lo segnala sulla riga invece di tacere. */
+/** CR-097: what an agent picked with "/" in a chat with messages hears first (`prompts.agentJoined`). */
+const JOINED_NOTE = '[Until now the person talked in this chat with {agents}: you did not take part. What was said:\n\n{transcript}\n\nNow the person turns to you in this chat: go on from there.]';
+
 function flattenModelOptions(modelsByProvider: Record<string, AIModelDescriptor[]>, catalogGroup?: (provider: string, label: string) => { group: string; badge?: AgentModelGroupBadge }): ChatbotModelOption[] {
     return Object.values(modelsByProvider).flat().map((m) => {
         // Next to the models of an executor (CR-009): the group and badge it gives the catalog.
@@ -126,7 +130,16 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit, openQuestio
             const model = agentModels ? agentModels.model : undefined;
             const reasoning = agentModels ? agentModels.reasoning : undefined;
             setSlashChoice(null);
+            // CR-097: a chat with messages goes on with the agent: they stay above (each under who wrote it), and the
+            // agent hears what was said with the first message.
+            const before = joinedActivity([...(task.precedingActivity ?? []), ...task.agent.activity], task.speaker);
+            const answered = task.speaker ? authorLabel(task.speaker) : 'Agentico';
+            const note = before.length > 0 ? interpolate(getAgenticoPrompts().agentJoined ?? JOINED_NOTE, {
+                agents: joinedAgents(before).join(', ') || answered,
+                transcript: chatTranscript(before, { person: t.transcriptPerson, agent: answered }),
+            }) : undefined;
             startSubagent(chosenStart.subagentId, params, {
+                ...(note ? { precedingActivity: before, note } : {}),
                 openingMessage: payload.text.trim(),
                 ...(taskId ? { taskId } : {}),
                 ...(payload.files.length > 0 ? { attachments: payload.files } : {}),
@@ -197,7 +210,7 @@ function AgenticoComposer({ task, editing, onCancelEdit, onSendEdit, openQuestio
             history: [], activity: activity as EntityChatSnapshot['activity'],
         }, { note });
     };
-    const header = choice ? slashBand(choice, () => setSlashChoice(null))
+    const header = choice ? slashBand(choice, () => setSlashChoice(null), chosenStart)
         : task.speaker && task.id !== ORCHESTRATOR_TASK_ID ? <AgentBand author={task.speaker} onLeave={leave} /> : null;
 
     return (
@@ -282,7 +295,7 @@ function startTakesFiles(subagentId: string): boolean {
  */
 function AgentBand({ author, slash, onLeave }: { author: ChatAuthor; slash?: string; onLeave?: () => void }) {
     const t = useAgenticoI18n();
-    const name = author.role ? `${author.name} (${author.role})` : author.name;
+    const name = authorLabel(author);
     const leave = interpolate(t.leaveAgent, { name: author.name });
     return (
         <span className="flex min-w-0 flex-1 items-center gap-2" data-agent-band="" {...(slash ? { 'data-slash-choice': slash, title: `/${slashNameOf(slash)}` } : {})}>
@@ -297,8 +310,10 @@ function AgentBand({ author, slash, onLeave }: { author: ChatAuthor; slash?: str
 }
 
 /** The band of the sub agent chosen with "/": its name; its X takes the choice away. */
-function slashBand(id: string, onRemove: () => void, label?: string) {
-    return <AgentBand author={{ name: label ?? findSubagentManifest(id)?.label ?? slashNameOf(id) }} slash={id} onLeave={onRemove} />;
+/** The band of the agent chosen with "/": CR-097, the name and role its start gives (the page names it), else its label. */
+function slashBand(id: string, onRemove: () => void, start?: { label: string; role?: string } | null) {
+    const author: ChatAuthor = start ? { name: start.label, ...(start.role ? { role: start.role } : {}) } : { name: findSubagentManifest(id)?.label ?? slashNameOf(id) };
+    return <AgentBand author={author} slash={id} onLeave={onRemove} />;
 }
 
 function AgenticoStarterComposer() {
@@ -382,7 +397,7 @@ function AgenticoStarterComposer() {
             onModelChange={changeModel}
             modelPlaceholder={t.selectModelPlaceholder}
             modelPicker={<ChatModelPicker models={startModels} model={startModel} onModelChange={changeModel} reasoning={agentModels ? agentModels.reasoning : startReasoning} onReasoningChange={agentModels ? agentModels.setReasoning : setStartReasoning} placeholder={t.selectModelPlaceholder} />}
-            {...(slashChoice ? { header: slashBand(slashChoice, () => setSlashChoice(null), chosenStart?.label) }
+            {...(slashChoice ? { header: slashBand(slashChoice, () => setSlashChoice(null), chosenStart) }
                 : startsWith ? { header: <AgentBand author={{ name: startsWith.label, ...(startsWith.role ? { role: startsWith.role } : {}) }} onLeave={() => leaveNewChatSubagent(startsWith.subagentId, startsWith.label)} /> }
                 : {})}
             minHeight={44}
@@ -910,6 +925,8 @@ export function Agentico({ defaultWidth, minWidth, maxWidth, onWidthChange }: Ag
             attachments={pendingStart.attachments}
             model={pendingStart.model}
             {...(pendingStart.reasoning ? { reasoning: pendingStart.reasoning } : {})}
+            {...(pendingStart.precedingActivity ? { precedingActivity: pendingStart.precedingActivity } : {})}
+            {...(pendingStart.note ? { note: pendingStart.note } : {})}
         />
     ) : null;
 

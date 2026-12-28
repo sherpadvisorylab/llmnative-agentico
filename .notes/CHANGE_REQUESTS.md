@@ -94,6 +94,8 @@
 | [CR-086](https://github.com/sherpadvisorylab/llmnative-agentico/issues/87) | Agenti avviati dalla chat con i parametri dell'app: il menu /, una chat nuova con l'agente scelto, il modello del runner | Media | CR-003, CR-060, CR-061, CR-085 | ✅ rilasciata (0.102.0) |
 | [CR-091](https://github.com/sherpadvisorylab/llmnative-agentico/issues/99) | Le agent chat di un pacchetto come chat standard di Agentico | Alta | CR-084, CR-085, CR-088, CR-089 | ✅ rilasciata (0.107.0) |
 | [CR-095](https://github.com/sherpadvisorylab/llmnative-agentico/issues/108) | Gli strumenti del runner 2.24 e la configurazione dei progetti | Alta | CR-074, CR-093, CR-094, runner #36 (2.24.0) | ✅ rilasciata (0.110.0) |
+| [CR-097](https://github.com/sherpadvisorylab/llmnative-agentico/issues/111) | La chat continua quando la persona sceglie un altro agente con "/" | Alta | CR-086, CR-096 | 🔄 in progress |
+| [CR-096](https://github.com/sherpadvisorylab/llmnative-agentico/issues/110) | Chi parla, sempre: icona, nome (tipo) e scheda del turno su ogni risposta | Alta | CR-018, CR-068 | 🔄 in progress |
 | [CR-094](https://github.com/sherpadvisorylab/llmnative-agentico/issues/106) | Le approvazioni della persona nelle chat d'agente | Alta | CR-008, CR-091, CR-092, runner #36 (2.24.0) | ✅ rilasciata (0.109.0) |
 | [CR-093](https://github.com/sherpadvisorylab/llmnative-agentico/issues/103) | Le risorse dell'app sul runner per identità, non per app | Alta | CR-078, runner #33 (2.23.0) | ✅ rilasciata (0.108.0, 0.108.1) |
 | [CR-092](https://github.com/sherpadvisorylab/llmnative-agentico/issues/101) | Il turno di una agent chat non si ferma se il browser si scollega | Alta | CR-091 | ✅ rilasciata (0.107.1) |
@@ -101,6 +103,40 @@
 | [CR-087](https://github.com/sherpadvisorylab/llmnative-agentico/issues/89) | Il nome della memoria nei Progetti come nella scheda Memoria: solo il namespace | Bassa | CR-047, framework CR-173 | ✅ rilasciata (0.105.0) |
 | [CR-088](https://github.com/sherpadvisorylab/llmnative-agentico/issues/90) | Uscire dalle domande: rispondere a parole proprie dal campo di testo | Media | CR-004, CR-005 | ✅ rilasciata (0.103.0) |
 | [CR-089](https://github.com/sherpadvisorylab/llmnative-agentico/issues/92) | Il modello scelto resta con la chat; "Skip" accanto a Next nelle domande | Media | CR-065, CR-085, CR-088, framework CR-172 | ✅ rilasciata (0.104.0) |
+
+---
+
+## CR-097 — La chat continua quando la persona sceglie un altro agente con "/"
+
+**Stato:** 🔄 in progress · Issue #111
+**Origine:** Playbook #96 passo 5, prova reale del 28/12/2026: la persona parla con Agentico, sceglie Anna con "/" e la
+conversazione sparisce; Anna non sa cosa si è detto. Decisione dello stesso giorno: la chat continua e il nuovo agente
+riceve il contesto; sotto, ogni agente tiene la sua sessione (non una chat unica condivisa).
+
+- Un agente con `slashStart` scelto in una chat dove la persona ha scritto: `startSubagent` riceve `precedingActivity`
+  (i messaggi di prima, ogni risposta col suo autore: `joinedActivity`) e `note` (`prompts.agentJoined`, con
+  `{agents}` = `joinedAgents` e `{transcript}`). I messaggi restano sopra e si salvano con la chat nuova; la nota va al
+  modello col primo messaggio (`run(params, { note })`), la persona vede solo ciò che ha scritto.
+- Una chat nuova senza messaggi parte come prima, senza nota.
+- `NewChatStart.slashLabel` e `slashGroup`: nome e titolo della riga in "/" mentre `slashStart` risponde (l'orchestratore
+  del progetto aperto in Playbook, `Jonny (orchestrator)` sotto il suo workflow).
+- Test: `tests/unit/slashStart.test.tsx` (CR-097), `tests/unit/speakerAlways.test.tsx`.
+
+---
+
+## CR-096 — Chi parla, sempre: icona, nome (tipo) e scheda del turno su ogni risposta
+
+**Stato:** 🔄 in progress · Issue #110
+**Origine:** Playbook #96 passo 5: un agente del workflow senza `speaker` rispondeva senza nome, senza scheda del
+turno e senza la barra sopra il composer. Decisione del 28/12/2026: la chat di Agentico è multi-agente e
+multi-persona, ogni risposta dice sempre chi l'ha scritta; nessuna impostazione la nasconde.
+
+- `speakerOf(manifest, params)`: `speaker`, altrimenti `author`, altrimenti `{ name: label }`. La usano la chat di un
+  subagente (e quindi la sua barra, che resta dopo il primo messaggio) e le sessioni precedenti.
+- L'orchestratore si firma sempre "Agentico", anche in una chat nuova: le sue risposte hanno icona, nome e scheda.
+- L'intestazione di una risposta mostra `name (role)` come la barra (`authorLabel`); il nome apre la scheda (CR-068).
+- Con un agente che parla sempre, anche i messaggi delle persone mostrano icona e nome (default di `showAuthors`).
+- Test: `tests/unit/speakerAlways.test.tsx`.
 
 ---
 
