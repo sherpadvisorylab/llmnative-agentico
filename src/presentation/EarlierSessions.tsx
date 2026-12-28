@@ -11,6 +11,14 @@ import { followedObjects } from '../domain/workflowObjectRuns';
 import { earlierSessions } from '../domain/chatThread';
 import { chatStartedAt, chatTitle, onEntityChatsChange, type EntityChatSnapshot } from '../domain/entityChatStore';
 import { findSubagentManifest } from '../domain/subagentRegistry';
+import { speakerOf } from '../domain/subagentManifest';
+import type { ChatAuthor } from '../domain/entityChatStore';
+
+/** CR-096: who answers in an earlier session: its subagent's speaker (else author, else label); Agentico for its own. */
+const speakerOfChat = (subagentId: string, params: Record<string, unknown>): ChatAuthor => {
+    const manifest = findSubagentManifest(subagentId);
+    return manifest ? speakerOf(manifest, params) : { name: 'Agentico' };
+};
 import { useAgenticoI18n } from '../i18n';
 
 /** The line that opens a session: its title and when it started, and what to do with it. */
@@ -43,7 +51,7 @@ function SessionLog({ chat, thread, from, to, showEvents }: { chat: EntityChatSn
             <AgentActivityLog
                 activity={chat.activity}
                 pinUserMessages={false}
-                speaker={findSubagentManifest(chat.subagentId)?.speaker?.(chat.params)}
+                speaker={speakerOfChat(chat.subagentId, chat.params)}
                 events={events}
             />
         </ObjectEventsContext.Provider>

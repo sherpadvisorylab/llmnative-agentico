@@ -50,6 +50,19 @@ export interface PendingCarryOver {
  * riconoscere "ce n'è già uno aperto" senza dover tenere un riferimento separato. */
 export const ORCHESTRATOR_TASK_ID = 'agentico-orchestrator';
 
+/** How a page or the chat starts a sub agent (AgenticoContextValue.startSubagent). */
+export interface StartSubagentOptions {
+    taskId?: string;
+    openingMessage?: string;
+    attachments?: File[];
+    model?: string;
+    reasoning?: 'low' | 'medium' | 'high' | 'max';
+    /** CR-097: the messages of the chat it continues, shown above its own and saved with it. */
+    precedingActivity?: AgentActivityEntry[];
+    /** CR-097: told to the model with the first message (what was said before it). */
+    note?: string;
+}
+
 /** See AgenticoContextValue.pendingFollowUp. */
 export interface PendingFollowUp {
     id: string;
@@ -406,9 +419,9 @@ interface AgenticoContextValue {
      * task. `taskId` keeps one task per entity (start it again = the same task); `openingMessage`
      * is shown as the first message of the person and given to the first turn, with its `attachments` and the `model`
      * the person chose (CR-061). */
-    startSubagent: (subagentId: string, params: Record<string, unknown>, options?: { taskId?: string; openingMessage?: string; attachments?: File[]; model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max' }) => void;
+    startSubagent: (subagentId: string, params: Record<string, unknown>, options?: StartSubagentOptions) => void;
     /** Present = a startSubagent() is pending, read by Agentico.tsx to mount its SubagentRunner. */
-    pendingStart: { subagentId: string; params: Record<string, unknown>; taskId?: string; openingMessage?: string; attachments?: File[]; model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max' } | null;
+    pendingStart: ({ subagentId: string; params: Record<string, unknown> } & StartSubagentOptions) | null;
     /** Changes at every startSubagent() — React `key` of that SubagentRunner. */
     startRunId: string | null;
 }
@@ -748,10 +761,10 @@ export function AgenticoProvider({ children, scope = null, person = null, thread
         setResumeWithAIRunId(crypto.randomUUID());
     }, []);
 
-    const [pendingStart, setPendingStart] = useState<{ subagentId: string; params: Record<string, unknown>; taskId?: string; openingMessage?: string; attachments?: File[]; model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max' } | null>(null);
+    const [pendingStart, setPendingStart] = useState<({ subagentId: string; params: Record<string, unknown> } & StartSubagentOptions) | null>(null);
     const [startRunId, setStartRunId] = useState<string | null>(null);
 
-    const startSubagent = useCallback((subagentId: string, params: Record<string, unknown>, options?: { taskId?: string; openingMessage?: string; attachments?: File[]; model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max' }) => {
+    const startSubagent = useCallback((subagentId: string, params: Record<string, unknown>, options?: StartSubagentOptions) => {
         openPanel();
         setPendingStart({ subagentId, params, ...options });
         setStartRunId(crypto.randomUUID());

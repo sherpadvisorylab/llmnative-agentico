@@ -73,6 +73,8 @@
 
 | CR | Real state | What is missing |
 |----|-----------|-----------------|
+| CR-097 | 🔄 | The chat goes on with the agent picked with "/" (`precedingActivity`, `note`, `prompts.agentJoined`; `NewChatStart.slashLabel`/`slashGroup`): implemented and tested; to release with CR-096 and to verify in Playbook. Issue #111. |
+| CR-096 | 🔄 | Who speaks, always (`speakerOf`, the orchestrator "Agentico", `name (role)` on each reply): implemented and tested; to release and to verify in Playbook on a real chat. Issue #110. |
 | CR-067 | ✅ | The agents of a workflow in the chat while they work: after the turn of the card that opened the CR, a box per agent turn (icon, name, skill, loader, summary) and the waits between them, from the events of the app. Released in 0.80.0 and 0.81.0, verified in Playbook on sherpalab/testt #18. Issue #51 closed. |
 | CR-068 | ✅ | The agents of a workflow in the chat in real time and live: the start and end of a run from the runner to the chat, what the agent writes inside its box, the technical sheet from the name of an agent. Released in 0.82.0, verified in Playbook on sherpalab/testt #22 (Playbook PR #22). Issue #52 closed. |
 | CR-069 | ✅ | Real costs and not real costs (subscriptions) apart: the cost of use of a run on a subscription kept (`subscriptionCost`), the overview, projects and accounts with it apart, budgets and alerts on the real one only; the Activity in five columns. Released in 0.84.0, verified in Playbook on sherpalab/testt. Issue #53 closed. |

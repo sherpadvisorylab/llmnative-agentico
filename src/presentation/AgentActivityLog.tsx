@@ -4,6 +4,7 @@ import { AgenticoNavigateContext } from './AgenticoContext';
 import { ActionButton, Badge, Card, ChatMarkdown, ChatQuestions, ChatReasoning, Code, Icon, Identicon, ImageAvatar, LoadingButton, Modal, Tree, interpolate } from '@llmnative/react';
 import { SheetName, sheetOfOutcome } from './TurnSheet';
 import type { ChatAuthor } from '../domain/entityChatStore';
+import { authorLabel } from '../domain/subagentManifest';
 import { placeEvents, type ThreadEvent } from '../domain/threadEvents';
 import { ThreadEventCard } from './ThreadEvents';
 import type { AgentActivityEntry } from './useAgent';
@@ -759,7 +760,8 @@ function AgentTurn({ speaker, entries, questions, docked }: {
             <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 pb-0.5">
                     {/* CR-068: the name opens the technical sheet of the turn (model, who paid and how, tokens), not a line under each reply. */}
-                    <SheetName name={speaker.name} sheets={outcomes.map(sheetOfOutcome)} className="truncate text-xs font-medium text-foreground" />
+                    {/* CR-096: its name and what it is, `Anna (analyst)`, as in the band of the composer. */}
+                    <SheetName name={authorLabel(speaker)} sheets={outcomes.map(sheetOfOutcome)} className="truncate text-xs font-medium text-foreground" />
                     {lead.length > 0 && <ProcessSummary parts={lead} open={open} onToggle={() => setOpen((value) => !value)} />}
                 </div>
                 {open && lead.length > 0 && <ProcessDetails parts={lead} />}

@@ -204,7 +204,10 @@ export interface SubagentManifest<TParams = any, TContext = any, TResult = any> 
      * keeps its own context: the model never reads the others. Absent: each chat stands alone.
      */
     thread?(params: Record<string, unknown>): string | undefined;
-    /** CR-018: who answers in its chats (its name and picture), shown at the start of each of its turns. */
+    /**
+     * CR-018: who answers in its chats (its name and picture), shown at the start of each of its turns.
+     * CR-096: always shown; absent (or undefined), its `author`, else its `label` (`speakerOf`).
+     */
     speaker?(params: Record<string, unknown>): ChatAuthor | undefined;
     /** true = the orchestrator offers this subagent only when the conversation is scoped to it,
      * i.e. a component anchored to it is on the page (CR-003): a subagent that makes sense on
@@ -284,3 +287,14 @@ export interface SubagentComponentContext {
      * modulo da compilare. */
     userMessage: string;
 }
+
+/**
+ * CR-096: who answers in the chats of a subagent, always: its `speaker`, else its `author`, else its `label`. A chat of
+ * Agentico is of many agents and many people: each reply says who wrote it.
+ */
+export function speakerOf(manifest: Pick<SubagentManifest<any, any, any>, 'speaker' | 'author' | 'label'>, params: Record<string, unknown>): ChatAuthor {
+    return manifest.speaker?.(params) ?? manifest.author ?? { name: manifest.label };
+}
+
+/** CR-096: the name of who speaks as the chat shows it: `Anna (analyst)`, `Jonny (Orchestrator)`, or the name alone. */
+export const authorLabel = (author: Pick<ChatAuthor, 'name' | 'role'>) => (author.role ? `${author.name} (${author.role})` : author.name);

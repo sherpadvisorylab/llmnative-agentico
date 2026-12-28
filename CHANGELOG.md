@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- CR-096 (#110): who speaks, always. A chat of Agentico is of many agents and many people: each reply says who wrote it.
+  A subagent without `speaker` answers with its `author`, else its `label` (`speakerOf`), so its replies have a picture
+  and a name that opens the technical sheet of the turn (CR-068), and its band stays over the composer after the first
+  message. The orchestrator always signs its replies "Agentico", in a new chat too. The heading of a reply shows what
+  the agent is after its name, `Jonny (Orchestrator)`, as the band does (`authorLabel`). No setting hides it.
+- CR-097 (#111): the chat goes on when the person picks another agent with "/". An agent with a chat of its own
+  (`slashStart`) picked in a chat that has messages no longer starts from nothing: the messages before stay above, each
+  under who wrote it, and are saved with its chat; the agent hears what was said with the first message
+  (`prompts.agentJoined`), the person sees only what they wrote. Each agent keeps its own session. A new chat with no
+  messages starts as before.
+
+### Added
+
+- CR-097 (#111): `NewChatStart.slashLabel` and `slashGroup`, the name and heading of the line in "/" while its
+  `slashStart` answers (an agent whose name depends on the page): the line has the picture of the name the start gives,
+  and the band names it with its `label` and `role` from the moment it is chosen. `startSubagent(..., { precedingActivity, note })`,
+  and `note` in `run()` of `useAgent`: told to the model with the first message.
+
 ## [0.110.0] - 2026-12-24
 
 ### Added

@@ -4,7 +4,7 @@ import { useAgenticoI18n } from '../i18n';
 import type { AIConversationTurn } from '@llmnative/react';
 import { useAgent, type AgentActivityEntry } from './useAgent';
 import { useAgentico } from './AgenticoContext';
-import type { SubagentManifest } from '../domain/subagentManifest';
+import { speakerOf, type SubagentManifest } from '../domain/subagentManifest';
 import { getDestinationRegistry } from '../domain/destinationRegistry';
 import { componentSubagentOf, isPackageSubagent, resultMetaOf, subagentAppOptions } from '../domain/subagentRegistry';
 import type { ResultDestination } from '../domain/resultDestination';
@@ -36,7 +36,10 @@ const noControls: UseSubagentControls = () => ({});
 export function SubagentRunner({
     manifest, params, extraDestinations, precedingActivity, taskId: taskIdProp, resumeSeed, model, reasoning, openingMessage, attachments, onStepEnd, note,
 }: {
-    /** With `resumeSeed`: told to the model with the next message (what was said while another agent answered). */
+    /**
+     * With `resumeSeed`: told to the model with the next message (what was said while another agent answered). CR-097:
+     * without, told with the first message (what was said in the chat it continues, `precedingActivity`).
+     */
     note?: string;
     manifest: SubagentManifest<any, any, any>;
     params: Record<string, unknown>;
@@ -83,7 +86,8 @@ export function SubagentRunner({
     const agent = useAgent(definition, { defaultEnabled: true, agent: manifest.id, ...(sidebar.person ? { author: sidebar.person } : {}) });
     // CR-018: the chat this one is a session of, and who answers in it.
     const thread = manifest.thread?.(params) || undefined;
-    const speaker = manifest.speaker?.(params);
+    // CR-096: always someone: its speaker, else its author, else its label.
+    const speaker = speakerOf(manifest, params as Record<string, unknown>);
     const scope = sidebar.scope;
     const proxyFetch = useProxy();
     const taskId = useRef(taskIdProp ?? `subagent-${manifest.id}-${crypto.randomUUID()}`).current;
@@ -141,7 +145,7 @@ export function SubagentRunner({
             // choice instead of this instance's own just-resolved default.
             if (model) agent.setSelectedModel(model);
             if (reasoning) agent.setReasoning(reasoning);
-            void agent.run(manifest.toParams(params), { model, openingMessage, ...(attachments?.length ? { attachments } : {}) }).then((r) => { if (r) setResult(r); });
+            void agent.run(manifest.toParams(params), { model, openingMessage, ...(attachments?.length ? { attachments } : {}), ...(note ? { note } : {}) }).then((r) => { if (r) setResult(r); });
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [readyToStart]);
@@ -387,7 +391,7 @@ export function SubagentRunner({
             panelExtraAnchorIndex: panelExtraAnchorIndexRef.current,
             onDismiss: dismiss,
             ...(thread ? { thread } : {}),
-            ...(speaker ? { speaker } : {}),
+            speaker,
             // Saved at every turn: leaving it asks nothing (see Agentico.tsx, "new chat").
             ...(chatEntityId ? { savedToDisk: true } : {}),
             panelActions: stepBack ? <>{controls.content}{stepBack}</> : controls.content,

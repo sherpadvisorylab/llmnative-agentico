@@ -176,7 +176,8 @@ export interface UseAgentResult<TParams, TResult> extends AgentControlState {
      * Opzionale perché non ogni chiamante di run() è una chat (es. i subagent lanciati da
      * modale/form come theme/html-to-liquid non hanno un "messaggio utente" testuale da
      * mostrare). */
-    run: (params: TParams, opts?: { attachments?: File[]; model?: string; openingMessage?: string }) => Promise<TResult | null>;
+    /** CR-097: `note` is told to the model with the first message, never shown (what was said in the chat before it). */
+    run: (params: TParams, opts?: { attachments?: File[]; model?: string; openingMessage?: string; note?: string }) => Promise<TResult | null>;
     /** Continua la conversazione avviata da run() con un messaggio dell'utente — il modello
      * può invocare i tool dell'agente con i parametri suggeriti nel messaggio. Richiede che
      * run() sia già stato eseguito con AI abilitata (altrimenti `error` viene impostato).
@@ -1130,7 +1131,9 @@ export function useAgent<TParams, TContext, TResult>(
         }
     };
 
-    const run = async (params: TParams, opts?: { attachments?: File[]; model?: string; openingMessage?: string }): Promise<TResult | null> => {
+    const run = async (params: TParams, opts?: { attachments?: File[]; model?: string; openingMessage?: string; note?: string }): Promise<TResult | null> => {
+        // CR-097: what the model reads first, before the message of the person.
+        const withNote = (text: string) => (opts?.note ? `${opts.note}\n\n${text}` : text);
         if (runningRef.current) { setError(labelsRef.current.requestInProgress); return null; }
         runningRef.current = true;
         setError(null);
@@ -1159,7 +1162,7 @@ export function useAgent<TParams, TContext, TResult>(
                 setCanContinue(true);
                 // The model chosen for the new chat (the composer that started it) comes before the project's.
                 offerRemoteModels(params, opts?.model || chatModelRef.current);
-                return await runRemoteTurn(opts?.openingMessage ?? '', true, undefined, undefined, await filesFor(opts?.attachments));
+                return await runRemoteTurn(withNote(opts?.openingMessage ?? ''), true, undefined, undefined, await filesFor(opts?.attachments));
             }
             if (alongside) {
                 offerRemoteModels(params, opts?.model);
@@ -1168,7 +1171,7 @@ export function useAgent<TParams, TContext, TResult>(
                 if (isRemoteModel(picked)) {
                     setCanContinue(true);
                     remoteStartedRef.current = true;
-                    return await runRemoteTurn(opts?.openingMessage ?? '', true, picked, undefined, await filesFor(opts?.attachments));
+                    return await runRemoteTurn(withNote(opts?.openingMessage ?? ''), true, picked, undefined, await filesFor(opts?.attachments));
                 }
             }
 
@@ -1194,7 +1197,7 @@ export function useAgent<TParams, TContext, TResult>(
                 ? await Promise.all(opts.attachments.map((file) => PromptUtils.fileToAttachment(file)))
                 : undefined;
             const prompt = applyMicroPrompts(definition.buildPrompt(params, context), definition.microPromptIds);
-            return await runTurn(prompt, aiAttachments, overrideModel);
+            return await runTurn(withNote(prompt), aiAttachments, overrideModel);
         } catch (err) {
             setError(extractErrorMessage(err));
             return null;

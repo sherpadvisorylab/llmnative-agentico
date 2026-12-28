@@ -51,14 +51,17 @@ export function useSlashSubagents(onChoose?: (id: string) => void, options?: { o
     return useMemo(() => getChatSubagents()
         .filter((manifest) => !chatAgentsOff.includes(manifest.id))
         .filter((manifest) => (manifest.slashStart ? Boolean(slashStartOf(manifest.id)) : !onlyStarts && !manifest.onlyWhenAnchored))
-        .map((manifest) => ({
+        .map((manifest) => ({ manifest, start: manifest.slashStart ? slashStartOf(manifest.id) : null }))
+        .map(({ manifest, start }) => ({
             // The name with "/" between app and agent (and the levels after), never the id of the tools of the model.
             name: slashNameOf(manifest.id),
             // `/Anna (analyst)` under the heading of its workflow (framework CR-168); typing its name finds it too.
-            label: manifest.slashLabel ?? manifest.label,
+            // CR-097: those of its `slashStart` first, when the page says them.
+            label: start?.slashLabel ?? manifest.slashLabel ?? manifest.label,
             icon: manifest.icon ?? 'bot',
-            ...(manifest.author ? { avatar: slashAvatar(manifest.author) } : {}),
-            group: manifest.slashGroup ?? t.slashSubagents,
+            // CR-097: an agent the page names (its start has `slashLabel`) has the picture of that name, as in its chat.
+            ...(manifest.author ? { avatar: slashAvatar(manifest.author) } : start?.slashLabel ? { avatar: slashAvatar({ name: start.label }) } : {}),
+            group: start?.slashGroup ?? manifest.slashGroup ?? t.slashSubagents,
             handler: () => {
                 setSlashChoice(manifest.id);
                 if (!manifest.slashStart) onChoose?.(manifest.id);

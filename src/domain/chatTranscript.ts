@@ -25,3 +25,19 @@ export function chatTranscript(activity: readonly Entry[], names: { person: stri
     if (text.length > max) text = `…\n\n${text.slice(text.length - max)}`;
     return text;
 }
+
+/**
+ * CR-097: the messages of a chat that goes on with an agent picked with "/": each reply of an agent under who wrote it
+ * (`speaker` for those with no author). None when the person has not written yet: a new chat starts as before.
+ */
+export function joinedActivity<E extends Entry>(activity: readonly E[], speaker?: ChatAuthor): E[] {
+    if (!activity.some((entry) => entry.kind === 'user')) return [];
+    return activity.map((entry) => (entry.kind === 'thinking' && speaker && !entry.author ? { ...entry, author: speaker } : entry));
+}
+
+/** CR-097: who answered in those messages, `name (role)`, each once, in order. */
+export function joinedAgents(activity: readonly Entry[]): string[] {
+    const names = activity.filter((entry) => entry.kind === 'thinking' && entry.author)
+        .map((entry) => (entry.author!.role ? `${entry.author!.name} (${entry.author!.role})` : entry.author!.name));
+    return [...new Set(names)];
+}
