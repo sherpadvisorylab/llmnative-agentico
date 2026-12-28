@@ -94,8 +94,8 @@
 | [CR-086](https://github.com/sherpadvisorylab/llmnative-agentico/issues/87) | Agenti avviati dalla chat con i parametri dell'app: il menu /, una chat nuova con l'agente scelto, il modello del runner | Media | CR-003, CR-060, CR-061, CR-085 | ✅ rilasciata (0.102.0) |
 | [CR-091](https://github.com/sherpadvisorylab/llmnative-agentico/issues/99) | Le agent chat di un pacchetto come chat standard di Agentico | Alta | CR-084, CR-085, CR-088, CR-089 | ✅ rilasciata (0.107.0) |
 | [CR-095](https://github.com/sherpadvisorylab/llmnative-agentico/issues/108) | Gli strumenti del runner 2.24 e la configurazione dei progetti | Alta | CR-074, CR-093, CR-094, runner #36 (2.24.0) | ✅ rilasciata (0.110.0) |
-| [CR-097](https://github.com/sherpadvisorylab/llmnative-agentico/issues/111) | La chat continua quando la persona sceglie un altro agente con "/" | Alta | CR-086, CR-096 | 🔄 in progress |
-| [CR-096](https://github.com/sherpadvisorylab/llmnative-agentico/issues/110) | Chi parla, sempre: icona, nome (tipo) e scheda del turno su ogni risposta | Alta | CR-018, CR-068 | 🔄 in progress |
+| [CR-097](https://github.com/sherpadvisorylab/llmnative-agentico/issues/111) | La chat continua quando la persona sceglie un altro agente con "/" | Alta | CR-086, CR-096 | ✅ rilasciata (0.111.0) |
+| [CR-096](https://github.com/sherpadvisorylab/llmnative-agentico/issues/110) | Chi parla, sempre: icona, nome (tipo) e scheda del turno su ogni risposta | Alta | CR-018, CR-068 | ✅ rilasciata (0.111.0) |
 | [CR-094](https://github.com/sherpadvisorylab/llmnative-agentico/issues/106) | Le approvazioni della persona nelle chat d'agente | Alta | CR-008, CR-091, CR-092, runner #36 (2.24.0) | ✅ rilasciata (0.109.0) |
 | [CR-093](https://github.com/sherpadvisorylab/llmnative-agentico/issues/103) | Le risorse dell'app sul runner per identità, non per app | Alta | CR-078, runner #33 (2.23.0) | ✅ rilasciata (0.108.0, 0.108.1) |
 | [CR-092](https://github.com/sherpadvisorylab/llmnative-agentico/issues/101) | Il turno di una agent chat non si ferma se il browser si scollega | Alta | CR-091 | ✅ rilasciata (0.107.1) |
@@ -108,7 +108,7 @@
 
 ## CR-097 — La chat continua quando la persona sceglie un altro agente con "/"
 
-**Stato:** 🔄 in progress · Issue #111
+**Stato:** ✅ rilasciata il 28/12/2026 (0.111.0) · Issue #111 · PR #112
 **Origine:** Playbook #96 passo 5, prova reale del 28/12/2026: la persona parla con Agentico, sceglie Anna con "/" e la
 conversazione sparisce; Anna non sa cosa si è detto. Decisione dello stesso giorno: la chat continua e il nuovo agente
 riceve il contesto; sotto, ogni agente tiene la sua sessione (non una chat unica condivisa).
@@ -126,7 +126,7 @@ riceve il contesto; sotto, ogni agente tiene la sua sessione (non una chat unica
 
 ## CR-096 — Chi parla, sempre: icona, nome (tipo) e scheda del turno su ogni risposta
 
-**Stato:** 🔄 in progress · Issue #110
+**Stato:** ✅ rilasciata il 28/12/2026 (0.111.0) · Issue #110 · PR #112
 **Origine:** Playbook #96 passo 5: un agente del workflow senza `speaker` rispondeva senza nome, senza scheda del
 turno e senza la barra sopra il composer. Decisione del 28/12/2026: la chat di Agentico è multi-agente e
 multi-persona, ogni risposta dice sempre chi l'ha scritta; nessuna impostazione la nasconde.
