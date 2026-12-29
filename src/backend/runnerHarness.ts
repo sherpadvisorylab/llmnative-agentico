@@ -43,16 +43,21 @@ export function modelOf(value: string): RunnerChatModel | null {
 export function harnessModels(models: RunnerModels, texts: Pick<RunnerHarnessTexts, 'group'>, names: Record<string, string> = {}): AgentExecutorModel[] {
     return models.providers
         .filter((provider) => provider.available > 0 && (provider.yours > 0 || provider.tenant > 0))
-        .flatMap((provider) => provider.models.map((model) => {
-            const version = provider.resolved?.[model];
-            const name = version ? names[version] : undefined;
-            return {
-                label: name ?? model,
-                ...(version ? { detail: name ? model : version } : {}),
-                value: `${PREFIX}${provider.id}/${model}`,
-                group: texts.group(PROVIDER_NAMES[provider.id] ?? provider.id),
-            };
-        }));
+        .flatMap((provider) => provider.models.map((model) => ({
+            ...runnerModelLabel(provider, model, names),
+            value: `${PREFIX}${provider.id}/${model}`,
+            group: texts.group(PROVIDER_NAMES[provider.id] ?? provider.id),
+        })));
+}
+
+/**
+ * CR-099, CR-100: how an alias of the runner is shown: the name of its version with the alias as detail; without a
+ * name, the alias with the version as detail; without a version, the alias.
+ */
+export function runnerModelLabel(provider: { resolved?: Record<string, string> }, model: string, names: Record<string, string>): { label: string; detail?: string } {
+    const version = provider.resolved?.[model];
+    const name = version ? names[version] : undefined;
+    return { label: name ?? model, ...(version ? { detail: name ? model : version } : {}) };
 }
 
 /** CR-099: the names models.dev gives the versions of the aliases of the runner (`claude-opus-5-5` → Claude Opus 5.5). */

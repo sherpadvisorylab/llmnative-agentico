@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- CR-100 (#118): Projects → models shows the models as the composer does. An alias of the runner by the name of its
+  version with the alias small next to it (also the default of the runner), else the alias with its version, else the
+  alias; a model of the Cloud by the name models.dev gives it with its id small next to it. The values saved do not
+  change. `runnerModelLabel`, `cloudModelOption`.
+
 ## [0.113.0] - 2026-12-29
 
 ### Changed
