@@ -19,6 +19,8 @@ import {
     Percentage,
     Table,
     interpolate,
+    withModelsDevNames,
+    type AIModelDescriptor,
 } from '@llmnative/react';
 import type { AgentBudgets } from '../domain/agentActivity';
 import { DEFAULT_EFFORT, resolveAgentModel, runnerDefaultModel, type AgentEffort, type AgentModelChoice, type AgentProjectModels, type ChatModelSource } from '../domain/projectModels';
@@ -45,6 +47,7 @@ import { SaveFooter, useDirty } from './saveState';
 import { ModelEffortPicker, cloudModelName, cloudProviderLabel, useEffortLabel, type ModelEffortGroup, type ModelEffortValue } from './ModelEffortPicker';
 import { runnerProvider } from './AgenticoConnectionsSettings';
 import { getSubagentRegistry } from '../domain/subagentRegistry';
+import { runnerModelLabel, runnerModelNames } from '../backend/runnerHarness';
 import type { OrganizationPlace } from '../domain/organizationPlace';
 import { OrganizationModal, OrganizationSummary, placeModelName, type AgenticoPlace } from './AgenticoOrganization';
 
@@ -64,9 +67,16 @@ const pctOf = (spent: number, limit?: number) => (limit === undefined ? undefine
 const barVariant = (pct: number) => (pct >= 100 ? 'danger' : pct >= 80 ? 'warning' : 'success');
 
 /** The default of a runner: the subscription that has a model (#45: the one rule of the domain). */
-function runnerDefault(defaults: Record<string, AgenticoRunnerDefault>): AgenticoPlace['default'] {
+function runnerDefault(defaults: Record<string, AgenticoRunnerDefault>, labelOf: (model: string) => string | undefined = () => undefined): AgenticoPlace['default'] {
     const found = runnerDefaultModel(defaults);
-    return found ? { model: found.model!, label: found.label, ...(found.effort ? { reasoning: found.effort } : {}) } : null;
+    // CR-100: the default by the name of the version of its alias, when the runner knows it.
+    return found ? { model: found.model!, label: labelOf(found.model!) ?? found.label, ...(found.effort ? { reasoning: found.effort } : {}) } : null;
+}
+
+/** CR-100: a model of the Cloud in the tables: the name of models.dev with the id as detail, else the id. */
+export function cloudModelOption(model: AIModelDescriptor): { value: string; label: string; detail?: string } {
+    const id = cloudModelName(model.id);
+    return model.name ? { value: model.id, label: model.name, detail: id } : { value: model.id, label: cloudModelName(model.label ?? model.id) };
 }
 
 /** The models of the Cloud of the organization, as its chats name them. */
@@ -78,7 +88,8 @@ async function readCloudModels(backend: AgenticoBackend, label: string): Promise
         label: cloudLabel(provider.id),
         icon: 'cloud',
         where: { id: CLOUD_PLACE, label, icon: 'cloud' },
-        models: (await (store.models ? store.models(provider.id) : Promise.resolve([])).catch(() => [])).map((model) => ({ value: model.id, label: cloudModelName(model.label ?? model.id) })),
+        // CR-100: the name of models.dev with the id small next to it, as in the composer.
+        models: (await withModelsDevNames(provider.id, await (store.models ? store.models(provider.id) : Promise.resolve([])).catch(() => [])).catch(() => [])).map((model) => cloudModelOption(model)),
     })));
     return groups.filter((group) => group.models.length);
 }
@@ -152,7 +163,9 @@ export function AgenticoProjects({ backend, me, locale, onStack }: { backend: Ag
                 const base: AgenticoPlace = { id: runner.id, label, icon: 'server', providers: [], default: null, groups: [] };
                 setWhere((before) => ({ ...before, [runner.id]: before[runner.id] ?? base }));
                 if (!backend.projects.runner) continue;
-                backend.projects.runner(runner.id).then((read) => {
+                backend.projects.runner(runner.id).then(async (read) => {
+                    // CR-100: the names of the versions of its aliases, as in the composer.
+                    const names = read.models ? await runnerModelNames(read.models).catch(() => ({})) : {};
                     const offered = (read.models?.providers ?? []).filter((provider) => provider.available > 0 && (provider.yours > 0 || provider.tenant > 0));
                     const at = { id: runner.id, label: interpolate(t.connRunnerOf, { name: label }), icon: 'server' };
                     setWhere((before) => ({
@@ -160,9 +173,13 @@ export function AgenticoProjects({ backend, me, locale, onStack }: { backend: Ag
                         [runner.id]: {
                             ...base,
                             providers: offered.map((provider) => runnerProvider(provider.id).label),
-                            default: runnerDefault(read.defaults),
+                            default: runnerDefault(read.defaults, (value) => {
+                                const [provider, model] = value.split('::');
+                                const found = offered.find((item) => item.id === provider);
+                                return found && model && found.resolved?.[model] ? runnerModelLabel(found, model, names).label : undefined;
+                            }),
                             read: true,
-                            groups: offered.map((provider) => ({ id: provider.id, label: runnerProvider(provider.id).label, icon: runnerProvider(provider.id).icon, where: at, models: provider.models.map((model) => ({ value: `${provider.id}::${model}`, label: model })) })),
+                            groups: offered.map((provider) => ({ id: provider.id, label: runnerProvider(provider.id).label, icon: runnerProvider(provider.id).icon, where: at, models: provider.models.map((model) => ({ value: `${provider.id}::${model}`, ...runnerModelLabel(provider, model, names) })) })),
                         },
                     }));
                 }, () => undefined);
@@ -386,7 +403,7 @@ function AgenticoProjectModal({ backend, client, place, name, cloud, background,
     }, []);
 
     // The agents run with the keys of the Cloud: their models are `provider/model`.
-    const agentGroups: ModelEffortGroup[] = (cloud?.groups ?? []).map((group) => ({ ...group, models: group.models.map((model) => ({ value: `${group.id}/${cloudModelName(model.value)}`, label: model.label ?? cloudModelName(model.value) })) }));
+    const agentGroups: ModelEffortGroup[] = (cloud?.groups ?? []).map((group) => ({ ...group, models: group.models.map((model) => ({ value: `${group.id}/${cloudModelName(model.value)}`, label: model.label ?? cloudModelName(model.value), ...(model.detail ? { detail: model.detail } : {}) })) }));
     const levelOf = (value: ModelEffortValue | undefined) => (value ? { ...(value.model ? { model: value.model } : {}), ...(value.reasoning ? { effort: value.reasoning } : {}) } : undefined);
     type Under = Pick<ModelRow, 'groups' | 'fallback' | 'sources'>;
     const under = (at: AgenticoPlace | undefined): Under => ({
