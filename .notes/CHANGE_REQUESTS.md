@@ -94,7 +94,7 @@
 | [CR-086](https://github.com/sherpadvisorylab/llmnative-agentico/issues/87) | Agenti avviati dalla chat con i parametri dell'app: il menu /, una chat nuova con l'agente scelto, il modello del runner | Media | CR-003, CR-060, CR-061, CR-085 | ✅ rilasciata (0.102.0) |
 | [CR-091](https://github.com/sherpadvisorylab/llmnative-agentico/issues/99) | Le agent chat di un pacchetto come chat standard di Agentico | Alta | CR-084, CR-085, CR-088, CR-089 | ✅ rilasciata (0.107.0) |
 | [CR-095](https://github.com/sherpadvisorylab/llmnative-agentico/issues/108) | Gli strumenti del runner 2.24 e la configurazione dei progetti | Alta | CR-074, CR-093, CR-094, runner #36 (2.24.0) | ✅ rilasciata (0.110.0) |
-| [CR-098](https://github.com/sherpadvisorylab/llmnative-agentico/issues/114) | I modelli col nome di models.dev nel composer | Media | framework CR-175 | 🔄 in progress |
+| [CR-098](https://github.com/sherpadvisorylab/llmnative-agentico/issues/114) | I modelli col nome di models.dev nel composer | Media | framework CR-175 | ✅ rilasciata (0.112.0) |
 | [CR-097](https://github.com/sherpadvisorylab/llmnative-agentico/issues/111) | La chat continua quando la persona sceglie un altro agente con "/" | Alta | CR-086, CR-096 | ✅ rilasciata (0.111.0) |
 | [CR-096](https://github.com/sherpadvisorylab/llmnative-agentico/issues/110) | Chi parla, sempre: icona, nome (tipo) e scheda del turno su ogni risposta | Alta | CR-018, CR-068 | ✅ rilasciata (0.111.0) |
 | [CR-094](https://github.com/sherpadvisorylab/llmnative-agentico/issues/106) | Le approvazioni della persona nelle chat d'agente | Alta | CR-008, CR-091, CR-092, runner #36 (2.24.0) | ✅ rilasciata (0.109.0) |
@@ -109,7 +109,7 @@
 
 ## CR-098 — I modelli col nome di models.dev nel composer
 
-**Stato:** 🔄 in progress · Issue #114
+**Stato:** ✅ rilasciata il 29/12/2026 (0.112.0) · Issue #114 · PR #115
 **Origine:** il menu dei modelli del composer mostrava l'id tecnico (`claude-opus-5-5`); con il framework 3.35.0
 (CR-175) ogni modello ha il nome di models.dev, uguale su ogni provider ("Claude Opus 5.5").
 
