@@ -73,6 +73,11 @@ function runnerDefault(defaults: Record<string, AgenticoRunnerDefault>, labelOf:
     return found ? { model: found.model!, label: labelOf(found.model!) ?? found.label, ...(found.effort ? { reasoning: found.effort } : {}) } : null;
 }
 
+/** CR-100: the label of a model among the models of a row (with their names); none when it is not there. */
+export function modelLabelIn(groups: readonly ModelEffortGroup[], model: string | undefined): string | undefined {
+    return model ? groups.flatMap((group) => group.models).find((item) => item.value === model)?.label : undefined;
+}
+
 /** CR-100: a model of the Cloud in the tables: the name of models.dev with the id as detail, else the id. */
 export function cloudModelOption(model: AIModelDescriptor): { value: string; label: string; detail?: string } {
     const id = cloudModelName(model.id);
@@ -585,7 +590,7 @@ function AgenticoProjectModal({ backend, client, place, name, cloud, background,
                                 // #45: what the agent will use when the project chose no model — the model of the default; CR-070:
                                 // with the effort resolved along the chain (the project, the agent, where it runs, else medium).
                                 const resolved = resolveAgentModel({ project: { ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}) }, ...(row.sources.agent ? { agent: row.sources.agent } : {}), ...(row.sources.organization ? { organization: row.sources.organization } : {}), ...(row.sources.place ? { place: row.sources.place } : {}) });
-                                const fallbackLabel = row.fallback ? `${row.fallback.value.label ?? row.fallback.value.model} · ${effortLabel(resolved.effort ?? DEFAULT_EFFORT)}` : t.projectsNoModel;
+                                const fallbackLabel = row.fallback ? `${modelLabelIn(row.groups, row.fallback.value.model) ?? row.fallback.value.label ?? row.fallback.value.model} · ${effortLabel(resolved.effort ?? DEFAULT_EFFORT)}` : t.projectsNoModel;
                                 const noModel = !own.model && !row.fallback;
                                 const sourceLabel = (source: ChatModelSource | undefined) => (source === 'project' ? t.projectsOriginProject : source === 'agent' ? t.projectsOriginAgent : source === 'organization' ? t.projectsOriginOrganization : source === 'place' ? interpolate(t.projectsOriginPlace, { where: row.sources.where }) : t.projectsEffortEnd);
                                 // CR-070: where the effort comes from, when not from where the model does.

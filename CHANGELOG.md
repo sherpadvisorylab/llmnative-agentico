@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.114.1] - 2026-12-30
+
+### Fixed
+
+- CR-100 (#118): in Projects → models the default of an agent (and of where it runs) is shown by the name of its model
+  among those of the row ("Claude Sonnet 5.5"), no longer by its id; a model not among them keeps its id
+  (`modelLabelIn`).
+
 ## [0.114.0] - 2026-12-30
 
 ### Changed
