@@ -94,6 +94,7 @@
 | [CR-086](https://github.com/sherpadvisorylab/llmnative-agentico/issues/87) | Agenti avviati dalla chat con i parametri dell'app: il menu /, una chat nuova con l'agente scelto, il modello del runner | Media | CR-003, CR-060, CR-061, CR-085 | ✅ rilasciata (0.102.0) |
 | [CR-091](https://github.com/sherpadvisorylab/llmnative-agentico/issues/99) | Le agent chat di un pacchetto come chat standard di Agentico | Alta | CR-084, CR-085, CR-088, CR-089 | ✅ rilasciata (0.107.0) |
 | [CR-095](https://github.com/sherpadvisorylab/llmnative-agentico/issues/108) | Gli strumenti del runner 2.24 e la configurazione dei progetti | Alta | CR-074, CR-093, CR-094, runner #36 (2.24.0) | ✅ rilasciata (0.110.0) |
+| [CR-099](https://github.com/sherpadvisorylab/llmnative-agentico/issues/116) | La versione dei modelli del runner nel composer | Media | CR-098, runner #45 (2.27.0) | 🔄 in progress |
 | [CR-098](https://github.com/sherpadvisorylab/llmnative-agentico/issues/114) | I modelli col nome di models.dev nel composer | Media | framework CR-175 | ✅ rilasciata (0.112.0) |
 | [CR-097](https://github.com/sherpadvisorylab/llmnative-agentico/issues/111) | La chat continua quando la persona sceglie un altro agente con "/" | Alta | CR-086, CR-096 | ✅ rilasciata (0.111.0) |
 | [CR-096](https://github.com/sherpadvisorylab/llmnative-agentico/issues/110) | Chi parla, sempre: icona, nome (tipo) e scheda del turno su ogni risposta | Alta | CR-018, CR-068 | ✅ rilasciata (0.111.0) |
@@ -104,6 +105,25 @@
 | [CR-087](https://github.com/sherpadvisorylab/llmnative-agentico/issues/89) | Il nome della memoria nei Progetti come nella scheda Memoria: solo il namespace | Bassa | CR-047, framework CR-173 | ✅ rilasciata (0.105.0) |
 | [CR-088](https://github.com/sherpadvisorylab/llmnative-agentico/issues/90) | Uscire dalle domande: rispondere a parole proprie dal campo di testo | Media | CR-004, CR-005 | ✅ rilasciata (0.103.0) |
 | [CR-089](https://github.com/sherpadvisorylab/llmnative-agentico/issues/92) | Il modello scelto resta con la chat; "Skip" accanto a Next nelle domande | Media | CR-065, CR-085, CR-088, framework CR-172 | ✅ rilasciata (0.104.0) |
+
+---
+
+## CR-099 — La versione dei modelli del runner nel composer
+
+**Stato:** 🔄 in progress · Issue #116
+**Origine:** nel composer i modelli di Claude Code in abbonamento erano `haiku`, `sonnet`, `opus`, senza versione. Il
+runner 2.27.0 (#45) dice in `GET /v1/models` a quale id corrisponde ogni alias (`resolved`); il framework 3.35.0
+(CR-175) dà il nome di models.dev di un id.
+
+- `harnessModels(models, texts, names)`: un alias con versione nota ha come etichetta il nome della versione e l'alias
+  come `detail`; senza nome, l'alias con la versione come `detail`; senza versione, come prima.
+- `runnerModelNames(models)`: i nomi delle versioni con `withModelsDevNames`, al refresh dei modelli del runner; se
+  models.dev non risponde, nessun nome.
+- `AgentExecutorModel.detail`, passato al composer e al menu di una chat nuova (`AgenticoChats`, l'etichetta non è più
+  ricavata dal valore).
+- Il valore salvato resta l'alias. `@llmnative/runner` ^2.27.0.
+- Fuori: Progetti → modelli (`AgenticoProjects`).
+- Test: `tests/unit/runnerModelVersions.test.ts`.
 
 ---
 

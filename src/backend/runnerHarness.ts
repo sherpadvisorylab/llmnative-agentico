@@ -3,6 +3,7 @@
 // the namespace). Agentico gives the brief and the tools of the agent; the harness runs the chat on the runner and
 // calls the tools back in the app.
 import { noCreditUntil, RunnerError, type RunnerChatModel, type RunnerClient, type RunnerModels, type RunnerOutcome } from '@llmnative/runner/client';
+import { withModelsDevNames } from '@llmnative/react';
 import type { AgentExecutorModel, AgentRunOutcome } from '../domain/agentDefinition';
 import { HarnessChatGone, type AgenticoHarness, type AgenticoHarnessTurn } from '../domain/harness';
 import type { AgenticoRunnerDefault } from './agenticoBackend';
@@ -34,15 +35,36 @@ export function modelOf(value: string): RunnerChatModel | null {
     return provider && rest.length ? { provider, model: rest.join('/') } : null;
 }
 
-/** The models the person can run now: providers with an account of theirs (or of the tenant) available. */
-export function harnessModels(models: RunnerModels, texts: Pick<RunnerHarnessTexts, 'group'>): AgentExecutorModel[] {
+/**
+ * The models the person can run now: providers with an account of theirs (or of the tenant) available. CR-099: an
+ * alias whose version the runner knows (`resolved`, runner 2.27) is shown by the name of that version (`names`, from
+ * models.dev) with the alias small next to it, else by the alias with the version next to it; the value stays the alias.
+ */
+export function harnessModels(models: RunnerModels, texts: Pick<RunnerHarnessTexts, 'group'>, names: Record<string, string> = {}): AgentExecutorModel[] {
     return models.providers
         .filter((provider) => provider.available > 0 && (provider.yours > 0 || provider.tenant > 0))
-        .flatMap((provider) => provider.models.map((model) => ({
-            label: model,
-            value: `${PREFIX}${provider.id}/${model}`,
-            group: texts.group(PROVIDER_NAMES[provider.id] ?? provider.id),
-        })));
+        .flatMap((provider) => provider.models.map((model) => {
+            const version = provider.resolved?.[model];
+            const name = version ? names[version] : undefined;
+            return {
+                label: name ?? model,
+                ...(version ? { detail: name ? model : version } : {}),
+                value: `${PREFIX}${provider.id}/${model}`,
+                group: texts.group(PROVIDER_NAMES[provider.id] ?? provider.id),
+            };
+        }));
+}
+
+/** CR-099: the names models.dev gives the versions of the aliases of the runner (`claude-opus-5-5` → Claude Opus 5.5). */
+export async function runnerModelNames(models: RunnerModels): Promise<Record<string, string>> {
+    const names: Record<string, string> = {};
+    for (const provider of models.providers) {
+        const versions = [...new Set(Object.values(provider.resolved ?? {}))];
+        if (!versions.length) continue;
+        const named = await withModelsDevNames(provider.id, versions.map((id) => ({ id, provider: provider.id, model: id, label: id }))).catch(() => []);
+        for (const model of named) if (model.name) names[model.model] = model.name;
+    }
+    return names;
 }
 
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
@@ -169,7 +191,7 @@ export function createRunnerHarness(
                 loadDefaults ? loadDefaults().catch(() => ({})) : Promise.resolve({}),
                 loadProjectModels ? Promise.resolve().then(loadProjectModels).catch(() => undefined) : Promise.resolve(undefined),
             ]);
-            models = harnessModels(read, texts);
+            models = harnessModels(read, texts, await runnerModelNames(read));
             defaults = given;
             project = chosen ?? {};
             return models;
