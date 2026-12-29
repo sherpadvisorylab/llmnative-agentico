@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.114.0] - 2026-12-30
+
 ### Changed
 
 - CR-100 (#118): Projects → models shows the models as the composer does. An alias of the runner by the name of its
