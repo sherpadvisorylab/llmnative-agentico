@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { I18nProvider, type ChatbotModelOption } from '@llmnative/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { I18nProvider, describeAIModel, type ChatbotModelOption } from '@llmnative/react';
 import { ChatModelPicker, chatModelGroups, type AgenticoEffort } from '../../src';
 
 // CR-065: the menu of the models in the composer of the chat, with the effort of the chat at its foot.
@@ -33,6 +33,32 @@ describe('the model picker of the chat (CR-065)', () => {
         await screen.findAllByRole('menuitem');
         fireEvent.click(screen.getByRole('button', { name: 'High' }));
         expect(effort).toBe('high');
+    });
+
+    // CR-098: the models of the framework by the name of models.dev (CR-175), the id small next to it and searched.
+    it('shows a model by its name with its id, finds it by the id and picks its value', async () => {
+        const named: ChatbotModelOption[] = [
+            { value: 'opencode/claude-opus-5-5', ...describeAIModel({ model: 'claude-opus-5-5', name: 'Claude Opus 5.5' }), group: 'OpenCode' },
+            { value: 'opencode/deepseek-v4-pro', ...describeAIModel({ model: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro' }), group: 'OpenCode' },
+            { value: 'opencode/custom-x', ...describeAIModel({ model: 'custom-x' }), group: 'OpenCode' },
+        ];
+        expect(chatModelGroups(named, 'no price')[0].models.map(({ label, detail }) => [label, detail])).toEqual([
+            ['Claude Opus 5.5', 'claude-opus-5-5'], ['DeepSeek V4 Pro', 'deepseek-v4-pro'], ['custom-x', undefined],
+        ]);
+        let picked = '';
+        function Host() {
+            const [model, setModel] = useState('opencode/claude-opus-5-5');
+            picked = model;
+            return <ChatModelPicker models={named} model={model} onModelChange={setModel} reasoning={undefined} onReasoningChange={() => undefined} placeholder="Pick" />;
+        }
+        render(<I18nProvider><Host /></I18nProvider>);
+        fireEvent.click(screen.getAllByText('Claude Opus 5.5')[0]);
+        const rows = await screen.findAllByRole('menuitem');
+        expect(rows.map((row) => row.textContent)).toEqual(['Claude Opus 5.5claude-opus-5-5', 'DeepSeek V4 Prodeepseek-v4-pro', 'custom-x']);
+        fireEvent.change(screen.getByPlaceholderText(/search|cerca/i), { target: { value: 'v4-pro' } });
+        await waitFor(() => expect(screen.getAllByRole('menuitem').map((row) => row.textContent)).toEqual(['DeepSeek V4 Prodeepseek-v4-pro']));
+        fireEvent.click(screen.getByRole('menuitem'));
+        expect(picked).toBe('opencode/deepseek-v4-pro');
     });
 
     it('shows nothing without models', () => {

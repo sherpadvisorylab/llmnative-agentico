@@ -25,6 +25,7 @@ export function chatModelGroups(options: readonly ChatbotModelOption[], priceMis
         group.models.push({
             value: option.value,
             label: option.label,
+            ...(option.detail ? { detail: option.detail } : {}),
             ...(option.pricing ? { hint: `$${formatModelPrice(option.pricing.input)} / $${formatModelPrice(option.pricing.output)}` } : option.pricing === null ? { hint: priceMissing } : {}),
             ...(isFreeModelOption(option) ? { highlight: true } : {}),
         });

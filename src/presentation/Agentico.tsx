@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActionButton, Badge, Chatbot, Dropdown, DropdownItem, Form, Icon, Identicon, ImageAvatar, Input, Modal, ModalYesNo, interpolate, useFormController, useI18n } from '@llmnative/react';
+import { ActionButton, Badge, Chatbot, Dropdown, DropdownItem, Form, Icon, Identicon, ImageAvatar, Input, Modal, ModalYesNo, describeAIModel, interpolate, useFormController, useI18n } from '@llmnative/react';
 import type { AIModelDescriptor, ChatbotModelOption } from '@llmnative/react';
 import type { AgentModelGroupBadge } from '../domain/agentDefinition';
 import { useAgentico } from './AgenticoContext';
@@ -55,7 +55,7 @@ export interface AgenticoProps {
 /** `modelsByProvider` di useAgent è raggruppato per provider — Chatbot vuole una lista
  * piatta `{label, value, pricing, group}`, stesso appiattimento che il framework fa internamente
  * in usePromptCapabilities per il proprio model picker (Prompt.tsx). `group` = nome del provider
- * (header sticky nel picker), quindi `label` è solo il modello. `pricing: null` = prezzo
+ * (header sticky nel picker), quindi `label` è solo il modello (CR-098: il suo nome, con l'id come `detail`). `pricing: null` = prezzo
  * cercato ma non trovato: il picker lo segnala sulla riga invece di tacere. */
 /** CR-097: what an agent picked with "/" in a chat with messages hears first (`prompts.agentJoined`). */
 const JOINED_NOTE = '[Until now the person talked in this chat with {agents}: you did not take part. What was said:\n\n{transcript}\n\nNow the person turns to you in this chat: go on from there.]';
@@ -65,7 +65,8 @@ function flattenModelOptions(modelsByProvider: Record<string, AIModelDescriptor[
         // Next to the models of an executor (CR-009): the group and badge it gives the catalog.
         const named = catalogGroup?.(m.provider, m.providerLabel ?? m.provider);
         const option = {
-            label: m.model,
+            // CR-098: the name of models.dev with the id as its detail (framework CR-175); the id without a name.
+            ...describeAIModel(m),
             value: m.id,
             pricing: m.pricing ?? null,
             group: named?.group ?? m.providerLabel ?? m.provider,

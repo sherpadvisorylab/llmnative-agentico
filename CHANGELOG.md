@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- CR-098 (#114): the models of the framework in the composer and in the menu of a new chat are shown by the name
+  models.dev gives them, the same on every provider ("Claude Opus 5.5"), with their id small next to it
+  (`describeAIModel`, framework CR-175); the search finds them by either. A model without a name shows its id as
+  before. The value saved does not change. `ModelEffortModel.detail`. `@llmnative/react` ^3.35.0.
+
 ## [0.111.0] - 2026-12-28
 
 ### Changed
