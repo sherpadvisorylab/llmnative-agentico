@@ -110,7 +110,7 @@
 
 ## CR-099 — La versione dei modelli del runner nel composer
 
-**Stato:** ✅ rilasciata il 29/12/2026 (0.113.0) · Issue #116 · PR #117
+**Stato:** ✅ rilasciata il 29/12/2026 (0.113.0), verificata in Playbook lo stesso giorno · Issue #116 · PR #117
 **Origine:** nel composer i modelli di Claude Code in abbonamento erano `haiku`, `sonnet`, `opus`, senza versione. Il
 runner 2.27.0 (#45) dice in `GET /v1/models` a quale id corrisponde ogni alias (`resolved`); il framework 3.35.0
 (CR-175) dà il nome di models.dev di un id.
@@ -129,7 +129,7 @@ runner 2.27.0 (#45) dice in `GET /v1/models` a quale id corrisponde ogni alias (
 
 ## CR-098 — I modelli col nome di models.dev nel composer
 
-**Stato:** ✅ rilasciata il 29/12/2026 (0.112.0) · Issue #114 · PR #115
+**Stato:** ✅ rilasciata il 29/12/2026 (0.112.0), verificata in Playbook lo stesso giorno · Issue #114 · PR #115
 **Origine:** il menu dei modelli del composer mostrava l'id tecnico (`claude-opus-5-5`); con il framework 3.35.0
 (CR-175) ogni modello ha il nome di models.dev, uguale su ogni provider ("Claude Opus 5.5").
 
