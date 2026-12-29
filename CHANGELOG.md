@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.113.0] - 2026-12-29
+
 ### Changed
 
 - CR-099 (#116): the models of Claude Code in a subscription show their version. With runner 2.27 (`resolved` of
