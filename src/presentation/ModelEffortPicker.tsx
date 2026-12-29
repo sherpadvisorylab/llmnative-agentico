@@ -15,8 +15,11 @@ export type AgenticoEffort = 'low' | 'medium' | 'high' | 'max';
 export type ModelEffortValue = { model?: string; models?: string[]; reasoning?: AgenticoEffort };
 /** Where the models of a group run: the first header (`Runner · name`, `Cloud`). */
 export type ModelEffortWhere = { id: string; label: string; icon?: string };
-/** A model of a group: `hint` on the right of its row (a price), `highlight` a row that stands out (a free model). */
-export type ModelEffortModel = { value: string; label?: string; hint?: React.ReactNode; highlight?: boolean };
+/**
+ * A model of a group: `hint` on the right of its row (a price), `highlight` a row that stands out (a free model),
+ * `detail` small next to its name and searched (CR-098: the id of a model shown by its name, `describeAIModel`).
+ */
+export type ModelEffortModel = { value: string; label?: string; detail?: string; hint?: React.ReactNode; highlight?: boolean };
 /** The models of a provider; `badge` on the right of its heading (a subscription, paid by use). */
 export type ModelEffortGroup = { id: string; label: string; icon?: string; where?: ModelEffortWhere; badge?: { label: string; variant?: BadgeVariant }; models: ModelEffortModel[] };
 
@@ -108,7 +111,7 @@ export function ModelEffortPicker({ groups, value, onChange, placeholder, ariaLa
     const nameOf = (model: string) => rows.find((row) => row.value === model)?.label ?? named(model);
     const label = value.model ? nameOf(value.model) : undefined;
     const loadItems = useCallback(async (query: string) => searchDropdownItems(rows, query, {
-        text: (row) => `${row.label ?? ''} ${row.value}`,
+        text: (row) => `${row.label ?? ''} ${row.detail ?? ''} ${row.value}`,
         group: (row) => row.group.label,
         section: (row) => row.group.where?.label,
     }), [rows]);
@@ -171,7 +174,10 @@ export function ModelEffortPicker({ groups, value, onChange, placeholder, ariaLa
                 getItemId={(row) => row.value}
                 renderItem={(row) => (
                     <span className="flex min-w-0 flex-1 items-center gap-3">
-                        <span className="min-w-0 truncate">{row.label ?? row.value}</span>
+                        <span className="min-w-0 truncate">
+                            {row.label ?? row.value}
+                            {row.detail && <span className="ml-1.5 text-xs text-muted-foreground">{row.detail}</span>}
+                        </span>
                         {row.hint !== undefined && <span className="ml-auto shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground">{row.hint}</span>}
                     </span>
                 )}

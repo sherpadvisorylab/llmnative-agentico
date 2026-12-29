@@ -3,7 +3,7 @@
 // agents — only for you, in every project; then "Subagents in chat" — which subagents the chat of the workspace offers,
 // one switch each and one for all, chosen by its admin. Everything waits for Save, on only when something changed.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActionButton, Badge, Form, Icon, Switch, interpolate, type AIModelDescriptor } from '@llmnative/react';
+import { ActionButton, Badge, Form, Icon, Switch, describeAIModel, interpolate, type AIModelDescriptor } from '@llmnative/react';
 import type { AgenticoMe } from '../backend/agenticoBackend';
 import { getSubagentRegistry } from '../domain/subagentRegistry';
 import { useAgenticoI18n } from '../i18n';
@@ -60,12 +60,13 @@ function ChatsBody({ me, onState, onSaved }: { me: AgenticoMe | null; onState: (
             group.models.push({ value: model.value, label: modelName(model.value) || model.label });
             byGroup.set(`r:${label}`, group);
         }
-        const cloudModels: Array<{ value: string; label: string; group: string }> = hostModels
+        const cloudModels: Array<{ value: string; label: string; detail?: string; group: string }> = hostModels
             ? hostModels.map((model) => ({ value: model.value, label: model.label, group: model.group ?? t.cloudTitle }))
-            : Object.values(modelsByProvider).flat().map((model: AIModelDescriptor) => ({ value: model.id, label: model.model, group: model.providerLabel ?? model.provider }));
+            // CR-098: the name of models.dev with the id as its detail.
+            : Object.values(modelsByProvider).flat().map((model: AIModelDescriptor) => ({ value: model.id, ...describeAIModel(model), group: model.providerLabel ?? model.provider }));
         for (const model of cloudModels) {
             const group: ModelEffortGroup = byGroup.get(`c:${model.group}`) ?? { id: `c:${model.group}`, label: model.group, icon: 'cloud', where: cloud, models: [] };
-            group.models.push({ value: model.value, label: model.label });
+            group.models.push({ value: model.value, label: model.label, ...(model.detail ? { detail: model.detail } : {}) });
             byGroup.set(`c:${model.group}`, group);
         }
         return [...byGroup.values()];
