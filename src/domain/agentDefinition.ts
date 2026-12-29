@@ -246,7 +246,8 @@ export interface AgentExecutorPartOptions {
 export type AgentModelGroupBadge = { label: string; variant?: 'info' | 'success' | 'warning' | 'danger' | 'primary' | 'secondary' | 'light' | 'dark' };
 
 /** A model an executor offers in the composer. */
-export type AgentExecutorModel = { label: string; value: string; group?: string; groupBadge?: AgentModelGroupBadge };
+/** CR-099: `detail`, shown small next to the label and searched: the alias of a model named by its version, or its id. */
+export type AgentExecutorModel = { label: string; value: string; detail?: string; group?: string; groupBadge?: AgentModelGroupBadge };
 
 /**
  * CR-034: how a turn ended, said by where it ran (e.g. the runner): the tokens (`inputTokens` holds those of the cache),

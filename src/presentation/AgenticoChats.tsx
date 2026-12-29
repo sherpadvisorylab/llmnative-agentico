@@ -57,7 +57,8 @@ function ChatsBody({ me, onState, onSaved }: { me: AgenticoMe | null; onState: (
         for (const model of harness?.models() ?? []) {
             const label = model.group ?? t.chatsRunner;
             const group: ModelEffortGroup = byGroup.get(`r:${label}`) ?? { id: `r:${label}`, label, icon: 'terminal', where: runner, models: [] };
-            group.models.push({ value: model.value, label: modelName(model.value) || model.label });
+            // CR-099: the name of the version of an alias with the alias next to it, else the alias.
+            group.models.push({ value: model.value, label: model.label || modelName(model.value), ...(model.detail ? { detail: model.detail } : {}) });
             byGroup.set(`r:${label}`, group);
         }
         const cloudModels: Array<{ value: string; label: string; detail?: string; group: string }> = hostModels

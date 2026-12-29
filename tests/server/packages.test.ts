@@ -70,9 +70,9 @@ function fakeRunner() {
         github: [{ name: 'appId', secret: false, required: true }, { name: 'privateKey', secret: true, required: true }, { name: 'installationId', secret: false, required: false }, { name: 'webhookSecret', secret: true, required: true }],
         memory: [{ name: 'url', secret: false, required: true }, { name: 'key', secret: true, required: true }],
     };
-    const connectionView = (tenant: string, name: 'github' | 'memory') => {
+    const connectionView = (tenant: string, name: 'github' | 'memory' | 'google') => {
         const values = connections.get(`${tenant}:${name}`) ?? {};
-        const fields = CONNECTION_FIELDS[name].map((field) => ({ ...field, given: field.name in values }));
+        const fields = (CONNECTION_FIELDS[name] ?? []).map((field) => ({ ...field, given: field.name in values }));
         const missing = fields.filter((field) => field.required && !field.given).map((field) => field.name);
         const hook = connectionHooks.get(tenant);
         return {

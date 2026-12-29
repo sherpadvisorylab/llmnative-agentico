@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- CR-099 (#116): the models of Claude Code in a subscription show their version. With runner 2.27 (`resolved` of
+  `GET /v1/models`, runner #45) an alias whose version the runner knows is shown by the name models.dev gives that
+  version ("Claude Opus 5.5") with the alias small next to it, else by the alias with the version next to it; an alias
+  the runner has not run yet shows as before. The value saved stays the alias (`runner:claude-code/opus`), which
+  updates by itself. In the composer and in the menu of a new chat. `AgentExecutorModel.detail`, `runnerModelNames`.
+  `@llmnative/runner` ^2.27.0.
+
 ## [0.112.0] - 2026-12-29
 
 ### Changed
