@@ -263,6 +263,8 @@ export const agenticoDe: AgenticoDict = {
     harnessNoProvider: 'Keines Ihrer Abonnements führt dieses Modell aus.',
     harnessFailed: 'Der Runner hat nicht geantwortet ({code}).',
     harnessNoRunner: "Dieser Workspace hat keinen Runner: Bitten Sie einen Admin, ihm in Verbindungen einen zuzuweisen.",
+    harnessModelsUnavailable: 'Modelle nicht vom Anbieter gelesen',
+    harnessModelsUnavailableBadge: 'Fehler',
     activityTitle: 'Aktivität',
     activityEmpty: 'Keine Ausführungen.',
     activityWhen: 'Wann',

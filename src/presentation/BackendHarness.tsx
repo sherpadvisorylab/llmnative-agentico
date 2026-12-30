@@ -59,6 +59,7 @@ export function BackendHarness({ backend, onChange, onCloudChat, onProjectHarnes
         get noProvider() { return texts.current.harnessNoProvider; },
         get noRunner() { return texts.current.harnessNoRunner; },
         failed: (code) => interpolate(texts.current.harnessFailed, { code }),
+        get modelsUnavailable() { return texts.current.harnessModelsUnavailable; },
     }, cachedHarnessModels(backend.id), () => backend.runnerDefaults.get('chat'), () => backend.runnerAccountNames(), () => (mine.current ?? backend.me()).then((me) => me.models),
     // CR-061: an agent of a project of the app follows what Agentico resolves for that project.
     backend.projects?.resolve ? (project, agent) => backend.projects!.resolve!(project, [{ id: agent }]).then((read) => read.agents[agent]) : undefined), [backend]);

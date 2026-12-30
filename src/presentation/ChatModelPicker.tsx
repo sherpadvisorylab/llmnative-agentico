@@ -7,12 +7,16 @@ import { ModelEffortPicker, type AgenticoEffort, type ModelEffortGroup } from '.
 import { DEFAULT_EFFORT } from '../domain/projectModels';
 import { useAgenticoHarness, useCloudChat } from './harnessContext';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
+import { useAgenticoI18n } from '../i18n';
 
 /** The class of the trigger of the models in the composer (as the menu of `Chatbot`). */
 const COMPOSER_TRIGGER = 'inline-flex h-7 max-w-[180px] items-center gap-1 truncate rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground';
 
-/** The options of the models of a chat as groups of the picker: in the order each group first appears, the ungrouped first. */
-export function chatModelGroups(options: readonly ChatbotModelOption[], priceMissing: string): ModelEffortGroup[] {
+/**
+ * The options of the models of a chat as groups of the picker: in the order each group first appears, the ungrouped
+ * first. CR-102: a group whose models could not be read says so in a row that cannot be picked, its badge an error.
+ */
+export function chatModelGroups(options: readonly ChatbotModelOption[], priceMissing: string, unavailable: ReadonlyArray<{ group: string; label: string }> = [], badge = ''): ModelEffortGroup[] {
     const groups: ModelEffortGroup[] = [];
     for (const option of options) {
         const id = option.group ?? '';
@@ -30,6 +34,12 @@ export function chatModelGroups(options: readonly ChatbotModelOption[], priceMis
             ...(isFreeModelOption(option) ? { highlight: true } : {}),
         });
     }
+    for (const missing of unavailable) {
+        let group = groups.find((candidate) => candidate.id === missing.group);
+        if (!group) groups.push(group = { id: missing.group, label: missing.group, models: [] });
+        if (badge) group.badge = { label: badge, variant: 'danger' };
+        group.models.push({ value: `__unavailable:${missing.group}`, label: missing.label, unavailable: true });
+    }
     return groups;
 }
 
@@ -42,8 +52,13 @@ export function ChatModelPicker({ models, model, onModelChange, reasoning, onRea
     placeholder: string;
 }) {
     const prompt = useI18n('prompt');
-    const groups = useMemo(() => chatModelGroups(models, prompt.modelPriceNotFound), [models, prompt.modelPriceNotFound]);
     const harness = useAgenticoHarness();
+    const t = useAgenticoI18n();
+    const unavailable = harness?.unavailable?.();
+    const missingKey = JSON.stringify(unavailable ?? []);
+    const groups = useMemo(() => chatModelGroups(models, prompt.modelPriceNotFound, unavailable, t.harnessModelsUnavailableBadge),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [models, prompt.modelPriceNotFound, missingKey, t.harnessModelsUnavailableBadge]);
     const cloudChat = useCloudChat();
     const { settings } = useAgenticoSettings();
     if (models.length === 0) return null;

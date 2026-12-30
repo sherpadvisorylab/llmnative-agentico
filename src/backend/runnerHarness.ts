@@ -20,6 +20,8 @@ export type RunnerHarnessTexts = {
     noRunner: string;
     /** The runner is busy or did not answer. */
     failed: (code: string) => string;
+    /** CR-102: the models of a subscription could not be read from its provider. */
+    modelsUnavailable: string;
 };
 
 const PROVIDER_NAMES: Record<string, string> = { 'claude-code': 'Claude Code', 'opencode-go': 'OpenCode Go', opencode: 'OpenCode Zen' };
@@ -48,6 +50,16 @@ export function harnessModels(models: RunnerModels, texts: Pick<RunnerHarnessTex
             value: `${PREFIX}${provider.id}/${model}`,
             group: texts.group(PROVIDER_NAMES[provider.id] ?? provider.id),
         })));
+}
+
+/**
+ * CR-102: the subscriptions of the person whose models the runner could not read from their provider (runner 2.29):
+ * a row of their group in the menu, so the person sees it instead of a group gone.
+ */
+export function unavailableModels(models: RunnerModels, texts: Pick<RunnerHarnessTexts, 'group' | 'modelsUnavailable'>): Array<{ group: string; label: string }> {
+    return models.providers
+        .filter((provider) => provider.error === 'models-unavailable' && (provider.yours > 0 || provider.tenant > 0))
+        .map((provider) => ({ group: texts.group(PROVIDER_NAMES[provider.id] ?? provider.id), label: texts.modelsUnavailable }));
 }
 
 /**
@@ -140,6 +152,7 @@ export function createRunnerHarness(
     resolveProjectModel?: (project: string, agent: string) => Promise<{ model?: string; effort?: AgenticoRunnerDefault['reasoning'] } | undefined>,
 ): AgenticoHarness & { refresh(): Promise<AgentExecutorModel[]>; models(): AgentExecutorModel[] } {
     let models = initial;
+    let unavailable: Array<{ group: string; label: string }> = [];
     let defaults: Record<string, AgenticoRunnerDefault> = {};
     let project: AgentProjectModels = {};
     // CR-034: the names of the accounts on the runner (the person's and the tenant's), read when an outcome names one
@@ -191,6 +204,7 @@ export function createRunnerHarness(
                 };
             },
         } : {}),
+        unavailable: () => unavailable,
         async refresh() {
             const [read, given, chosen] = await Promise.all([
                 client.models(),
@@ -198,6 +212,7 @@ export function createRunnerHarness(
                 loadProjectModels ? Promise.resolve().then(loadProjectModels).catch(() => undefined) : Promise.resolve(undefined),
             ]);
             models = harnessModels(read, texts, await runnerModelNames(read));
+            unavailable = unavailableModels(read, texts);
             defaults = given;
             project = chosen ?? {};
             return models;
