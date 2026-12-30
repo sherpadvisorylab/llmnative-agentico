@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.116.1] - 2026-12-30
+
+### Changed
+
+- `@llmnative/react` ^3.36.0 (peer and dev): the models of the AI providers only from the providers (framework CR-176),
+  a provider whose models are not read said in the menu, never a list in their place.
+
 ## [0.116.0] - 2026-12-30
 
 ### Added
