@@ -2193,6 +2193,7 @@ export function createPackages(deps: {
     function runOf(given: { kind: PackageKind; name: string; request: AgentRunRequest }, ran: RunnerRun, durationMs: number): AgentRun {
         const usage = {
             ...(ran.model ? { model: ran.model } : {}),
+            ...(ran.resolvedModel ? { resolvedModel: ran.resolvedModel } : {}),
             ...(ran.paidBy ? { paidBy: ran.paidBy } : {}),
             inputTokens: ran.usage?.inputTokens ?? 0,
             outputTokens: ran.usage?.outputTokens ?? 0,

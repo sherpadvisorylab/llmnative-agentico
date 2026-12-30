@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.115.0] - 2026-12-30
+
+### Added
+
+- CR-101 (#123): the technical sheet of a turn (the popup on the name of the agent) says the model an alias of Claude
+  Code ran as in that turn: "Claude Opus 5.6" with `opus` small next to it, its id without a name, the alias alone for
+  a turn of before. `resolvedModel` of runner 2.28 kept in `AgentRunOutcome`, `AgentRunUsage` and `ObjectRun`;
+  `modelValue`. `@llmnative/runner` ^2.28.0.
+
 ## [0.114.3] - 2026-12-30
 
 ### Fixed

@@ -168,6 +168,7 @@ export function createRunnerHarness(
             ...(raw.usage ? { usage: raw.usage } : {}),
             ...(raw.paidBy ? { paidBy: { ...raw.paidBy, providerLabel: PROVIDER_NAMES[raw.paidBy.provider] ?? raw.paidBy.provider, ...(accountLabel ? { accountLabel } : {}) } } : {}),
             ...(raw.model ? { model: raw.model } : {}),
+            ...(raw.resolvedModel ? { resolvedModel: raw.resolvedModel } : {}),
         };
     };
     return {

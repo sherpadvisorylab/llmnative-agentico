@@ -65,7 +65,7 @@ const newChatId = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), (b
 function outcomeOf(event: Extract<RunnerChatEvent, { type: 'done' | 'error' }>): AgentRunOutcome | undefined {
     const raw = event.outcome;
     if (!raw) return undefined;
-    return { status: raw.status, ...(raw.usage ? { usage: raw.usage } : {}), ...(raw.model ? { model: raw.model } : {}), ...(raw.paidBy ? { paidBy: raw.paidBy } : {}) };
+    return { status: raw.status, ...(raw.usage ? { usage: raw.usage } : {}), ...(raw.model ? { model: raw.model } : {}), ...(raw.resolvedModel ? { resolvedModel: raw.resolvedModel } : {}), ...(raw.paidBy ? { paidBy: raw.paidBy } : {}) };
 }
 
 export function createAgentChatExecutor<TParams, TContext, TResult>(options: AgentChatExecutorOptions<TParams>): AgentExecutor<TParams, TContext, TResult> {

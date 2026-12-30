@@ -238,6 +238,7 @@ function outcomeOf(run: AgentRun): AgentRunOutcome {
         usage: { inputTokens: run.usage.inputTokens, outputTokens: run.usage.outputTokens, ...(run.usage.costUsd !== undefined ? { costUsd: run.usage.costUsd } : {}) },
         ...(paid ? { paidBy: { provider: paid.provider, account: paid.account ?? '', kind: paid.kind } } : {}),
         ...(run.usage.model ? { model: run.usage.model } : {}),
+        ...(run.usage.resolvedModel ? { resolvedModel: run.usage.resolvedModel } : {}),
     };
 }
 

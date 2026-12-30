@@ -258,6 +258,8 @@ export type AgentRunOutcome = {
     usage?: { inputTokens: number; outputTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number; reasoningTokens?: number; costUsd?: number };
     paidBy?: { provider: string; account: string; kind: 'subscription' | 'key'; providerLabel?: string; accountLabel?: string };
     model?: string;
+    /** CR-101: for an alias of Claude Code, the model it ran as in this turn (runner 2.28, `claude-opus-5-6`). */
+    resolvedModel?: string;
 };
 
 /** CR-092: a turn running elsewhere, followed: shown as it comes, as a turn of the executor. */
