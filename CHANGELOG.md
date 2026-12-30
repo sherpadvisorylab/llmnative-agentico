@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.114.3] - 2026-12-30
+
+### Fixed
+
+- CR-100 (#118): the model an agent recommends — Subagents → Recommended, its sheet, the agents of a workflow — by the
+  name models.dev gives it ("Claude Sonnet 5.5 · High"), else by its id as before. `useModelNames`; `modelRefOf` and
+  `modelNamesOf` move to `modelNames.ts` (still exported from `AgenticoProjects`).
+
 ## [0.114.2] - 2026-12-30
 
 ### Fixed
