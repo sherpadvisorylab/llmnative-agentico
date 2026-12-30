@@ -3,7 +3,7 @@
 // at its foot. The effort chosen here is the chat's: before the project's and the settings'.
 import React, { useMemo } from 'react';
 import { formatModelPrice, isFreeModelOption, useAIProviderRegistry, useI18n, type ChatbotModelOption } from '@llmnative/react';
-import { freshenCatalog } from './modelFreshness';
+import { freshenCatalog, useCatalogUnavailable } from './modelFreshness';
 import { ModelEffortPicker, type AgenticoEffort, type ModelEffortGroup } from './ModelEffortPicker';
 import { DEFAULT_EFFORT } from '../domain/projectModels';
 import { useAgenticoHarness, useCloudChat } from './harnessContext';
@@ -56,14 +56,16 @@ export function ChatModelPicker({ models, model, onModelChange, reasoning, onRea
     const harness = useAgenticoHarness();
     const registry = useAIProviderRegistry()?.registry ?? {};
     const t = useAgenticoI18n();
-    const unavailable = harness?.unavailable?.();
+    // CR-103: the subscriptions of the runner and the providers of the Cloud whose models were not read.
+    const cloudMissing = useCatalogUnavailable();
+    const unavailable = [...(harness?.unavailable?.() ?? []), ...cloudMissing.map((group) => ({ group, label: t.harnessModelsUnavailable }))];
     const missingKey = JSON.stringify(unavailable ?? []);
     const groups = useMemo(() => chatModelGroups(models, prompt.modelPriceNotFound, unavailable, t.harnessModelsUnavailableBadge),
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [models, prompt.modelPriceNotFound, missingKey, t.harnessModelsUnavailableBadge]);
     const cloudChat = useCloudChat();
     const { settings } = useAgenticoSettings();
-    if (models.length === 0) return null;
+    if (models.length === 0 && !unavailable.length) return null;
     // CR-070: the effort the chat uses when it chose none: the person's for their chats, the project's, the subscription
     // of the model, else medium.
     const fromSettings = settings.reasoning as AgenticoEffort | undefined;
