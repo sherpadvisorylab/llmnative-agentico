@@ -19,7 +19,8 @@ export type ModelEffortWhere = { id: string; label: string; icon?: string };
  * A model of a group: `hint` on the right of its row (a price), `highlight` a row that stands out (a free model),
  * `detail` small next to its name and searched (CR-098: the id of a model shown by its name, `describeAIModel`).
  */
-export type ModelEffortModel = { value: string; label?: string; detail?: string; hint?: React.ReactNode; highlight?: boolean };
+/** CR-102: `unavailable`, a row that says why a group has no model (shown muted, never picked). */
+export type ModelEffortModel = { value: string; label?: string; detail?: string; hint?: React.ReactNode; highlight?: boolean; unavailable?: boolean };
 /** The models of a provider; `badge` on the right of its heading (a subscription, paid by use). */
 export type ModelEffortGroup = { id: string; label: string; icon?: string; where?: ModelEffortWhere; badge?: { label: string; variant?: BadgeVariant }; models: ModelEffortModel[] };
 
@@ -181,7 +182,7 @@ export function ModelEffortPicker({ groups, value, onChange, placeholder, ariaLa
                         {row.hint !== undefined && <span className="ml-auto shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground">{row.hint}</span>}
                     </span>
                 )}
-                getItemClassName={(row) => (row.highlight ? 'bg-success/10 hover:bg-success/20 focus:bg-success/20' : undefined)}
+                getItemClassName={(row) => (row.unavailable ? 'cursor-not-allowed text-muted-foreground opacity-70' : row.highlight ? 'bg-success/10 hover:bg-success/20 focus:bg-success/20' : undefined)}
                 getItemGroup={(row) => row.group.label}
                 renderGroupHeader={(group) => heading(group)}
                 getItemSection={(row) => row.group.where?.label}
@@ -191,7 +192,7 @@ export function ModelEffortPicker({ groups, value, onChange, placeholder, ariaLa
                 getMissingItem={(model) => ({ value: model, ...(named(model) ? { label: named(model)! } : {}), group: { id: '__saved', label: t.modelEffortSaved, models: [] } })}
                 missingGroupLabel={t.modelEffortSaved}
                 {...(noneLabel && !multiple ? { noneItem: { label: noneLabel, onSelect: () => onChange({ ...withEffort }) } } : {})}
-                onSelect={(row) => pick(row.value)}
+                onSelect={(row) => { if (!row.unavailable) pick(row.value); }}
                 {...(chips ? {
                     renderSelected: () => chosen.map((model, at) => (
                         <span key={model} className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-sm">

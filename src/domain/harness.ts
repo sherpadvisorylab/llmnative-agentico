@@ -63,6 +63,11 @@ export interface AgenticoHarness {
     /** CR-030: the model a chat starts with on the harness, one of `models()`; none: the chat starts on the catalog. */
     defaultModel?(): string | undefined;
     /**
+     * CR-102: the groups whose models could not be read from their provider (runner 2.29, `models-unavailable`): shown
+     * in the menu of the models as a row that cannot be picked, never a model in their place.
+     */
+    unavailable?(): Array<{ group: string; label: string }>;
+    /**
      * CR-047: what the project chose for an agent (`chat`: the chat of Agentico; else the id of a subagent): its model
      * (one of `models()`) and how much it reasons. The model wins over the one a chat starts with.
      */

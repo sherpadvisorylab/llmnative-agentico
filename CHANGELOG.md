@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.116.0] - 2026-12-30
+
+### Added
+
+- CR-102 (#125): a subscription whose models the runner could not read from its provider (runner 2.29, `error:
+  models-unavailable`) is said in the menu of the models of the chat: "Models not read from the provider" in its group,
+  a row that cannot be picked, with an error badge; never a model in its place. `unavailableModels`,
+  `AgenticoHarness.unavailable`, `ModelEffortModel.unavailable`, `chatModelGroups(…, unavailable, badge)`.
+  `@llmnative/runner` ^2.29.0.
+
 ## [0.115.0] - 2026-12-30
 
 ### Added

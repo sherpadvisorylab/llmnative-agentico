@@ -96,6 +96,7 @@
 | [CR-095](https://github.com/sherpadvisorylab/llmnative-agentico/issues/108) | Gli strumenti del runner 2.24 e la configurazione dei progetti | Alta | CR-074, CR-093, CR-094, runner #36 (2.24.0) | ✅ rilasciata (0.110.0) |
 | [CR-100](https://github.com/sherpadvisorylab/llmnative-agentico/issues/118) | Nomi e versioni dei modelli in Progetti → modelli | Bassa | CR-098, CR-099 | ✅ rilasciata (0.114.0, 0.114.1, 0.114.2, 0.114.3) |
 | [CR-101](https://github.com/sherpadvisorylab/llmnative-agentico/issues/123) | Il modello usato davvero nella scheda tecnica di un turno | Bassa | CR-100, runner #51 | ✅ rilasciata (0.115.0) |
+| [CR-102](https://github.com/sherpadvisorylab/llmnative-agentico/issues/125) | Un abbonamento i cui modelli non si leggono dal provider lo dice nel menu | Bassa | runner #53 | ✅ rilasciata (0.116.0) |
 | [CR-099](https://github.com/sherpadvisorylab/llmnative-agentico/issues/116) | La versione dei modelli del runner nel composer | Media | CR-098, runner #45 (2.27.0) | ✅ rilasciata (0.113.0) |
 | [CR-098](https://github.com/sherpadvisorylab/llmnative-agentico/issues/114) | I modelli col nome di models.dev nel composer | Media | framework CR-175 | ✅ rilasciata (0.112.0) |
 | [CR-097](https://github.com/sherpadvisorylab/llmnative-agentico/issues/111) | La chat continua quando la persona sceglie un altro agente con "/" | Alta | CR-086, CR-096 | ✅ rilasciata (0.111.0) |
@@ -107,6 +108,22 @@
 | [CR-087](https://github.com/sherpadvisorylab/llmnative-agentico/issues/89) | Il nome della memoria nei Progetti come nella scheda Memoria: solo il namespace | Bassa | CR-047, framework CR-173 | ✅ rilasciata (0.105.0) |
 | [CR-088](https://github.com/sherpadvisorylab/llmnative-agentico/issues/90) | Uscire dalle domande: rispondere a parole proprie dal campo di testo | Media | CR-004, CR-005 | ✅ rilasciata (0.103.0) |
 | [CR-089](https://github.com/sherpadvisorylab/llmnative-agentico/issues/92) | Il modello scelto resta con la chat; "Skip" accanto a Next nelle domande | Media | CR-065, CR-085, CR-088, framework CR-172 | ✅ rilasciata (0.104.0) |
+
+---
+
+## CR-102 — Un abbonamento i cui modelli non si leggono dal provider lo dice nel menu
+
+**Stato:** ✅ rilasciata il 30/12/2026 (0.116.0) · Issue #125
+**Origine:** runner 2.29 (#53) legge i modelli degli abbonamenti dal provider, senza liste né riserve; se l'elenco non
+si legge `GET /v1/models` dice `error: models-unavailable` e il gruppo del provider spariva dal menu senza un perché.
+
+- `unavailableModels` (runner harness): gli abbonamenti della persona (suoi o del tenant) con quell'errore;
+  `AgenticoHarness.unavailable()` li espone, `createRunnerHarness` li rilegge a ogni `refresh`.
+- `ChatModelPicker`: nel gruppo del provider la riga "Modelli non letti dal provider" con il badge "Errore"
+  (`chatModelGroups(options, priceMissing, unavailable, badge)`); `ModelEffortModel.unavailable`: riga attenuata, mai scelta.
+- Nessun modello al suo posto. Limite: se nessun abbonamento ha modelli l'harness non c'è (come prima) e il menu mostra
+  solo il catalogo.
+- `@llmnative/runner` ^2.29.0. Test: `tests/unit/modelsUnavailable.test.tsx`.
 
 ---
 

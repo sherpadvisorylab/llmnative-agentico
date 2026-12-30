@@ -263,6 +263,8 @@ export const agenticoEn: AgenticoDict = {
     harnessNoProvider: 'No subscription of yours runs this model.',
     harnessFailed: 'The runner did not answer ({code}).',
     harnessNoRunner: "This workspace has no runner: ask an admin to give it one in Connections.",
+    harnessModelsUnavailable: 'Models not read from the provider',
+    harnessModelsUnavailableBadge: 'Error',
     activityTitle: 'Activity',
     activityEmpty: 'No runs.',
     activityWhen: 'When',

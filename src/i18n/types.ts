@@ -200,6 +200,9 @@ export interface AgenticoDict {
     harnessNoProvider: string;
     harnessFailed: string;
     harnessNoRunner: string;
+    /** CR-102: the row of a subscription whose models the runner could not read from the provider, and its badge. */
+    harnessModelsUnavailable: string;
+    harnessModelsUnavailableBadge: string;
     // CR-036: activity, review queue, overview
     activityTitle: string;
     activityEmpty: string;
