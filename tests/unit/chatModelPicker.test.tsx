@@ -43,7 +43,8 @@ describe('the model picker of the chat (CR-065)', () => {
             { value: 'opencode/custom-x', ...describeAIModel({ model: 'custom-x' }), group: 'OpenCode' },
         ];
         expect(chatModelGroups(named, 'no price')[0].models.map(({ label, detail }) => [label, detail])).toEqual([
-            ['Claude Opus 5.5', 'claude-opus-5-5'], ['DeepSeek V4 Pro', 'deepseek-v4-pro'], ['custom-x', undefined],
+            // CR-104: by name, in natural order.
+            ['Claude Opus 5.5', 'claude-opus-5-5'], ['custom-x', undefined], ['DeepSeek V4 Pro', 'deepseek-v4-pro'],
         ]);
         let picked = '';
         function Host() {
@@ -54,7 +55,7 @@ describe('the model picker of the chat (CR-065)', () => {
         render(<I18nProvider><Host /></I18nProvider>);
         fireEvent.click(screen.getAllByText('Claude Opus 5.5')[0]);
         const rows = await screen.findAllByRole('menuitem');
-        expect(rows.map((row) => row.textContent)).toEqual(['Claude Opus 5.5claude-opus-5-5', 'DeepSeek V4 Prodeepseek-v4-pro', 'custom-x']);
+        expect(rows.map((row) => row.textContent)).toEqual(['Claude Opus 5.5claude-opus-5-5', 'custom-x', 'DeepSeek V4 Prodeepseek-v4-pro']);
         fireEvent.change(screen.getByPlaceholderText(/search|cerca/i), { target: { value: 'v4-pro' } });
         await waitFor(() => expect(screen.getAllByRole('menuitem').map((row) => row.textContent)).toEqual(['DeepSeek V4 Prodeepseek-v4-pro']));
         fireEvent.click(screen.getByRole('menuitem'));

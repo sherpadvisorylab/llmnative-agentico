@@ -3,7 +3,7 @@
 // at its foot. The effort chosen here is the chat's: before the project's and the settings'.
 import React, { useMemo } from 'react';
 import { formatModelPrice, isFreeModelOption, useAIProviderRegistry, useI18n, type ChatbotModelOption } from '@llmnative/react';
-import { freshenCatalog } from './modelFreshness';
+import { freshenCatalog, useCatalogUnavailable } from './modelFreshness';
 import { ModelEffortPicker, type AgenticoEffort, type ModelEffortGroup } from './ModelEffortPicker';
 import { DEFAULT_EFFORT } from '../domain/projectModels';
 import { useAgenticoHarness, useCloudChat } from './harnessContext';
@@ -15,8 +15,12 @@ const COMPOSER_TRIGGER = 'inline-flex h-7 max-w-[180px] items-center gap-1 trunc
 
 /**
  * The options of the models of a chat as groups of the picker: in the order each group first appears, the ungrouped
- * first. CR-102: a group whose models could not be read says so in a row that cannot be picked, its badge an error.
+ * first, the models of each group by their name in natural order (CR-104: the versions of a family next to each other,
+ * whatever order the provider lists them in). CR-102: a group whose models could not be read says so in a row that
+ * cannot be picked, its badge an error.
  */
+const MODEL_ORDER = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+
 export function chatModelGroups(options: readonly ChatbotModelOption[], priceMissing: string, unavailable: ReadonlyArray<{ group: string; label: string }> = [], badge = ''): ModelEffortGroup[] {
     const groups: ModelEffortGroup[] = [];
     for (const option of options) {
@@ -35,6 +39,7 @@ export function chatModelGroups(options: readonly ChatbotModelOption[], priceMis
             ...(isFreeModelOption(option) ? { highlight: true } : {}),
         });
     }
+    for (const group of groups) group.models.sort((a, b) => MODEL_ORDER.compare(a.label ?? a.value ?? '', b.label ?? b.value ?? '') || MODEL_ORDER.compare(a.value ?? '', b.value ?? ''));
     for (const missing of unavailable) {
         let group = groups.find((candidate) => candidate.id === missing.group);
         if (!group) groups.push(group = { id: missing.group, label: missing.group, models: [] });
@@ -56,14 +61,16 @@ export function ChatModelPicker({ models, model, onModelChange, reasoning, onRea
     const harness = useAgenticoHarness();
     const registry = useAIProviderRegistry()?.registry ?? {};
     const t = useAgenticoI18n();
-    const unavailable = harness?.unavailable?.();
+    // CR-103: the subscriptions of the runner and the providers of the Cloud whose models were not read.
+    const cloudMissing = useCatalogUnavailable();
+    const unavailable = [...(harness?.unavailable?.() ?? []), ...cloudMissing.map((group) => ({ group, label: t.harnessModelsUnavailable }))];
     const missingKey = JSON.stringify(unavailable ?? []);
     const groups = useMemo(() => chatModelGroups(models, prompt.modelPriceNotFound, unavailable, t.harnessModelsUnavailableBadge),
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [models, prompt.modelPriceNotFound, missingKey, t.harnessModelsUnavailableBadge]);
     const cloudChat = useCloudChat();
     const { settings } = useAgenticoSettings();
-    if (models.length === 0) return null;
+    if (models.length === 0 && !unavailable.length) return null;
     // CR-070: the effort the chat uses when it chose none: the person's for their chats, the project's, the subscription
     // of the model, else medium.
     const fromSettings = settings.reasoning as AgenticoEffort | undefined;

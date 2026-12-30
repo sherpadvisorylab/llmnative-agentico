@@ -98,6 +98,7 @@
 | [CR-101](https://github.com/sherpadvisorylab/llmnative-agentico/issues/123) | Il modello usato davvero nella scheda tecnica di un turno | Bassa | CR-100, runner #51 | ✅ rilasciata (0.115.0) |
 | [CR-102](https://github.com/sherpadvisorylab/llmnative-agentico/issues/125) | Un abbonamento i cui modelli non si leggono dal provider lo dice nel menu | Bassa | runner #53 | ✅ rilasciata (0.116.0) |
 | [CR-103](https://github.com/sherpadvisorylab/llmnative-agentico/issues/128) | I modelli letti freschi dal provider quando si apre il menu | Bassa | CR-102, runner #55, framework CR-177 | ✅ rilasciata (0.117.0) |
+| [CR-104](https://github.com/sherpadvisorylab/llmnative-agentico/issues/130) | I modelli in ordine di nome nel menu; la lettura fresca com'è, errori del Cloud compresi | Bassa | CR-103, framework CR-178 | ✅ rilasciata (0.118.0) |
 | [CR-099](https://github.com/sherpadvisorylab/llmnative-agentico/issues/116) | La versione dei modelli del runner nel composer | Media | CR-098, runner #45 (2.27.0) | ✅ rilasciata (0.113.0) |
 | [CR-098](https://github.com/sherpadvisorylab/llmnative-agentico/issues/114) | I modelli col nome di models.dev nel composer | Media | framework CR-175 | ✅ rilasciata (0.112.0) |
 | [CR-097](https://github.com/sherpadvisorylab/llmnative-agentico/issues/111) | La chat continua quando la persona sceglie un altro agente con "/" | Alta | CR-086, CR-096 | ✅ rilasciata (0.111.0) |
@@ -109,6 +110,24 @@
 | [CR-087](https://github.com/sherpadvisorylab/llmnative-agentico/issues/89) | Il nome della memoria nei Progetti come nella scheda Memoria: solo il namespace | Bassa | CR-047, framework CR-173 | ✅ rilasciata (0.105.0) |
 | [CR-088](https://github.com/sherpadvisorylab/llmnative-agentico/issues/90) | Uscire dalle domande: rispondere a parole proprie dal campo di testo | Media | CR-004, CR-005 | ✅ rilasciata (0.103.0) |
 | [CR-089](https://github.com/sherpadvisorylab/llmnative-agentico/issues/92) | Il modello scelto resta con la chat; "Skip" accanto a Next nelle domande | Media | CR-065, CR-085, CR-088, framework CR-172 | ✅ rilasciata (0.104.0) |
+
+---
+
+## CR-104 — I modelli in ordine di nome nel menu; la lettura fresca com'è, errori del Cloud compresi
+
+**Stato:** ✅ rilasciata il 30/12/2026 (0.118.0) · Issue #130
+**Origine:** dopo CR-103 il menu sembrava fermo su OpenCode: i modelli nuovi c'erano, ma Zen li elenca in fondo
+(Opus 5.6 alla posizione 116 di 119) e il menu seguiva l'ordine del provider. La verifica ha trovato due difetti di
+CR-103: dopo una lettura fresca il menu rileggeva la copia del browser (una lettura fallita mostrava la lista vecchia),
+ed entro il minuto il limite del framework restituiva la copia.
+
+- `chatModelGroups`: i modelli di ogni gruppo per nome, in ordine naturale (`Intl.Collator` numeric).
+- `freshenCatalog` passa il catalogo letto; `useAIModelCatalog` lo usa così com'è (modelli, oppure nessun modello e
+  l'errore). Entro il minuto riusa l'ultima lettura fresca di ogni provider, mai la copia.
+- `noteCatalog` / `useCatalogUnavailable`: un provider del Cloud non letto (framework CR-176 `modelsError`) è la riga
+  "Modelli non letti dal provider" nel suo gruppo, come gli abbonamenti del runner (CR-102). Il selettore resta
+  visibile anche con sole righe d'errore.
+- `@llmnative/react` ^3.38.0 (framework CR-178). Test: `tests/unit/freshCatalog.test.tsx`.
 
 ---
 
