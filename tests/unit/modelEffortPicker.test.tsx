@@ -34,11 +34,16 @@ describe('the picker of model and effort', () => {
         expect(screen.getByText('OpenAI')).toBeInTheDocument();
         fireEvent.click(screen.getByText('GPT-5'));
         expect(seen.at(-1)).toEqual({ model: 'openai:gpt-5', reasoning: 'medium' });
-        // The effort at the foot of the menu, on one line: "Default" is none (the model's own).
+        // CR-105: a model picked closes the menu.
+        await waitFor(() => expect(screen.queryByRole('menuitem')).not.toBeInTheDocument());
+        fireEvent.click(screen.getByRole('button', { name: /GPT-5/ }));
+        await screen.findAllByRole('menuitem');
+        // The effort at the foot of the menu, on one line: "Default" is none (the model's own); it keeps the menu open.
         fireEvent.click(screen.getByRole('button', { name: 'High' }));
         expect(seen.at(-1)).toEqual({ model: 'openai:gpt-5', reasoning: 'high' });
         fireEvent.click(screen.getByRole('button', { name: "Default" }));
         expect(seen.at(-1)).toEqual({ model: 'openai:gpt-5' });
+        expect(screen.getAllByRole('menuitem').length).toBeGreaterThan(0);
     });
 
     it('groups by where the models run (a runner, the Cloud) and hides a provider with no model', async () => {
@@ -60,6 +65,22 @@ describe('the picker of model and effort', () => {
         expect(runner).toHaveTextContent('Claude Sonnet');
         expect(screen.queryByText('OpenCode')).not.toBeInTheDocument();
         expect(screen.getByRole('group', { name: 'Cloud' })).toHaveTextContent('Claude Opus');
+    });
+
+    it('a row that says why a group has no model is never picked and keeps the menu open (CR-105)', async () => {
+        const seen: ModelEffortValue[] = [];
+        render(<I18nProvider><ModelEffortPicker
+            groups={[{ id: 'opencode', label: 'OpenCode', models: [{ value: 'opencode::none', label: 'Models not read', unavailable: true }, { value: 'opencode::a', label: 'Model A' }] }]}
+            value={{}}
+            onChange={(next) => { seen.push(next); }}
+            placeholder="No default"
+        /></I18nProvider>);
+        fireEvent.click(screen.getByRole('button', { name: /No default/ }));
+        await screen.findAllByRole('menuitem');
+        fireEvent.click(screen.getByText('Models not read'));
+        await act(async () => undefined);
+        expect(seen).toEqual([]);
+        expect(screen.getByText('Model A')).toBeInTheDocument();
     });
 
     it('without a model it says so; a model no longer offered stays a choice', async () => {
