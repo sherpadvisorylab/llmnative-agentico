@@ -44,7 +44,7 @@ describe('the catalog read fresh (CR-103)', () => {
         await waitFor(() => expect(seen.models).toEqual(['old-model']));
         state.list.push('new-model');
         await act(async () => { await freshenCatalog(registry); });
-        await waitFor(() => expect(seen.models).toEqual(['old-model', 'new-model']));
+        await waitFor(() => expect(seen.models).toEqual(['new-model', 'old-model']));
     });
 
     it('a fresh read that fails: no copy of before, the error row of the provider', async () => {
@@ -63,7 +63,15 @@ describe('the catalog read fresh (CR-103)', () => {
         state.list.push('new-model');
         await act(async () => { vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000); await freshenCatalog(registry); });
         vi.restoreAllMocks();
-        await waitFor(() => expect(seen.models).toEqual(['old-model', 'new-model']));
+        await waitFor(() => expect(seen.models).toEqual(['new-model', 'old-model']));
         expect(screen.queryByText('Models not read from the provider')).toBeNull();
+    });
+});
+
+describe('the models of a group by their name (CR-104)', () => {
+    it('in natural order, whatever order the provider gives them', async () => {
+        const { chatModelGroups } = await import('../../src/presentation/ChatModelPicker');
+        const options = ['Claude Opus 5.6', 'Claude Fable 5.1', 'Claude Opus 5.5', 'Claude Opus 10', 'Claude Sonnet 5'].map((label) => ({ value: label, label, group: 'OpenCode' }));
+        expect(chatModelGroups(options, 'no price')[0]!.models.map((model) => model.label)).toEqual(['Claude Fable 5.1', 'Claude Opus 5.5', 'Claude Opus 5.6', 'Claude Opus 10', 'Claude Sonnet 5']);
     });
 });

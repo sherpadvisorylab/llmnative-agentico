@@ -15,8 +15,12 @@ const COMPOSER_TRIGGER = 'inline-flex h-7 max-w-[180px] items-center gap-1 trunc
 
 /**
  * The options of the models of a chat as groups of the picker: in the order each group first appears, the ungrouped
- * first. CR-102: a group whose models could not be read says so in a row that cannot be picked, its badge an error.
+ * first, the models of each group by their name in natural order (CR-104: the versions of a family next to each other,
+ * whatever order the provider lists them in). CR-102: a group whose models could not be read says so in a row that
+ * cannot be picked, its badge an error.
  */
+const MODEL_ORDER = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+
 export function chatModelGroups(options: readonly ChatbotModelOption[], priceMissing: string, unavailable: ReadonlyArray<{ group: string; label: string }> = [], badge = ''): ModelEffortGroup[] {
     const groups: ModelEffortGroup[] = [];
     for (const option of options) {
@@ -35,6 +39,7 @@ export function chatModelGroups(options: readonly ChatbotModelOption[], priceMis
             ...(isFreeModelOption(option) ? { highlight: true } : {}),
         });
     }
+    for (const group of groups) group.models.sort((a, b) => MODEL_ORDER.compare(a.label ?? a.value ?? '', b.label ?? b.value ?? '') || MODEL_ORDER.compare(a.value ?? '', b.value ?? ''));
     for (const missing of unavailable) {
         let group = groups.find((candidate) => candidate.id === missing.group);
         if (!group) groups.push(group = { id: missing.group, label: missing.group, models: [] });

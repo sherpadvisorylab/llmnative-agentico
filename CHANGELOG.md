@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.118.0] - 2026-12-30
+
+### Changed
+
+- CR-104: the models of each group of the menu by their name, in natural order: the versions of a family next to each
+  other, whatever order the provider lists them in (OpenCode put Opus 5.6 at 116 of 119).
+- `@llmnative/react` ^3.38.0 (peer and dev, framework CR-178).
+
+### Fixed
+
+- CR-104: the menu uses the fresh read as it is: a provider not read shows no copy of before but the row "Models not
+  read from the provider" in its group, the providers of the Cloud too (`noteCatalog`, `useCatalogUnavailable`), also
+  when the menu is reopened within the minute. The picker stays when it has only error rows.
+
 ## [0.117.0] - 2026-12-30
 
 ### Added
