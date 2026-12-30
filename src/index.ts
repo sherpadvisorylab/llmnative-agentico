@@ -188,6 +188,7 @@ export { AgenticoProjects, ORGANIZATION_TARGET, type AgenticoPlace } from './pre
 export type { OrganizationPlace, OrganizationPlacePatch, PlaceDefault } from './domain/organizationPlace';
 // CR-065: the grouped model picker, for the apps (a pill, a form field, the groups of the Cloud).
 export { ModelEffortPicker, ModelEffortPill, ModelEffortField, ModelEffortFormField, SEARCH_FROM, useEffortLabel, cloudModelGroups, useCloudModelGroups, cloudProviderLabel, cloudModelName, type ModelEffortPickerProps, type ModelEffortGroup, type ModelEffortModel, type ModelEffortWhere, type ModelEffortValue, type AgenticoEffort, type CloudModelGroupsOptions } from './presentation/ModelEffortPicker';
+export { freshenCatalog, onCatalogFreshened } from './presentation/modelFreshness';
 export { ChatModelPicker, chatModelGroups } from './presentation/ChatModelPicker';
 export { AgenticoUpdatesMenu, useAgenticoUpdates, runnerUpdateOf, type AgenticoUpdate, type AgenticoUpdateOutcome } from './presentation/AgenticoUpdates';
 export type { AgenticoCurrency } from './presentation/activityFormat';

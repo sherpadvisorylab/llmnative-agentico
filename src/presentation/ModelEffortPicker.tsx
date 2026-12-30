@@ -48,6 +48,8 @@ export function ModelEffortPill({ model, reasoning, label, placeholder, effort =
 
 export type ModelEffortPickerProps = {
     groups: ModelEffortGroup[];
+    /** CR-103: the menu opened (the person is about to pick a model): the moment to read the models fresh. */
+    onOpen?: () => void;
     value: ModelEffortValue;
     onChange: (value: ModelEffortValue) => void;
     /** What the trigger says without a model. */
@@ -98,7 +100,7 @@ export const SEARCH_FROM = 8;
 /** A model of the menu, with its group and where it runs. */
 type Row = ModelEffortModel & { group: ModelEffortGroup };
 
-export function ModelEffortPicker({ groups, value, onChange, placeholder, ariaLabel, labelOf, position, effort = true, block = false, invalid = false, id, disabled = false, searchable, multiple = false, max, effortDefault, effortResolved, noneLabel, triggerClassName, icon, placement = 'auto' }: ModelEffortPickerProps) {
+export function ModelEffortPicker({ groups, value, onChange, placeholder, ariaLabel, labelOf, position, effort = true, block = false, invalid = false, id, disabled = false, searchable, multiple = false, max, effortDefault, effortResolved, noneLabel, triggerClassName, icon, placement = 'auto', onOpen }: ModelEffortPickerProps) {
     const t = useAgenticoI18n();
     const [open, setOpen] = useState(false);
     const effortLabel = useEffortLabel(effortDefault);
@@ -157,7 +159,10 @@ export function ModelEffortPicker({ groups, value, onChange, placeholder, ariaLa
             <AsyncDropdown<Row>
                 trigger={trigger}
                 open={open}
-                onOpenChange={setOpen}
+                onOpenChange={(next) => {
+                    setOpen(next);
+                    if (next) onOpen?.();
+                }}
                 placement={placement}
                 {...(position ? { position } : {})}
                 appearance={block ? 'field' : 'pill'}

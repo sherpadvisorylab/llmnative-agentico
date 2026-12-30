@@ -2,7 +2,8 @@
 // `Chatbot.modelPicker`): the models of the chat as before (their groups, badges and prices), the effort of the chat
 // at its foot. The effort chosen here is the chat's: before the project's and the settings'.
 import React, { useMemo } from 'react';
-import { formatModelPrice, isFreeModelOption, useI18n, type ChatbotModelOption } from '@llmnative/react';
+import { formatModelPrice, isFreeModelOption, useAIProviderRegistry, useI18n, type ChatbotModelOption } from '@llmnative/react';
+import { freshenCatalog } from './modelFreshness';
 import { ModelEffortPicker, type AgenticoEffort, type ModelEffortGroup } from './ModelEffortPicker';
 import { DEFAULT_EFFORT } from '../domain/projectModels';
 import { useAgenticoHarness, useCloudChat } from './harnessContext';
@@ -53,6 +54,7 @@ export function ChatModelPicker({ models, model, onModelChange, reasoning, onRea
 }) {
     const prompt = useI18n('prompt');
     const harness = useAgenticoHarness();
+    const registry = useAIProviderRegistry()?.registry ?? {};
     const t = useAgenticoI18n();
     const unavailable = harness?.unavailable?.();
     const missingKey = JSON.stringify(unavailable ?? []);
@@ -69,6 +71,12 @@ export function ChatModelPicker({ models, model, onModelChange, reasoning, onRea
     return (
         <ModelEffortPicker
             groups={groups}
+            // CR-103: the person is about to pick: the models of the runner and of the providers read fresh.
+            onOpen={() => {
+                harness?.freshen?.();
+                const allowed = settings.providers;
+                void freshenCatalog(Object.fromEntries(Object.entries(registry).filter(([id]) => !allowed || allowed.includes(id))));
+            }}
             value={{ ...(model ? { model } : {}), ...(reasoning ? { reasoning } : {}) }}
             onChange={(next) => {
                 if ((next.model ?? '') !== model && next.model) onModelChange(next.model);

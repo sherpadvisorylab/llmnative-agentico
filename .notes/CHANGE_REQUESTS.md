@@ -97,6 +97,7 @@
 | [CR-100](https://github.com/sherpadvisorylab/llmnative-agentico/issues/118) | Nomi e versioni dei modelli in Progetti → modelli | Bassa | CR-098, CR-099 | ✅ rilasciata (0.114.0, 0.114.1, 0.114.2, 0.114.3) |
 | [CR-101](https://github.com/sherpadvisorylab/llmnative-agentico/issues/123) | Il modello usato davvero nella scheda tecnica di un turno | Bassa | CR-100, runner #51 | ✅ rilasciata (0.115.0) |
 | [CR-102](https://github.com/sherpadvisorylab/llmnative-agentico/issues/125) | Un abbonamento i cui modelli non si leggono dal provider lo dice nel menu | Bassa | runner #53 | ✅ rilasciata (0.116.0) |
+| [CR-103](https://github.com/sherpadvisorylab/llmnative-agentico/issues/128) | I modelli letti freschi dal provider quando si apre il menu | Bassa | CR-102, runner #55, framework CR-177 | ✅ rilasciata (0.117.0) |
 | [CR-099](https://github.com/sherpadvisorylab/llmnative-agentico/issues/116) | La versione dei modelli del runner nel composer | Media | CR-098, runner #45 (2.27.0) | ✅ rilasciata (0.113.0) |
 | [CR-098](https://github.com/sherpadvisorylab/llmnative-agentico/issues/114) | I modelli col nome di models.dev nel composer | Media | framework CR-175 | ✅ rilasciata (0.112.0) |
 | [CR-097](https://github.com/sherpadvisorylab/llmnative-agentico/issues/111) | La chat continua quando la persona sceglie un altro agente con "/" | Alta | CR-086, CR-096 | ✅ rilasciata (0.111.0) |
@@ -108,6 +109,24 @@
 | [CR-087](https://github.com/sherpadvisorylab/llmnative-agentico/issues/89) | Il nome della memoria nei Progetti come nella scheda Memoria: solo il namespace | Bassa | CR-047, framework CR-173 | ✅ rilasciata (0.105.0) |
 | [CR-088](https://github.com/sherpadvisorylab/llmnative-agentico/issues/90) | Uscire dalle domande: rispondere a parole proprie dal campo di testo | Media | CR-004, CR-005 | ✅ rilasciata (0.103.0) |
 | [CR-089](https://github.com/sherpadvisorylab/llmnative-agentico/issues/92) | Il modello scelto resta con la chat; "Skip" accanto a Next nelle domande | Media | CR-065, CR-085, CR-088, framework CR-172 | ✅ rilasciata (0.104.0) |
+
+---
+
+## CR-103 — I modelli letti freschi dal provider quando si apre il menu
+
+**Stato:** ✅ rilasciata il 30/12/2026 (0.117.0) · Issue #128
+**Origine:** il runner tiene i modelli dei provider per 6 ore e il catalogo del browser per 24: un modello nuovo
+arrivava tardi nel menu. L'elenco aggiornato serve solo quando la persona apre il menu per scegliere.
+
+- `ModelEffortPicker.onOpen`: il menu si è aperto. `ChatModelPicker` chiama `harness.freshen()` e `freshenCatalog`
+  (i provider del Cloud ammessi dalle impostazioni, `getAIModelCatalog(registry, { fresh: true })` di CR-177).
+- `AgenticoHarness.freshen?()`: `BackendHarness` rilegge il runner con `refresh({ fresh: true })` →
+  `GET /v1/models?fresh=1` (runner 2.30) al più una volta al minuto (`HARNESS_FRESH_MS`), e offre i modelli e le righe
+  d'errore (CR-102) che legge. Intanto il menu mostra quelli che ha.
+- `onCatalogFreshened`: `useAIModelCatalog` rilegge il catalogo dopo una lettura fresca, anche fallita (la riga
+  d'errore di CR-176).
+- Gli altri usi (nomi nelle schede, default, progetti) restano sulla lettura normale.
+- `@llmnative/runner` ^2.30.0, `@llmnative/react` ^3.37.0. Test: `tests/unit/freshModels.test.tsx`.
 
 ---
 

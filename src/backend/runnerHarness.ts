@@ -150,7 +150,7 @@ export function createRunnerHarness(
     loadProjectModels?: () => Promise<AgentProjectModels | undefined>,
     // CR-061: the model and effort Agentico resolves for an agent of a project of the app (`provider::model`).
     resolveProjectModel?: (project: string, agent: string) => Promise<{ model?: string; effort?: AgenticoRunnerDefault['reasoning'] } | undefined>,
-): AgenticoHarness & { refresh(): Promise<AgentExecutorModel[]>; models(): AgentExecutorModel[] } {
+): AgenticoHarness & { refresh(options?: { fresh?: boolean }): Promise<AgentExecutorModel[]>; models(): AgentExecutorModel[] } {
     let models = initial;
     let unavailable: Array<{ group: string; label: string }> = [];
     let defaults: Record<string, AgenticoRunnerDefault> = {};
@@ -205,9 +205,10 @@ export function createRunnerHarness(
             },
         } : {}),
         unavailable: () => unavailable,
-        async refresh() {
+        async refresh(options: { fresh?: boolean } = {}) {
             const [read, given, chosen] = await Promise.all([
-                client.models(),
+                // CR-103: fresh when the menu opened (runner 2.30: it reads the providers again); else its copy.
+                client.models(options.fresh ? { fresh: true } : {}),
                 loadDefaults ? loadDefaults().catch(() => ({})) : Promise.resolve({}),
                 loadProjectModels ? Promise.resolve().then(loadProjectModels).catch(() => undefined) : Promise.resolve(undefined),
             ]);
