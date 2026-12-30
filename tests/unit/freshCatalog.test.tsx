@@ -64,7 +64,7 @@ describe('the catalog read fresh (CR-103)', () => {
         await act(async () => { vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000); await freshenCatalog(registry); });
         vi.restoreAllMocks();
         await waitFor(() => expect(seen.models).toEqual(['new-model', 'old-model']));
-        expect(screen.queryByText('Models not read from the provider')).toBeNull();
+        await waitFor(() => expect(screen.queryByText('Models not read from the provider')).toBeNull());
     });
 });
 
