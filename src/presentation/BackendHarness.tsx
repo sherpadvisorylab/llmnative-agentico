@@ -14,6 +14,8 @@ import { useAgenticoSettings } from './AgenticoSettingsContext';
 import type { CloudChat } from './harnessContext';
 
 const storageKey = (id: string) => `agentico.harness.models.${id}`;
+/** CR-103: a fresh read of the models of the runner of the last minute counts: reopening the menu is no call. */
+export const HARNESS_FRESH_MS = 60 * 1000;
 
 /** The models of the runner read last for this backend, kept in the browser (names only, nothing secret). */
 export function cachedHarnessModels(id: string | undefined): AgentExecutorModel[] {
@@ -63,14 +65,16 @@ export function BackendHarness({ backend, onChange, onCloudChat, onProjectHarnes
     }, cachedHarnessModels(backend.id), () => backend.runnerDefaults.get('chat'), () => backend.runnerAccountNames(), () => (mine.current ?? backend.me()).then((me) => me.models),
     // CR-061: an agent of a project of the app follows what Agentico resolves for that project.
     backend.projects?.resolve ? (project, agent) => backend.projects!.resolve!(project, [{ id: agent }]).then((read) => read.agents[agent]) : undefined), [backend]);
+    // CR-103: the menu of the models opened: the models read fresh from the runner, at most once a minute.
+    const freshen = useRef<() => void>(() => undefined);
     const given = useCallback((models: AgentExecutorModel[]): AgenticoHarness | null => (
-        models.length ? { ...harness, models: () => models, defaultModel: harness.defaultModel, choiceFor: harness.choiceFor, ...(harness.resolveFor ? { resolveFor: harness.resolveFor } : {}) } : null
+        models.length ? { ...harness, models: () => models, defaultModel: harness.defaultModel, choiceFor: harness.choiceFor, ...(harness.resolveFor ? { resolveFor: harness.resolveFor } : {}), freshen: () => freshen.current() } : null
     ), [harness]);
     const offer = useCallback((models: AgentExecutorModel[]) => onChange(given(models)), [given, onChange]);
-    const read = useCallback(async () => {
+    const read = useCallback(async (fresh = false) => {
         const asked = Promise.resolve().then(() => backend.me());
         mine.current = asked;
-        const [models, me] = await Promise.all([harness.refresh().catch(() => null), asked.catch(() => null)]);
+        const [models, me] = await Promise.all([harness.refresh({ fresh }).catch(() => null), asked.catch(() => null)]);
         // CR-074: the organization has its chats on the Cloud: no model of the runner is offered to them.
         const cloud = cloudChatOf(me);
         onCloudChat?.(cloud);
@@ -82,6 +86,13 @@ export function BackendHarness({ backend, onChange, onCloudChat, onProjectHarnes
         if (models) keepHarnessModels(backend.id, models);
         return models ?? [];
     }, [harness, backend, given, onCloudChat, onProjectHarness]);
+
+    const freshAt = useRef(0);
+    freshen.current = () => {
+        if (Date.now() - freshAt.current < HARNESS_FRESH_MS) return;
+        freshAt.current = Date.now();
+        void read(true).then(offer);
+    };
 
     useEffect(() => {
         let current = true;

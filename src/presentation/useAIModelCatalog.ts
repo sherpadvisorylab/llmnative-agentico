@@ -3,6 +3,7 @@
 // AgenticoStarterComposer (Agentico.tsx): l'utente deve poter scegliere il modello ANCHE
 // prima che l'orchestratore parta, non solo nei turni di follow-up.
 import { useEffect, useState } from 'react';
+import { onCatalogFreshened } from './modelFreshness';
 import { readStoredModel, writeStoredModel } from './modelMemory';
 import { useAgenticoHarness, useCloudChat } from './harnessContext';
 import { getAIModelCatalog, useAIProviderRegistry } from '@llmnative/react';
@@ -35,6 +36,9 @@ export function useAIModelCatalog({ unfiltered = false }: { unfiltered?: boolean
     const [modelsByProvider, setModelsByProvider] = useState<Record<string, AIModelDescriptor[]>>({});
     const [modelsLoading, setModelsLoading] = useState(false);
     const [selectedModel, setSelectedModelState] = useState(readStoredModel);
+    // CR-103: the providers read fresh (the menu of the models opened): their copy is read again.
+    const [freshened, setFreshened] = useState(0);
+    useEffect(() => onCatalogFreshened(() => setFreshened((count) => count + 1)), []);
     // CR-024: the models of the harness (a runner) are not in the catalog: one picked last is kept, never thrown away.
     const harness = useAgenticoHarness();
     // What a chat starts with: the person's choice, else (CR-074) the organization's, when its chats are on the Cloud.
@@ -91,7 +95,7 @@ export function useAIModelCatalog({ unfiltered = false }: { unfiltered?: boolean
             .finally(() => { if (!cancelled) setModelsLoading(false); });
         return () => { cancelled = true; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [hasProviders, JSON.stringify(Object.keys(registry).sort()), start]);
+    }, [hasProviders, JSON.stringify(Object.keys(registry).sort()), start, freshened]);
 
     // The harness answered: the model picked last comes back if it offers it and nothing else was picked meanwhile.
     const harnessKey = harnessModels.map((model) => model.value).join('|');

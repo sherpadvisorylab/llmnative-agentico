@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.117.0] - 2026-12-30
+
+### Added
+
+- CR-103: the models read fresh from the provider when the menu of the models opens, at most once a minute
+  (`HARNESS_FRESH_MS`): `ModelEffortPicker.onOpen`, `AgenticoHarness.freshen()` (the runner with `GET /v1/models?fresh=1`),
+  `freshenCatalog` and `onCatalogFreshened` (the catalog of the Cloud with `getAIModelCatalog(registry, { fresh: true })`).
+  Otherwise the copy kept is used. A fresh read that fails shows the row of its error.
+
+### Changed
+
+- `@llmnative/runner` ^2.30.0, `@llmnative/react` ^3.37.0 (peer and dev).
+
 ## [0.116.1] - 2026-12-30
 
 ### Changed

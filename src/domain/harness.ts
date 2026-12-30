@@ -68,6 +68,11 @@ export interface AgenticoHarness {
      */
     unavailable?(): Array<{ group: string; label: string }>;
     /**
+     * CR-103: the menu of the models opened: read them fresh from where they run (runner `fresh=1`) and offer them
+     * again; a read of the last minute counts.
+     */
+    freshen?(): void;
+    /**
      * CR-047: what the project chose for an agent (`chat`: the chat of Agentico; else the id of a subagent): its model
      * (one of `models()`) and how much it reasons. The model wins over the one a chat starts with.
      */
