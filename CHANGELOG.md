@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.114.2] - 2026-12-30
+
+### Fixed
+
+- CR-100 (#118): in Projects → models an alias of the runner with no version learned keeps the alias, no longer the
+  bare alias as a name (0.114.1 showed `sonnet`); the default of an agent in the format of the runner
+  (`opencode::claude-sonnet-5-5`) and a version of the runner are named by models.dev ("Claude Sonnet 5.5").
+  `modelRefOf`, `modelNamesOf`, `defaultLabelOf`, `unnamedVersions`.
+
 ## [0.114.1] - 2026-12-30
 
 ### Fixed
