@@ -73,9 +73,62 @@ function runnerDefault(defaults: Record<string, AgenticoRunnerDefault>, labelOf:
     return found ? { model: found.model!, label: labelOf(found.model!) ?? found.label, ...(found.effort ? { reasoning: found.effort } : {}) } : null;
 }
 
-/** CR-100: the label of a model among the models of a row (with their names); none when it is not there. */
+/**
+ * CR-100: the name of a model among the models of a row: only one shown by its name (with its id or alias as detail);
+ * none when it is not there or has no name.
+ */
 export function modelLabelIn(groups: readonly ModelEffortGroup[], model: string | undefined): string | undefined {
-    return model ? groups.flatMap((group) => group.models).find((item) => item.value === model)?.label : undefined;
+    const found = model ? groups.flatMap((group) => group.models).find((item) => item.value === model) : undefined;
+    // A name, not the alias or the id itself (an alias with its version as detail has no name yet).
+    return found?.detail && model && found.label !== modelRefOf(model)?.model ? found.label : undefined;
+}
+
+/**
+ * CR-100: how the default of a row is named: the name models.dev gives its model, else its label when it is already a
+ * name (the default of a runner by the version of its alias), else the name among the models of the row, else its label.
+ */
+export function defaultLabelOf(value: { model?: string; label?: string }, groups: readonly ModelEffortGroup[], names: Record<string, string>): string {
+    const model = value.model ?? '';
+    const named = value.label && value.label !== placeModelName(model) ? value.label : undefined;
+    return (model ? names[model] : undefined) ?? named ?? modelLabelIn(groups, model) ?? versionName(groups, model, names) ?? value.label ?? model;
+}
+
+/** CR-100: an alias of the runner with its version as detail but no name: the name of that version (`provider::version`). */
+function versionName(groups: readonly ModelEffortGroup[], model: string, names: Record<string, string>): string | undefined {
+    const found = groups.flatMap((group) => group.models).find((item) => item.value === model);
+    const ref = modelRefOf(model);
+    return found?.detail && ref && found.label === ref.model ? names[`${ref.provider}::${found.detail}`] : undefined;
+}
+
+/** CR-100: the versions of the aliases of the runner without a name in these groups, as `provider::version`. */
+export function unnamedVersions(groups: readonly ModelEffortGroup[]): string[] {
+    return groups.flatMap((group) => group.models.flatMap((item) => {
+        const ref = modelRefOf(item.value);
+        return item.detail && ref && item.label === ref.model ? [`${ref.provider}::${item.detail}`] : [];
+    }));
+}
+
+/** CR-100: `provider::model` (the runner) or `provider/model` (the Cloud) → its provider and model. */
+export function modelRefOf(value: string): { provider: string; model: string } | null {
+    const at = value.indexOf('::');
+    if (at > 0) return { provider: value.slice(0, at), model: value.slice(at + 2) };
+    const slash = value.indexOf('/');
+    return slash > 0 ? { provider: value.slice(0, slash), model: value.slice(slash + 1) } : null;
+}
+
+/** CR-100: the names models.dev gives the models of these values (`opencode::claude-sonnet-5-5` → Claude Sonnet 5.5). */
+export async function modelNamesOf(values: readonly string[]): Promise<Record<string, string>> {
+    const byProvider = new Map<string, Array<{ value: string; model: string }>>();
+    for (const value of new Set(values)) {
+        const ref = modelRefOf(value);
+        if (ref) byProvider.set(ref.provider, [...(byProvider.get(ref.provider) ?? []), { value, model: ref.model }]);
+    }
+    const names: Record<string, string> = {};
+    for (const [provider, items] of byProvider) {
+        const named = await withModelsDevNames(provider, items.map((item) => ({ id: item.value, provider, model: item.model, label: item.model }))).catch(() => []);
+        for (const model of named) if (model.name) names[model.id] = model.name;
+    }
+    return names;
 }
 
 /** CR-100: a model of the Cloud in the tables: the name of models.dev with the id as detail, else the id. */
@@ -376,6 +429,8 @@ function AgenticoProjectModal({ backend, client, place, name, cloud, background,
     const currency = view?.budgets.currency;
     const [models, setModels] = useState<AgentProjectModels | null>(client?.models ? null : {});
     const [cards, setCards] = useState<AgenticoAgentCard[]>([]);
+    // CR-100: the names of the default models of the agents, read from models.dev.
+    const [defaultNames, setDefaultNames] = useState<Record<string, string>>({});
     const [namespaces, setNamespaces] = useState<Array<{ memory: AgenticoMemory; namespace: string }>>([]);
     const [error, setError] = useState<string | null>(null);
     const write = place.settings.memory ?? place.memory;
@@ -427,6 +482,13 @@ function AgenticoProjectModal({ backend, client, place, name, cloud, background,
     // A subagent of a project of the app works in the background too (CR-061: it is resolved there); another runs in the
     // chat. The agents on the server of Agentico run with the keys of the Cloud.
     const subagents = getSubagentRegistry().filter((manifest) => !cards.some((card) => card.id === manifest.id));
+    const defaultModels = [...subagents.map((manifest) => manifest.defaults?.model), ...cards.map((card) => card.defaults?.model), ...unnamedVersions([...(background?.groups ?? []), ...(chat?.groups ?? [])])].filter((model): model is string => !!model).sort();
+    const defaultModelsKey = JSON.stringify([...new Set(defaultModels)]);
+    useEffect(() => {
+        let live = true;
+        void modelNamesOf(JSON.parse(defaultModelsKey) as string[]).then((names) => { if (live) setDefaultNames(names); }, () => undefined);
+        return () => { live = false; };
+    }, [defaultModelsKey]);
     const rows: ModelRow[] = [
         { id: CHAT, label: t.projectsChatRow, icon: 'message-square', ...inChat },
         // CR-071: a subagent the app recommends a model for has it as the default of the agent, before where it runs.
@@ -590,7 +652,7 @@ function AgenticoProjectModal({ backend, client, place, name, cloud, background,
                                 // #45: what the agent will use when the project chose no model — the model of the default; CR-070:
                                 // with the effort resolved along the chain (the project, the agent, where it runs, else medium).
                                 const resolved = resolveAgentModel({ project: { ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}) }, ...(row.sources.agent ? { agent: row.sources.agent } : {}), ...(row.sources.organization ? { organization: row.sources.organization } : {}), ...(row.sources.place ? { place: row.sources.place } : {}) });
-                                const fallbackLabel = row.fallback ? `${modelLabelIn(row.groups, row.fallback.value.model) ?? row.fallback.value.label ?? row.fallback.value.model} · ${effortLabel(resolved.effort ?? DEFAULT_EFFORT)}` : t.projectsNoModel;
+                                const fallbackLabel = row.fallback ? `${defaultLabelOf(row.fallback.value, row.groups, defaultNames)} · ${effortLabel(resolved.effort ?? DEFAULT_EFFORT)}` : t.projectsNoModel;
                                 const noModel = !own.model && !row.fallback;
                                 const sourceLabel = (source: ChatModelSource | undefined) => (source === 'project' ? t.projectsOriginProject : source === 'agent' ? t.projectsOriginAgent : source === 'organization' ? t.projectsOriginOrganization : source === 'place' ? interpolate(t.projectsOriginPlace, { where: row.sources.where }) : t.projectsEffortEnd);
                                 // CR-070: where the effort comes from, when not from where the model does.
