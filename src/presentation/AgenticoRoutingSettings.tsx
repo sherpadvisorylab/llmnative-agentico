@@ -51,6 +51,7 @@ import type { McpAccessView } from '../domain/mcpAccess';
 
 import { useKnown, type Known, type KnownSubagent } from './knownCatalog';
 import { InstalledOn, PackageConfig, PackageModal, PackageSwitch, StateBadges, usePackageEditor, usePackages } from './AgenticoPackagesSection';
+import { useModelNames } from './modelNames';
 import { CommandSections, recommendedText, RecommendedSection, SheetSection, toolCount, ToolLines, ToolTitle } from './agentSheet';
 import { activationKey, packageName, toolLabel, type PackagesState, type PackageView } from '../domain/runnerPackages';
 import type { PackageInstalledOn } from '../domain/runnerInstalled';
@@ -410,6 +411,12 @@ export function AgenticoSubagentsSettings({ onStack, onOpenRunner, onOpenTool }:
     const issues = useMemo(() => validateAgenticoRouting(state.routing, known), [state.routing, known]);
     const open = (key: string | null) => { setEditing(key); onStack?.(key !== null); };
     const rows = agentRows(t, known, packages.state);
+    // CR-071: the card of the server, else what the app recommends in the manifest. CR-100: by the name of its model.
+    const recommendedOf = (row: AgentRow): { model?: string; effort?: string } | undefined => {
+        const card = row.subagent && cards.find((item) => item.id === row.subagent!.id);
+        return card?.defaults?.model ? card.defaults : row.subagent ? row.subagent.defaults : row.pkg?.defaults;
+    };
+    const modelNames = useModelNames(rows.map((row) => recommendedOf(row)?.model));
     const rulesOf = (id: string) => rulesOfferingSubagent(state.routing, id)
         .map((rule) => (rule === FALLBACK_RULE_ID ? t.routingFallbackLabel : state.pages.find((item) => item.id === rule)?.label ?? rule));
     // The sheet of a package keeps the long answer: the pages and rules the chat offers it on.
@@ -481,11 +488,7 @@ export function AgenticoSubagentsSettings({ onStack, onOpenRunner, onOpenTool }:
                                 </div>
                             );
                             case 'owner': return !pkg || pkg.own ? <Badge variant="light">{t.packagesOwn}</Badge> : <span className="font-mono text-xs">{pkg.owner}</span>;
-                            case 'model': {
-                                // CR-071: the card of the server, else what the app recommends in the manifest.
-                                const card = subagent && cards.find((item) => item.id === subagent.id);
-                                return <span className="text-xs">{recommendedText(card?.defaults?.model ? card.defaults : subagent ? subagent.defaults : pkg?.defaults, effortLabel)}</span>;
-                            }
+                            case 'model': return <span className="text-xs">{recommendedText(recommendedOf(row), effortLabel, modelNames)}</span>;
                             case 'where': return <span className="whitespace-nowrap text-xs">{useOf(row)}</span>;
                             case 'mcp': return <McpReachBadges t={t} access={mcp} what="subagents" id={mcpId(row)} />;
                             case 'tools': return <span className="text-xs">{toolCount(t, subagent ? new Set([...subagentToolsOf(state.routing, subagent), ...row.runnerTools.map((tool) => tool.name)]).size : pkg!.tools?.length ?? 0)}</span>;

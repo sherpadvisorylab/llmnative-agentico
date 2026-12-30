@@ -25,6 +25,7 @@ import {
 import type { AgentBudgets } from '../domain/agentActivity';
 import { DEFAULT_EFFORT, resolveAgentModel, runnerDefaultModel, type AgentEffort, type AgentModelChoice, type AgentProjectModels, type ChatModelSource } from '../domain/projectModels';
 import { useAgenticoSettings } from './AgenticoSettingsContext';
+import { modelNamesOf, modelRefOf } from './modelNames';
 import { CLOUD_PLACE, type MemoryPlace, type ProjectSettings } from '../domain/projectSettings';
 import type {
     AgenticoActivityClient,
@@ -100,35 +101,14 @@ function versionName(groups: readonly ModelEffortGroup[], model: string, names: 
     return found?.detail && ref && found.label === ref.model ? names[`${ref.provider}::${found.detail}`] : undefined;
 }
 
+export { modelNamesOf, modelRefOf };
+
 /** CR-100: the versions of the aliases of the runner without a name in these groups, as `provider::version`. */
 export function unnamedVersions(groups: readonly ModelEffortGroup[]): string[] {
     return groups.flatMap((group) => group.models.flatMap((item) => {
         const ref = modelRefOf(item.value);
         return item.detail && ref && item.label === ref.model ? [`${ref.provider}::${item.detail}`] : [];
     }));
-}
-
-/** CR-100: `provider::model` (the runner) or `provider/model` (the Cloud) → its provider and model. */
-export function modelRefOf(value: string): { provider: string; model: string } | null {
-    const at = value.indexOf('::');
-    if (at > 0) return { provider: value.slice(0, at), model: value.slice(at + 2) };
-    const slash = value.indexOf('/');
-    return slash > 0 ? { provider: value.slice(0, slash), model: value.slice(slash + 1) } : null;
-}
-
-/** CR-100: the names models.dev gives the models of these values (`opencode::claude-sonnet-5-5` → Claude Sonnet 5.5). */
-export async function modelNamesOf(values: readonly string[]): Promise<Record<string, string>> {
-    const byProvider = new Map<string, Array<{ value: string; model: string }>>();
-    for (const value of new Set(values)) {
-        const ref = modelRefOf(value);
-        if (ref) byProvider.set(ref.provider, [...(byProvider.get(ref.provider) ?? []), { value, model: ref.model }]);
-    }
-    const names: Record<string, string> = {};
-    for (const [provider, items] of byProvider) {
-        const named = await withModelsDevNames(provider, items.map((item) => ({ id: item.value, provider, model: item.model, label: item.model }))).catch(() => []);
-        for (const model of named) if (model.name) names[model.id] = model.name;
-    }
-    return names;
 }
 
 /** CR-100: a model of the Cloud in the tables: the name of models.dev with the id as detail, else the id. */

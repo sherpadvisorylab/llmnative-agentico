@@ -7,6 +7,7 @@ vi.mock('@llmnative/react', async (original) => ({
     withModelsDevNames: vi.fn(async (_provider: string, models: Array<{ model: string }>) => models.map((model) => (model.model === 'claude-sonnet-5-5' ? { ...model, name: 'Claude Sonnet 5.5' } : model))),
 }));
 import { runnerModelLabel } from '../../src/backend/runnerHarness';
+import { recommendedText } from '../../src/presentation/agentSheet';
 import { cloudModelOption, defaultLabelOf, modelLabelIn, modelNamesOf, modelRefOf, unnamedVersions } from '../../src/presentation/AgenticoProjects';
 
 describe('CR-100: names and versions of the models in Projects', () => {
@@ -56,5 +57,14 @@ describe('CR-100: names and versions of the models in Projects', () => {
         expect(defaultLabelOf({ model: 'opencode::claude-sonnet-5-5', label: 'claude-sonnet-5-5' }, [], { 'opencode::claude-sonnet-5-5': 'Claude Sonnet 5.5' })).toBe('Claude Sonnet 5.5');
         // Nothing known: as before.
         expect(defaultLabelOf({ model: 'claude-code::sonnet', label: 'sonnet' }, runner, {})).toBe('sonnet');
+    });
+
+    it('the model an agent recommends (Subagents → Recommended) by the name of models.dev, else by its id', () => {
+        const effortLabel = ((effort: string) => effort[0]!.toUpperCase() + effort.slice(1)) as Parameters<typeof recommendedText>[1];
+        const names = { 'opencode::claude-sonnet-5-5': 'Claude Sonnet 5.5' };
+        expect(recommendedText({ model: 'opencode::claude-sonnet-5-5', effort: 'high' }, effortLabel, names)).toBe('Claude Sonnet 5.5 · High');
+        expect(recommendedText({ model: 'opencode::deepseek-v4.1-flash', effort: 'high' }, effortLabel, names)).toBe('deepseek-v4.1-flash · High');
+        expect(recommendedText({ model: 'opencode::claude-sonnet-5-5' }, effortLabel)).toBe('claude-sonnet-5-5 · Medium');
+        expect(recommendedText(undefined, effortLabel, names)).toBe('—');
     });
 });

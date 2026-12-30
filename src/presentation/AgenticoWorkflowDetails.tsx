@@ -12,6 +12,7 @@ import { findSubagentManifest } from '../domain/subagentRegistry';
 import { CopyButton } from './AgenticoMcpSettings';
 import { useEffortLabel } from './ModelEffortPicker';
 import { recommendedText, SheetSection } from './agentSheet';
+import { useModelNames } from './modelNames';
 
 const errorOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const RULES: WorkflowRuleName[] = ['maxPerGroup', 'failuresToError', 'runMinutes'];
@@ -59,6 +60,7 @@ export function AgenticoWorkflowDetails({ t, pkg, editable, workflow }: {
 }) {
     const { backend } = useAgenticoSettings();
     const effortLabel = useEffortLabel();
+    const modelNames = useModelNames((workflow?.agents ?? []).map((agent) => findSubagentManifest(agent.id)?.defaults?.model));
     const client = backend?.packages;
     const [state, setState] = useState<WorkflowState | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -155,7 +157,7 @@ export function AgenticoWorkflowDetails({ t, pkg, editable, workflow }: {
                                 return (
                                     <div key={agent.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm" data-agent={agent.id}>
                                         <span>{agent.label}</span>
-                                        {model?.model && <span className="text-xs text-muted-foreground">{`${t.subagentsColModel}: ${recommendedText(model, effortLabel)}`}</span>}
+                                        {model?.model && <span className="text-xs text-muted-foreground">{`${t.subagentsColModel}: ${recommendedText(model, effortLabel, modelNames)}`}</span>}
                                     </div>
                                 );
                             })}
