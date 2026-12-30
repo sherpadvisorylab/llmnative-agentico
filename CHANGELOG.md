@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.118.1] - 2026-12-30
+
+### Fixed
+
+- A test of CR-104 waits for the error row to go instead of reading it at once (it failed in the publish workflow:
+  0.118.0 was tagged but never published). The package is 0.118.0 as described below.
+
 ## [0.118.0] - 2026-12-30
 
 ### Changed
