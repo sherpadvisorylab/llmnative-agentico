@@ -171,8 +171,8 @@ export function ModelEffortPicker({ groups, value, onChange, placeholder, ariaLa
                 triggerProps={{ ...(id ? { id } : {}), disabled }}
                 invalid={invalid}
                 debounceMs={0}
-                // Without the effort one model is all there is to pick: the menu closes, as a select.
-                closeOnSelect={!effort}
+                // CR-105: a model picked closes the menu, as a select; the effort at its foot keeps it open (the
+                // person may change it after the model), and so do more models (`multiple`, the next to add).
                 searchable={searchable ?? SEARCH_FROM}
                 searchPlaceholder={t.modelEffortSearch}
                 emptyState={total ? t.modelEffortNoMatch : t.modelEffortNone}
@@ -197,7 +197,8 @@ export function ModelEffortPicker({ groups, value, onChange, placeholder, ariaLa
                 getMissingItem={(model) => ({ value: model, ...(named(model) ? { label: named(model)! } : {}), group: { id: '__saved', label: t.modelEffortSaved, models: [] } })}
                 missingGroupLabel={t.modelEffortSaved}
                 {...(noneLabel && !multiple ? { noneItem: { label: noneLabel, onSelect: () => onChange({ ...withEffort }) } } : {})}
-                onSelect={(row) => { if (!row.unavailable) pick(row.value); }}
+                // A row that says why a group has no model is never picked: the menu stays open.
+                onSelect={(row) => { if (row.unavailable) return false; pick(row.value); return true; }}
                 {...(chips ? {
                     renderSelected: () => chosen.map((model, at) => (
                         <span key={model} className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-sm">

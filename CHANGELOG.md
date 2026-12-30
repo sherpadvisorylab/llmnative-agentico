@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.119.0] - 2026-12-30
+
+### Changed
+
+- CR-105: a model picked closes the menu of the models, as a select; an effort at its foot keeps it open (it may be
+  changed after the model), and so do more models (`multiple`). The row of a group with no model is never picked and
+  keeps the menu open.
+
 ## [0.118.1] - 2026-12-30
 
 ### Fixed

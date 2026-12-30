@@ -99,6 +99,7 @@
 | [CR-102](https://github.com/sherpadvisorylab/llmnative-agentico/issues/125) | Un abbonamento i cui modelli non si leggono dal provider lo dice nel menu | Bassa | runner #53 | ✅ rilasciata (0.116.0) |
 | [CR-103](https://github.com/sherpadvisorylab/llmnative-agentico/issues/128) | I modelli letti freschi dal provider quando si apre il menu | Bassa | CR-102, runner #55, framework CR-177 | ✅ rilasciata (0.117.0) |
 | [CR-104](https://github.com/sherpadvisorylab/llmnative-agentico/issues/130) | I modelli in ordine di nome nel menu; la lettura fresca com'è, errori del Cloud compresi | Bassa | CR-103, framework CR-178 | ✅ rilasciata (0.118.1) |
+| [CR-105](https://github.com/sherpadvisorylab/llmnative-agentico/issues/133) | Un modello scelto chiude il menu; l'effort lo lascia aperto | Bassa | CR-065 | ✅ rilasciata (0.119.0) |
 | [CR-099](https://github.com/sherpadvisorylab/llmnative-agentico/issues/116) | La versione dei modelli del runner nel composer | Media | CR-098, runner #45 (2.27.0) | ✅ rilasciata (0.113.0) |
 | [CR-098](https://github.com/sherpadvisorylab/llmnative-agentico/issues/114) | I modelli col nome di models.dev nel composer | Media | framework CR-175 | ✅ rilasciata (0.112.0) |
 | [CR-097](https://github.com/sherpadvisorylab/llmnative-agentico/issues/111) | La chat continua quando la persona sceglie un altro agente con "/" | Alta | CR-086, CR-096 | ✅ rilasciata (0.111.0) |
@@ -110,6 +111,19 @@
 | [CR-087](https://github.com/sherpadvisorylab/llmnative-agentico/issues/89) | Il nome della memoria nei Progetti come nella scheda Memoria: solo il namespace | Bassa | CR-047, framework CR-173 | ✅ rilasciata (0.105.0) |
 | [CR-088](https://github.com/sherpadvisorylab/llmnative-agentico/issues/90) | Uscire dalle domande: rispondere a parole proprie dal campo di testo | Media | CR-004, CR-005 | ✅ rilasciata (0.103.0) |
 | [CR-089](https://github.com/sherpadvisorylab/llmnative-agentico/issues/92) | Il modello scelto resta con la chat; "Skip" accanto a Next nelle domande | Media | CR-065, CR-085, CR-088, framework CR-172 | ✅ rilasciata (0.104.0) |
+
+---
+
+## CR-105 — Un modello scelto chiude il menu; l'effort lo lascia aperto
+
+**Stato:** ✅ rilasciata il 30/12/2026 (0.119.0) · Issue #133
+**Origine:** nel menu dei modelli con l'effort un clic su un modello lasciava il menu aperto (CR-065, `closeOnSelect`
+solo senza effort): chi sceglie un modello doveva chiuderlo a mano.
+
+- `ModelEffortPicker`: un modello scelto chiude il menu, come una select; un effort in fondo al menu lo lascia aperto;
+  con `multiple` resta aperto per il modello successivo.
+- La riga di un gruppo senza modelli (`unavailable`) non si sceglie: `onSelect` rifiuta e il menu resta aperto.
+- Test: `tests/unit/modelEffortPicker.test.tsx`.
 
 ---
 
