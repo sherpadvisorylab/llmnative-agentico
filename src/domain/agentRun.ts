@@ -88,6 +88,8 @@ export interface AgentAttempt {
 export interface AgentRunUsage {
     /** The model of the answer kept (the last one tried otherwise). */
     model?: string;
+    /** CR-101: for an alias of Claude Code on the runner, the model it ran as (runner 2.28). */
+    resolvedModel?: string;
     paidBy?: AgentPaidBy;
     inputTokens: number;
     outputTokens: number;

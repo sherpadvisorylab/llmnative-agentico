@@ -21,6 +21,8 @@ export interface ObjectRun {
     cost?: number;
     /** CR-068, for its technical sheet: the model, who paid, the tokens and the cost the runner gave (also for a subscription). */
     model?: string;
+    /** CR-101: the model an alias ran as, when the runner said it. */
+    resolvedModel?: string;
     paidBy?: AgentPaidBy;
     inputTokens?: number;
     outputTokens?: number;
@@ -44,6 +46,7 @@ export function objectRunOf(row: AgentActivity): ObjectRun | null {
         ...(row.usage?.durationMs ? { durationMs: row.usage.durationMs } : {}),
         ...(typeof row.cost === 'number' ? { cost: row.cost } : {}),
         ...(row.usage?.model ? { model: row.usage.model } : {}),
+        ...(row.usage?.resolvedModel ? { resolvedModel: row.usage.resolvedModel } : {}),
         ...(paidBy ? { paidBy } : {}),
         ...(row.usage?.inputTokens ? { inputTokens: row.usage.inputTokens } : {}),
         ...(row.usage?.outputTokens ? { outputTokens: row.usage.outputTokens } : {}),

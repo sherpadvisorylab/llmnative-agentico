@@ -7,10 +7,13 @@ import type { AgentRunOutcome } from '../domain/agentDefinition';
 import { durationText, type ObjectRun } from '../domain/objectRuns';
 import { providerName } from '../backend/runnerHarness';
 import { money } from './activityFormat';
+import { useModelNames } from './modelNames';
 import { useAgenticoI18n } from '../i18n';
 
 export interface TurnSheetValue {
     model?: string;
+    /** CR-101: for an alias of Claude Code, the model it ran as in this turn (runner 2.28). */
+    resolvedModel?: string;
     provider?: string;
     account?: string;
     kind?: 'subscription' | 'key';
@@ -29,6 +32,7 @@ export function sheetOfOutcome(outcome: AgentRunOutcome): TurnSheetValue {
     const usage = outcome.usage;
     return {
         ...(outcome.model ? { model: outcome.model } : {}),
+        ...(outcome.resolvedModel ? { resolvedModel: outcome.resolvedModel } : {}),
         ...(paidBy ? { provider: paidBy.providerLabel ?? providerName(paidBy.provider), kind: paidBy.kind, ...(paidBy.accountLabel ? { account: paidBy.accountLabel } : {}) } : {}),
         ...(usage ? {
             inputTokens: usage.inputTokens,
@@ -46,6 +50,7 @@ export function sheetOfRun(run: ObjectRun): TurnSheetValue {
     const costUsd = run.paidBy?.kind === 'subscription' ? run.costUsd : run.cost ?? run.costUsd;
     return {
         ...(run.model ? { model: run.model } : {}),
+        ...(run.resolvedModel ? { resolvedModel: run.resolvedModel } : {}),
         ...(run.paidBy ? { provider: providerName(run.paidBy.provider), kind: run.paidBy.kind } : {}),
         ...(run.inputTokens ? { inputTokens: run.inputTokens } : {}),
         ...(run.outputTokens ? { outputTokens: run.outputTokens } : {}),
@@ -61,12 +66,13 @@ export function TurnSheet({ sheets }: { sheets: readonly TurnSheetValue[] }) {
     const t = useAgenticoI18n();
     const { locale } = useI18n();
     const count = (n: number | undefined) => (n ? n.toLocaleString(locale) : undefined);
+    const names = useModelNames(sheets.map((sheet) => (sheet.resolvedModel ? resolvedRef(sheet.resolvedModel) : undefined)));
     return (
         <div className="w-80 max-w-[85vw] space-y-3 px-3 py-2 text-xs" data-turn-sheet="">
             {sheets.map((sheet, index) => {
                 const subscription = sheet.kind === 'subscription';
                 const rows = [
-                    { label: t.turnSheetModel, value: sheet.model },
+                    { label: t.turnSheetModel, value: modelValue(sheet, names) },
                     { label: t.turnSheetProvider, value: sheet.provider },
                     { label: t.turnSheetAccount, value: sheet.account },
                     { label: t.turnSheetBilling, value: sheet.kind ? (subscription ? t.turnSheetSubscription : t.turnSheetPayPerUse) : undefined },
@@ -87,6 +93,21 @@ export function TurnSheet({ sheets }: { sheets: readonly TurnSheetValue[] }) {
             })}
         </div>
     );
+}
+
+/** CR-101: the model an alias of Claude Code ran as, as models.dev knows it. */
+const resolvedRef = (id: string) => `claude-code::${id}`;
+
+/**
+ * CR-101: the model of a turn: the one an alias ran as, by its name (else its id), with the alias small next to it; a turn
+ * without it (before runner 2.28, or not an alias): the model as chosen.
+ */
+export function modelValue(sheet: Pick<TurnSheetValue, 'model' | 'resolvedModel'>, names: Record<string, string>): React.ReactNode {
+    if (!sheet.resolvedModel) return sheet.model;
+    const label = names[resolvedRef(sheet.resolvedModel)] ?? sheet.resolvedModel;
+    return sheet.model && sheet.model !== sheet.resolvedModel
+        ? <span data-model={sheet.resolvedModel}>{label} <span className="text-muted-foreground">{sheet.model}</span></span>
+        : <span data-model={sheet.resolvedModel}>{label}</span>;
 }
 
 /** The name of an agent: it opens its technical sheet when there is one. */

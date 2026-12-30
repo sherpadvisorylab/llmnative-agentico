@@ -95,6 +95,7 @@
 | [CR-091](https://github.com/sherpadvisorylab/llmnative-agentico/issues/99) | Le agent chat di un pacchetto come chat standard di Agentico | Alta | CR-084, CR-085, CR-088, CR-089 | ✅ rilasciata (0.107.0) |
 | [CR-095](https://github.com/sherpadvisorylab/llmnative-agentico/issues/108) | Gli strumenti del runner 2.24 e la configurazione dei progetti | Alta | CR-074, CR-093, CR-094, runner #36 (2.24.0) | ✅ rilasciata (0.110.0) |
 | [CR-100](https://github.com/sherpadvisorylab/llmnative-agentico/issues/118) | Nomi e versioni dei modelli in Progetti → modelli | Bassa | CR-098, CR-099 | ✅ rilasciata (0.114.0, 0.114.1, 0.114.2, 0.114.3) |
+| [CR-101](https://github.com/sherpadvisorylab/llmnative-agentico/issues/123) | Il modello usato davvero nella scheda tecnica di un turno | Bassa | CR-100, runner #51 | ✅ rilasciata (0.115.0) |
 | [CR-099](https://github.com/sherpadvisorylab/llmnative-agentico/issues/116) | La versione dei modelli del runner nel composer | Media | CR-098, runner #45 (2.27.0) | ✅ rilasciata (0.113.0) |
 | [CR-098](https://github.com/sherpadvisorylab/llmnative-agentico/issues/114) | I modelli col nome di models.dev nel composer | Media | framework CR-175 | ✅ rilasciata (0.112.0) |
 | [CR-097](https://github.com/sherpadvisorylab/llmnative-agentico/issues/111) | La chat continua quando la persona sceglie un altro agente con "/" | Alta | CR-086, CR-096 | ✅ rilasciata (0.111.0) |
@@ -106,6 +107,22 @@
 | [CR-087](https://github.com/sherpadvisorylab/llmnative-agentico/issues/89) | Il nome della memoria nei Progetti come nella scheda Memoria: solo il namespace | Bassa | CR-047, framework CR-173 | ✅ rilasciata (0.105.0) |
 | [CR-088](https://github.com/sherpadvisorylab/llmnative-agentico/issues/90) | Uscire dalle domande: rispondere a parole proprie dal campo di testo | Media | CR-004, CR-005 | ✅ rilasciata (0.103.0) |
 | [CR-089](https://github.com/sherpadvisorylab/llmnative-agentico/issues/92) | Il modello scelto resta con la chat; "Skip" accanto a Next nelle domande | Media | CR-065, CR-085, CR-088, framework CR-172 | ✅ rilasciata (0.104.0) |
+
+---
+
+## CR-101 — Il modello usato davvero nella scheda tecnica di un turno
+
+**Stato:** ✅ rilasciata il 30/12/2026 (0.115.0) · Issue #123
+**Origine:** dopo CR-100 la scheda tecnica di un turno (il popup sul nome dell'agente) mostrava ancora l'alias scelto
+(`opus`); l'alias si sposta (era 5.5, ora 5.6) e la scheda deve dire quale versione ha risposto in quel turno.
+
+- Runner 2.28 (#51): `resolvedModel` nel risultato di un turno e di un lancio, per un alias di Claude Code.
+- Agentico lo tiene: `AgentRunOutcome.resolvedModel` (turni delle chat: `runnerHarness`, `agentChatExecutor`),
+  `AgentRunUsage.resolvedModel` (lanci sul runner, `packages.ts`), `ObjectRun.resolvedModel`, il risultato di un
+  sotto agente di un pacchetto.
+- La scheda mostra il nome di models.dev ("Claude Opus 5.6") con l'alias piccolo accanto (`modelValue`); senza nome,
+  l'id con l'alias; un turno di prima, senza `resolvedModel`, resta con l'alias: mai una versione indovinata.
+- `@llmnative/runner` ^2.28.0. Test: `tests/unit/turnSheetModel.test.tsx`.
 
 ---
 
