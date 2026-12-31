@@ -83,8 +83,8 @@ describe('the views of the budgets and of the guidelines', () => {
         const dialog = await screen.findByRole('dialog', { name: 'Propose' });
         // One guideline per row of the Repeat: the first is there, the button of the Repeat adds the next.
         fireEvent.change(within(dialog).getByPlaceholderText('One guideline'), { target: { value: 'A notary is a lead.' } });
-        // The add button of the Repeat with a label is an icon only (no accessible name in the framework yet).
-        fireEvent.click(within(dialog).getAllByRole('button').find((button) => !button.textContent?.trim() && !button.getAttribute('aria-label'))!);
+        // The add button of the Repeat with a label is an icon, named by the framework (CR-098, 3.39.0).
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Add item' }));
         const rows = await waitFor(() => { const found = within(dialog).getAllByPlaceholderText('One guideline'); if (found.length < 2) throw new Error('no row'); return found; });
         fireEvent.change(rows[1], { target: { value: 'A newsletter is not.' } });
         fireEvent.change(within(dialog).getByLabelText('Why'), { target: { value: 'Two mails went wrong' } });

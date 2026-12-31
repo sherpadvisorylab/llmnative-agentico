@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.119.1] - 2026-12-31
+
+### Changed
+
+- `@llmnative/react` ^3.39.0 (peer and dev, framework CR-098: `Repeat` with the vertical layout and named buttons).
+
 ## [0.119.0] - 2026-12-30
 
 ### Changed
