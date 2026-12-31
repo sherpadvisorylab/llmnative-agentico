@@ -45,10 +45,10 @@
 | [CR-036](#cr-036--registro-delle-attività-costi-e-budget-revisione-correzioni-e-revisore) | Registro delle attività, costi e budget, revisione, correzioni e Revisore | Alta | CR-035 | 🔄 |
 | [CR-037](#cr-037--pannello-nuovo-gruppi-panoramica-attività-da-rivedere-e-budget-nelle-impostazioni) | Pannello nuovo: gruppi, Panoramica, Attività, Da rivedere e budget nelle impostazioni | Alta | CR-036, framework 3.24.0 | 🔄 |
 | [CR-038](#cr-038--sorgente-unica-sul-server-di-agentico-chiavi-del-cloud-modelli-del-progetto-chat-e-pagine) | Sorgente unica sul server di Agentico: chiavi del Cloud, modelli del progetto, chat e pagine | Alta | CR-037 | 🔄 |
-| [CR-039](#cr-039--pannello-come-il-prototipo-intestazione-menu-con-icone-panoramica-e-connessioni) | Pannello come il prototipo: intestazione, menu con icone, Panoramica e Connessioni | Alta | CR-037, CR-038 | 🔄 |
-| [CR-040](#cr-040--connessioni-con-una-sola-esperienza-i-miei-abbonamenti-cloud-e-runner) | Connessioni con una sola esperienza: I miei abbonamenti, Cloud e runner | Alta | CR-039 | 🔄 |
-| [CR-041](#cr-041--progetti-la-riga-apre-il-progetto-budget-e-modelli-in-una-finestra) | Progetti: la riga apre il progetto, budget e modelli in una finestra | Media | CR-037, CR-038 | 🔄 |
-| [CR-042](#cr-042--connessioni-come-il-prototipo-schede-di-runner-e-cloud-default-modelloeffort--provider-a-icona) | Connessioni come il prototipo: schede di runner e Cloud, default modello+effort, + Provider a icona | Alta | CR-040, CR-041 | 🔄 |
+| [CR-039](#cr-039--pannello-come-il-prototipo-intestazione-menu-con-icone-panoramica-e-connessioni) | Pannello come il prototipo: intestazione, menu con icone, Panoramica e Connessioni | Alta | CR-037, CR-038 | ✅ rilasciata (0.47.0) |
+| [CR-040](#cr-040--connessioni-con-una-sola-esperienza-i-miei-abbonamenti-cloud-e-runner) | Connessioni con una sola esperienza: I miei abbonamenti, Cloud e runner | Alta | CR-039 | ✅ rilasciata (0.48.0) |
+| [CR-041](#cr-041--progetti-la-riga-apre-il-progetto-budget-e-modelli-in-una-finestra) | Progetti: la riga apre il progetto, budget e modelli in una finestra | Media | CR-037, CR-038 | ✅ rilasciata (0.49.0) |
+| [CR-042](#cr-042--connessioni-come-il-prototipo-schede-di-runner-e-cloud-default-modelloeffort--provider-a-icona) | Connessioni come il prototipo: schede di runner e Cloud, default modello+effort, + Provider a icona | Alta | CR-040, CR-041 | ✅ rilasciata (0.50.0) |
 | [CR-043](#cr-043--runner-senza-predefinito-né-svuotamento-un-workspace-senza-runner-ha-un-errore-esplicito) | Runner senza predefinito né svuotamento: un workspace senza runner ha un errore esplicito | Media | CR-042 | 🔄 |
 | [CR-044](#cr-044--scollegare-un-runner-anche-con-workspace-sopra) | Scollegare un runner anche con workspace sopra | Media | CR-043 | 🔄 |
 | [CR-045](#cr-045--il-nome-del-runner-segue-lindirizzo-finché-non-lo-scegli) | Il nome del runner segue l'indirizzo finché non lo scegli | Bassa | CR-042 | 🔄 |
@@ -2169,7 +2169,7 @@ deve finire in silenzio su quello predefinito: deve fallire con un errore esplic
 
 ## CR-042 — Connessioni come il prototipo: schede di runner e Cloud, default modello+effort, + Provider a icona
 
-**Stato:** 🔄 in progress (0.50.0 pubblicata il 9/12/2026; resta la prova a occhio)
+**Stato:** ✅ rilasciata (0.50.0); la prova a occhio è nell'uso del pannello, rifatto dalle CR successive e visto nello studio (chiusa il 31/12/2026)
 **Issue:** [#42](https://github.com/sherpadvisorylab/llmnative-agentico/issues/42)
 **Priorità:** Alta
 **Dipende da:** CR-040, CR-041
@@ -2209,7 +2209,7 @@ scheda né un default; "+ Provider" è un bottone con bordo e testo.
 
 ## CR-041 — Progetti: la riga apre il progetto, budget e modelli in una finestra
 
-**Stato:** 🔄 in progress (0.49.0 pubblicata il 9/12/2026; resta la prova a occhio)
+**Stato:** ✅ rilasciata (0.49.0); la prova a occhio è nell'uso del pannello, rifatto dalle CR successive e visto nello studio (chiusa il 31/12/2026)
 **Issue:** [#41](https://github.com/sherpadvisorylab/llmnative-agentico/issues/41)
 **Priorità:** Media
 **Dipende da:** CR-037 (budget dei progetti), CR-038 (modelli di un progetto)
@@ -2239,7 +2239,7 @@ due finestre di un progetto (il budget del mese e i modelli degli agenti) divent
 
 ## CR-040 — Connessioni con una sola esperienza: I miei abbonamenti, Cloud e runner
 
-**Stato:** 🔄 in progress (0.48.0 pubblicata il 9/12/2026 con runner 2.6.2; resta la prova a occhio)
+**Stato:** ✅ rilasciata (0.48.0); la prova a occhio è nell'uso del pannello, rifatto dalle CR successive e visto nello studio (chiusa il 31/12/2026)
 **Issue:** [#40](https://github.com/sherpadvisorylab/llmnative-agentico/issues/40)
 **Priorità:** Alta
 **Dipende da:** CR-039; runner 2.6.2 (`RunnerAccounts` senza cornice)
@@ -2283,7 +2283,7 @@ cambia.
 
 ## CR-039 — Pannello come il prototipo: intestazione, menu con icone, Panoramica e Connessioni
 
-**Stato:** 🔄 in progress (0.47.0 pubblicata l'8/12/2026; restano la prova a occhio e la scelta del workspace)
+**Stato:** ✅ rilasciata (0.47.0); la prova a occhio è nell'uso del pannello, rifatto dalle CR successive e visto nello studio; la scelta del workspace resta il punto 6 della CR-037 (chiusa il 31/12/2026)
 **Issue:** [#39](https://github.com/sherpadvisorylab/llmnative-agentico/issues/39)
 **Priorità:** Alta
 **Dipende da:** CR-037, CR-038
