@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.119.4] - 2027-01-02
+
+### Fixed
+
+- CR-107: a model saved by its version (`claude-code::claude-opus-5-6`, as playbook writes the choices of a project and
+  the defaults of its agents) is the alias of the runner that runs as it (`opus`, from `resolved` of runner 2.27):
+  `runnerAliases`, used by `projectChoice`, `runnerModelFor` and the runner harness. Before, such a model was not
+  among the offered ones and the chat started on the default of the runner.
+
 ## [0.119.3] - 2027-01-02
 
 ### Fixed
