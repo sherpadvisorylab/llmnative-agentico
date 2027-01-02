@@ -99,7 +99,7 @@
 | [CR-102](https://github.com/sherpadvisorylab/llmnative-agentico/issues/125) | Un abbonamento i cui modelli non si leggono dal provider lo dice nel menu | Bassa | runner #53 | ✅ rilasciata (0.116.0) |
 | [CR-103](https://github.com/sherpadvisorylab/llmnative-agentico/issues/128) | I modelli letti freschi dal provider quando si apre il menu | Bassa | CR-102, runner #55, framework CR-177 | ✅ rilasciata (0.117.0) |
 | [CR-104](https://github.com/sherpadvisorylab/llmnative-agentico/issues/130) | I modelli in ordine di nome nel menu; la lettura fresca com'è, errori del Cloud compresi | Bassa | CR-103, framework CR-178 | ✅ rilasciata (0.118.1) |
-| [CR-107](https://github.com/sherpadvisorylab/llmnative-agentico/issues/139) | Il composer di una chat d'agente parte dal default del manifest prima di quello del runner | Media | CR-071, CR-086 | ✅ rilasciata (0.119.3) |
+| [CR-107](https://github.com/sherpadvisorylab/llmnative-agentico/issues/139) | Il composer di una chat d'agente parte dal default del manifest prima di quello del runner | Media | CR-071, CR-086 | ✅ rilasciata (0.119.3, 0.119.4) |
 | [CR-106](https://github.com/sherpadvisorylab/llmnative-agentico/issues/137) | Una chat d'agente che l'app apre da sola parte senza testo | Alta | CR-091, CR-016 | ✅ rilasciata (0.119.2) |
 | [CR-105](https://github.com/sherpadvisorylab/llmnative-agentico/issues/133) | Un modello scelto chiude il menu; l'effort lo lascia aperto | Bassa | CR-065 | ✅ rilasciata (0.119.0) |
 | [CR-099](https://github.com/sherpadvisorylab/llmnative-agentico/issues/116) | La versione dei modelli del runner nel composer | Media | CR-098, runner #45 (2.27.0) | ✅ rilasciata (0.113.0) |
@@ -118,7 +118,7 @@
 
 ## CR-107 — Il composer di una chat d'agente parte dal default del manifest prima di quello del runner
 
-**Stato:** ✅ rilasciata il 02/01/2027 (0.119.3) · Issue #139
+**Stato:** ✅ rilasciata il 02/01/2027 (0.119.3, 0.119.4) · Issue #139
 **Origine:** la chat di progetto di playbook dà come `defaults` il primo modello dell'orchestratore del workflow
 (Opus), ma un progetto senza una scelta salvata apriva la chat con il default del runner (Sonnet): il composer
 (`useAgentModelChoice`) passava dalla scelta del progetto a `harness.defaultModel()`.
@@ -129,6 +129,10 @@
   (`AgenticoHarness.modelFor`, dal runner `runnerModelFor`); altrimenti il default del runner, come prima.
 - Lo stesso nell'esecutore sull'harness (`createHarnessExecutor`, `HarnessExecutorOptions.defaults`, da `useAgent` col
   manifest dell'agente). `appDefault(harness, defaults)` esportata.
+- 0.119.4: un modello salvato con la sua versione (`claude-code::claude-opus-5-6`, come playbook scrive le scelte e i
+  default) è l'alias del runner che gira come quella versione (`opus`, da `resolved` del runner 2.27): `runnerAliases`
+  in `projectChoice`, `runnerModelFor` e nell'harness del runner. Prima non era tra i modelli offerti e la chat partiva
+  dal default del runner, anche con la scelta del progetto.
 - Test: `tests/unit/slashStart.test.tsx`, `tests/unit/harness.test.tsx`, `tests/unit/backendHarness.test.tsx`.
 
 ---

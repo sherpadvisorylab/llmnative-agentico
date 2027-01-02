@@ -8,7 +8,7 @@ import { BackendHarness, cachedHarnessModels } from '../../src/presentation/Back
 import { AgenticoSettingsProvider, useAgenticoSettings } from '../../src/presentation/AgenticoSettingsContext';
 import type { AgenticoHarness } from '../../src/domain/harness';
 import type { CloudChat } from '../../src/presentation/harnessContext';
-import { defaultHarnessModel, projectChoice, runnerModelFor, withReasoning } from '../../src/backend/runnerHarness';
+import { defaultHarnessModel, projectChoice, runnerAliases, runnerModelFor, withReasoning } from '../../src/backend/runnerHarness';
 
 // CR-026: the harness of the runner of the namespace reads its models once per backend, however often the host
 // renders — with the strings of Agentico of the host too (a new object each render looped on /v1/models).
@@ -81,6 +81,16 @@ describe('the defaults of the subscriptions (CR-030)', () => {
         expect(runnerModelFor('claude-code::opus', models)).toBe('runner:claude-code/opus');
         expect(runnerModelFor('claude-code::nope', models)).toBeUndefined();
         expect(runnerModelFor('opus', models)).toBeUndefined();
+    });
+
+    it('CR-107: a model saved by its version (claude-opus-5-6) is the alias of the runner that runs as it', () => {
+        const read = { providers: [{ id: 'claude-code', models: ['opus', 'sonnet'], resolved: { opus: 'claude-opus-5-6', sonnet: 'claude-sonnet-5-6' }, available: 1, yours: 1, tenant: 0 }] } as never;
+        const aliases = runnerAliases(read);
+        expect(aliases).toEqual({ 'runner:claude-code/claude-opus-5-6': 'runner:claude-code/opus', 'runner:claude-code/claude-sonnet-5-6': 'runner:claude-code/sonnet' });
+        const models = [{ value: 'runner:claude-code/opus', label: 'Claude Opus 5.6' }, { value: 'runner:claude-code/sonnet', label: 'Claude Sonnet 5.6' }];
+        expect(runnerModelFor('claude-code::claude-opus-5-6', models, aliases)).toBe('runner:claude-code/opus');
+        expect(projectChoice({ agents: { dev: { model: 'claude-code::claude-sonnet-5-6', effort: 'low' } } }, 'dev', models, aliases)).toEqual({ model: 'runner:claude-code/sonnet', reasoning: 'low' });
+        expect(runnerModelFor('claude-code::claude-haiku-5-5', models, aliases)).toBeUndefined();
     });
 
     it('how much it reasons: Claude Code by its effort, opencode by the variant (medium: its own default)', () => {

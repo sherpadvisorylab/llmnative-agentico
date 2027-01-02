@@ -108,21 +108,37 @@ export function withReasoning(model: RunnerChatModel, reasoning: AgenticoRunnerD
 }
 
 /**
+ * CR-107: the aliases of the runner by the version they run as (`runner:claude-code/claude-opus-5-6` →
+ * `runner:claude-code/opus`, from `resolved` of runner 2.27): a model saved by its version is the alias offered.
+ */
+export function runnerAliases(models: RunnerModels): Record<string, string> {
+    const aliases: Record<string, string> = {};
+    for (const provider of models.providers) {
+        for (const [alias, version] of Object.entries(provider.resolved ?? {})) {
+            if (alias !== version) aliases[`${PREFIX}${provider.id}/${version}`] ??= `${PREFIX}${provider.id}/${alias}`;
+        }
+    }
+    return aliases;
+}
+
+/**
  * CR-047: what the project chose for an agent (`chat`, or the id of a subagent), as the harness names its models: a
  * model saved as `provider::model` that the runner runs now, and the effort. Nothing chosen: undefined.
  */
-export function projectChoice(project: AgentProjectModels, agent: string, models: AgentExecutorModel[]): { model?: string; reasoning?: AgenticoRunnerDefault['reasoning'] } | undefined {
+export function projectChoice(project: AgentProjectModels, agent: string, models: AgentExecutorModel[], aliases: Record<string, string> = {}): { model?: string; reasoning?: AgenticoRunnerDefault['reasoning'] } | undefined {
     const row = agent === 'chat' ? project.chat : project.agents?.[agent];
     if (!row) return undefined;
     const [provider, name] = row.model?.includes('::') ? row.model.split('::') : [undefined, undefined];
-    const value = provider && name ? `${PREFIX}${provider}/${name}` : undefined;
+    const saved = provider && name ? `${PREFIX}${provider}/${name}` : undefined;
+    // CR-107: a model saved by its version is the alias that runs as it.
+    const value = saved && !models.some((item) => item.value === saved) ? aliases[saved] ?? saved : saved;
     const model = value && models.some((item) => item.value === value) ? value : undefined;
     return model || row.effort ? { ...(model ? { model } : {}), ...(row.effort ? { reasoning: row.effort } : {}) } : undefined;
 }
 
 /** CR-107: a model saved as `provider::model` as the runner names it, when it runs it now; else undefined. */
-export function runnerModelFor(saved: string, models: AgentExecutorModel[]): string | undefined {
-    return projectChoice({ agents: { saved: { model: saved } } }, 'saved', models)?.model;
+export function runnerModelFor(saved: string, models: AgentExecutorModel[], aliases: Record<string, string> = {}): string | undefined {
+    return projectChoice({ agents: { saved: { model: saved } } }, 'saved', models, aliases)?.model;
 }
 
 /**
@@ -160,6 +176,7 @@ export function createRunnerHarness(
     let unavailable: Array<{ group: string; label: string }> = [];
     let defaults: Record<string, AgenticoRunnerDefault> = {};
     let project: AgentProjectModels = {};
+    let aliases: Record<string, string> = {};
     // CR-034: the names of the accounts on the runner (the person's and the tenant's), read when an outcome names one
     // not known yet: the runner says only the id of the account that paid (D2), the name is the app's to show.
     let accountNames: Map<string, string> | null = null;
@@ -197,16 +214,16 @@ export function createRunnerHarness(
             const picked = modelOf(value);
             return picked ? defaults[picked.provider]?.reasoning : undefined;
         },
-        choiceFor: (agent: string) => projectChoice(project, agent, models),
+        choiceFor: (agent: string) => projectChoice(project, agent, models, aliases),
         // CR-107: the default an app gives its agent, saved as `provider::model`, as the model of the runner.
-        modelFor: (saved: string) => runnerModelFor(saved, models),
+        modelFor: (saved: string) => runnerModelFor(saved, models, aliases),
         ...(resolveProjectModel ? {
             async resolveFor(projectId: string, agent: string) {
                 const row = await resolveProjectModel(projectId, agent);
                 if (!row) return undefined;
                 // Read against the models of the runner when asked: they may come after the chat started.
                 return {
-                    get model() { return projectChoice({ agents: { [agent]: row } }, agent, models)?.model; },
+                    get model() { return projectChoice({ agents: { [agent]: row } }, agent, models, aliases)?.model; },
                     ...(row.effort ? { reasoning: row.effort } : {}),
                 };
             },
@@ -221,6 +238,7 @@ export function createRunnerHarness(
             ]);
             models = harnessModels(read, texts, await runnerModelNames(read));
             unavailable = unavailableModels(read, texts);
+            aliases = runnerAliases(read);
             defaults = given;
             project = chosen ?? {};
             return models;
