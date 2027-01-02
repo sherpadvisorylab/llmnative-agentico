@@ -264,6 +264,8 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
         return personal ? { ...project, reasoning: personal } : project;
     };
     const resolves = Boolean(definition.modelProject && harness.resolveFor && options.agent);
+    // CR-107: the effort of the person, else the project's, else the app's default for the agent.
+    const effortOf = (params?: TParams) => chosen(params)?.reasoning ?? appDefault(harness, options.defaults)?.reasoning;
     return {
         alongside: true,
         canRewind: true,
@@ -272,7 +274,11 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
         // CR-047: the model the project chose for this agent, else (CR-107) the app's default for it, else the one a chat
         // starts with on the harness.
         ...(harness.defaultModel || harness.choiceFor || resolves || options.defaults?.model ? { defaultModel: (params: TParams) => chosen(params)?.model ?? appDefault(harness, options.defaults)?.model ?? harness.defaultModel?.() } : {}),
-        ...(harness.choiceFor || resolves ? { projectModel: (params: TParams) => chosen(params)?.model, projectReasoning: (params: TParams) => projectChoice(params)?.reasoning } : {}),
+        // CR-107: the app's default for the agent right after the project's choice, before the model the person used last.
+        ...(harness.choiceFor || resolves || options.defaults ? {
+            projectModel: (params: TParams) => chosen(params)?.model ?? appDefault(harness, options.defaults)?.model,
+            projectReasoning: (params: TParams) => projectChoice(params)?.reasoning ?? appDefault(harness, options.defaults)?.reasoning,
+        } : {}),
         ...(resolves ? {
             async prepare(params: TParams) {
                 const project = ownProject(params);
@@ -310,7 +316,7 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
                 prompt: promptOf(starting, fresh),
                 ...(system ? { system } : {}),
                 model: turn.model ?? '',
-                ...(chosen(turn.params)?.reasoning ? { reasoning: chosen(turn.params)!.reasoning } : {}),
+                ...(effortOf(turn.params) ? { reasoning: effortOf(turn.params)! } : {}),
                 tools: tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: toJsonSchema(tool.inputSchema) })),
                 callTool: (name, input) => runHostTool(tools, name, input, turn, options.labels),
                 ...(turn.attachments?.length ? { attachments: turn.attachments } : {}),
@@ -337,7 +343,7 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
                     prompt: definition.reloadTools.continuePrompt,
                     ...(system ? { system } : {}),
                     model: turn.model ?? '',
-                    ...(chosen(turn.params)?.reasoning ? { reasoning: chosen(turn.params)!.reasoning } : {}),
+                    ...(effortOf(turn.params) ? { reasoning: effortOf(turn.params)! } : {}),
                     tools: more.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: toJsonSchema(tool.inputSchema) })),
                     callTool: (name, input) => runHostTool(more, name, input, turn, options.labels),
                     signal: turn.signal,

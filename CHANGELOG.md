@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.119.5] - 2027-01-02
+
+### Fixed
+
+- CR-107: the default the app gives an agent comes right after the choice of the project, before the model the person
+  used last in any chat (`rememberedModel`): the executor on the harness gives it as `projectModel` and
+  `projectReasoning`, and its turns send its effort. Before, a chat opened by the app started on the model remembered
+  in the browser (often the default of the runner).
+
 ## [0.119.4] - 2027-01-02
 
 ### Fixed
