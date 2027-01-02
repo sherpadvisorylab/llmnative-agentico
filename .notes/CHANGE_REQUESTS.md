@@ -99,6 +99,7 @@
 | [CR-102](https://github.com/sherpadvisorylab/llmnative-agentico/issues/125) | Un abbonamento i cui modelli non si leggono dal provider lo dice nel menu | Bassa | runner #53 | ✅ rilasciata (0.116.0) |
 | [CR-103](https://github.com/sherpadvisorylab/llmnative-agentico/issues/128) | I modelli letti freschi dal provider quando si apre il menu | Bassa | CR-102, runner #55, framework CR-177 | ✅ rilasciata (0.117.0) |
 | [CR-104](https://github.com/sherpadvisorylab/llmnative-agentico/issues/130) | I modelli in ordine di nome nel menu; la lettura fresca com'è, errori del Cloud compresi | Bassa | CR-103, framework CR-178 | ✅ rilasciata (0.118.1) |
+| [CR-107](https://github.com/sherpadvisorylab/llmnative-agentico/issues/139) | Il composer di una chat d'agente parte dal default del manifest prima di quello del runner | Media | CR-071, CR-086 | ✅ rilasciata (0.119.3) |
 | [CR-106](https://github.com/sherpadvisorylab/llmnative-agentico/issues/137) | Una chat d'agente che l'app apre da sola parte senza testo | Alta | CR-091, CR-016 | ✅ rilasciata (0.119.2) |
 | [CR-105](https://github.com/sherpadvisorylab/llmnative-agentico/issues/133) | Un modello scelto chiude il menu; l'effort lo lascia aperto | Bassa | CR-065 | ✅ rilasciata (0.119.0) |
 | [CR-099](https://github.com/sherpadvisorylab/llmnative-agentico/issues/116) | La versione dei modelli del runner nel composer | Media | CR-098, runner #45 (2.27.0) | ✅ rilasciata (0.113.0) |
@@ -112,6 +113,23 @@
 | [CR-087](https://github.com/sherpadvisorylab/llmnative-agentico/issues/89) | Il nome della memoria nei Progetti come nella scheda Memoria: solo il namespace | Bassa | CR-047, framework CR-173 | ✅ rilasciata (0.105.0) |
 | [CR-088](https://github.com/sherpadvisorylab/llmnative-agentico/issues/90) | Uscire dalle domande: rispondere a parole proprie dal campo di testo | Media | CR-004, CR-005 | ✅ rilasciata (0.103.0) |
 | [CR-089](https://github.com/sherpadvisorylab/llmnative-agentico/issues/92) | Il modello scelto resta con la chat; "Skip" accanto a Next nelle domande | Media | CR-065, CR-085, CR-088, framework CR-172 | ✅ rilasciata (0.104.0) |
+
+---
+
+## CR-107 — Il composer di una chat d'agente parte dal default del manifest prima di quello del runner
+
+**Stato:** ✅ rilasciata il 02/01/2027 (0.119.3) · Issue #139
+**Origine:** la chat di progetto di playbook dà come `defaults` il primo modello dell'orchestratore del workflow
+(Opus), ma un progetto senza una scelta salvata apriva la chat con il default del runner (Sonnet): il composer
+(`useAgentModelChoice`) passava dalla scelta del progetto a `harness.defaultModel()`.
+
+- Ordine del modello: quello scelto dalla persona, quello del progetto, `manifest.defaults.model`, il default del
+  runner. L'effort: la persona, il progetto, `manifest.defaults.effort`.
+- Il default dell'app vale solo se è tra i `models()` dell'harness, com'è o salvato come `provider::model`
+  (`AgenticoHarness.modelFor`, dal runner `runnerModelFor`); altrimenti il default del runner, come prima.
+- Lo stesso nell'esecutore sull'harness (`createHarnessExecutor`, `HarnessExecutorOptions.defaults`, da `useAgent` col
+  manifest dell'agente). `appDefault(harness, defaults)` esportata.
+- Test: `tests/unit/slashStart.test.tsx`, `tests/unit/harness.test.tsx`, `tests/unit/backendHarness.test.tsx`.
 
 ---
 

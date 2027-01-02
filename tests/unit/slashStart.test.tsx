@@ -213,6 +213,40 @@ describe('CR-086: a new chat with the agent chosen', () => {
     });
 });
 
+describe('CR-107: the composer starts from the default the app gives its agent', () => {
+    const composer = async (harness: AgenticoHarness, defaults: SubagentManifest['defaults']) => {
+        registerSubagents([designer([], { defaults })]);
+        const { useAgentModelChoice } = await import('../../src/presentation/agentStart');
+        const start = slashStartOf('design-bmad');
+        return renderHook(() => useAgentModelChoice(start), {
+            wrapper: ({ children }) => <I18nProvider><AgenticoProvider scope={{ id: 'acme' } as AgenticoScope} harness={harness}>{children}</AgenticoProvider></I18nProvider>,
+        });
+    };
+    const modelFor = (saved: string) => (saved === 'claude-code::opus' ? 'runner:claude-code/opus' : undefined);
+
+    it('the project chose nothing: the model and effort of the app, not the default of the runner', async () => {
+        const { harness, resolveFor } = harnessOf();
+        project = 'other';
+        const { result } = await composer({ ...harness, modelFor }, { model: 'claude-code::opus', effort: 'max' });
+        await waitFor(() => expect(resolveFor).toHaveBeenCalledWith('other', 'design-bmad'));
+        await waitFor(() => expect(result.current).toMatchObject({ model: 'runner:claude-code/opus', reasoning: 'max' }));
+    });
+
+    it('the choice of the project wins over the default of the app', async () => {
+        const { harness, resolveFor } = harnessOf();
+        const { result } = await composer({ ...harness, modelFor }, { model: 'runner:claude-code/sonnet', effort: 'low' });
+        await waitFor(() => expect(resolveFor).toHaveBeenCalledWith('shop', 'design-bmad'));
+        await waitFor(() => expect(result.current).toMatchObject({ model: 'runner:claude-code/opus', reasoning: 'high' }));
+    });
+
+    it('a model of the app the runner does not run now: the default of the runner', async () => {
+        const { harness } = harnessOf();
+        project = 'other';
+        const { result } = await composer({ ...harness, modelFor }, { model: 'openrouter::gone' });
+        await waitFor(() => expect(result.current?.model).toBe('runner:claude-code/sonnet'));
+    });
+});
+
 describe('CR-091: a sub agent that is an agent chat of a package', () => {
     it('its turns go to the agent chat through the server of Agentico, with the model of the runner; no executor of the app', async () => {
         const sent: Array<{ id: string; body: AgentChatSendBody }> = [];

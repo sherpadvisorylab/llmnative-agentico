@@ -170,6 +170,7 @@ export {
     HarnessChatGone,
     harnessTranscript,
     runHostTool,
+    appDefault,
     type AgenticoHarness,
     type AgenticoHarnessTool,
     type AgenticoHarnessTurn,
