@@ -84,10 +84,25 @@ export interface AgenticoHarness {
      * the organization): the project's choice, else the default of where it runs. Undefined: nothing resolved.
      */
     resolveFor?(project: string, agent: string): Promise<{ model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max' } | undefined>;
+    /** CR-107: a model saved as `provider::model` (the default an app gives its agent) as one of `models()`; not run now: none. */
+    modelFor?(saved: string): string | undefined;
     /** A turn; rejects with the words for the person when it cannot run (no credit, no subscription…). */
     turn(turn: AgenticoHarnessTurn): Promise<{ text: string; outcome?: AgentRunOutcome }>;
     /** A chat on the harness that is over (the person started again, or left). */
     close?(chatId: string): Promise<void> | void;
+}
+
+/**
+ * CR-107: the default an app gives its agent (`SubagentManifest.defaults`), as the harness names its models: the model
+ * when it is one of `models()` (as is, or saved as `provider::model`), and the effort. Nothing given: undefined.
+ */
+export function appDefault(
+    harness: AgenticoHarness,
+    defaults: { model?: string; effort?: 'low' | 'medium' | 'high' | 'max' } | undefined,
+): { model?: string; reasoning?: 'low' | 'medium' | 'high' | 'max' } | undefined {
+    const saved = defaults?.model;
+    const model = saved ? (harness.models().some((item) => item.value === saved) ? saved : harness.modelFor?.(saved)) : undefined;
+    return model || defaults?.effort ? { ...(model ? { model } : {}), ...(defaults?.effort ? { reasoning: defaults.effort } : {}) } : undefined;
 }
 
 /** The words `runHostTool` says to the person and to the model. */
@@ -222,6 +237,8 @@ export type HarnessExecutorOptions = {
     agent?: string;
     /** How much the model reasons as the person chose it (before the project's choice); absent or none: the project's. */
     reasoning?: () => 'low' | 'medium' | 'high' | 'max' | undefined;
+    /** CR-107: the default the app gives this agent (`SubagentManifest.defaults`): after the project's choice, before the harness's. */
+    defaults?: { model?: string; effort?: 'low' | 'medium' | 'high' | 'max' };
 };
 
 /**
@@ -252,8 +269,9 @@ export function createHarnessExecutor<TParams, TContext, TResult>(
         canRewind: true,
         attachments: true,
         models: () => harness.models(),
-        // CR-047: the model the project chose for this agent, else the one a chat starts with on the harness.
-        ...(harness.defaultModel || harness.choiceFor || resolves ? { defaultModel: (params: TParams) => chosen(params)?.model ?? harness.defaultModel?.() } : {}),
+        // CR-047: the model the project chose for this agent, else (CR-107) the app's default for it, else the one a chat
+        // starts with on the harness.
+        ...(harness.defaultModel || harness.choiceFor || resolves || options.defaults?.model ? { defaultModel: (params: TParams) => chosen(params)?.model ?? appDefault(harness, options.defaults)?.model ?? harness.defaultModel?.() } : {}),
         ...(harness.choiceFor || resolves ? { projectModel: (params: TParams) => chosen(params)?.model, projectReasoning: (params: TParams) => projectChoice(params)?.reasoning } : {}),
         ...(resolves ? {
             async prepare(params: TParams) {

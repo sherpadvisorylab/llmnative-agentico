@@ -5,6 +5,7 @@ import { useContext, useEffect, useMemo, useState } from 'react';
 import type { AgentExecutorModel } from '../domain/agentDefinition';
 import type { AgentEffort } from '../domain/projectModels';
 import { findSubagentManifest, type NewChatStart } from '../domain/subagentRegistry';
+import { appDefault } from '../domain/harness';
 import { AgenticoProjectHarnessContext, useAgenticoHarness } from './harnessContext';
 
 type AgentStart = NewChatStart & { subagentId: string; label: string };
@@ -23,7 +24,7 @@ export function startProject(start: AgentStart): string | undefined {
 
 export interface AgentModelChoice {
     models: AgentExecutorModel[];
-    /** The model the first turn runs with: the one picked, else the project's for the agent, else the runner's default. */
+    /** The model the first turn runs with: the one picked, else the project's for the agent, else the app's default for it (CR-107), else the runner's. */
     model: string;
     setModel: (model: string) => void;
     reasoning: AgentEffort | undefined;
@@ -61,11 +62,12 @@ export function useAgentModelChoice(start: AgentStart | null): AgentModelChoice 
     if (!harness || !agent) return null;
     const own = picked?.agent === agent ? picked : null;
     const fromProject = resolved?.key === key ? resolved : null;
+    const fromApp = appDefault(harness, manifest?.defaults);
     return {
         models: harness.models(),
-        model: own?.model ?? fromProject?.model ?? harness.defaultModel?.() ?? '',
+        model: own?.model ?? fromProject?.model ?? fromApp?.model ?? harness.defaultModel?.() ?? '',
         setModel: (model) => setPicked({ ...(own ?? {}), agent, model }),
-        reasoning: own?.reasoningSet ? own.reasoning : fromProject?.reasoning,
+        reasoning: own?.reasoningSet ? own.reasoning : fromProject?.reasoning ?? fromApp?.reasoning,
         setReasoning: (reasoning) => setPicked({ ...(own ?? {}), agent, reasoning, reasoningSet: true }),
     };
 }

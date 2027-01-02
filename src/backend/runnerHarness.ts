@@ -120,6 +120,11 @@ export function projectChoice(project: AgentProjectModels, agent: string, models
     return model || row.effort ? { ...(model ? { model } : {}), ...(row.effort ? { reasoning: row.effort } : {}) } : undefined;
 }
 
+/** CR-107: a model saved as `provider::model` as the runner names it, when it runs it now; else undefined. */
+export function runnerModelFor(saved: string, models: AgentExecutorModel[]): string | undefined {
+    return projectChoice({ agents: { saved: { model: saved } } }, 'saved', models)?.model;
+}
+
 /**
  * The model a chat starts with on the runner (CR-030): the default model of the first subscription, in the order of
  * the models offered, that the admin gave one and that runs it now; none otherwise (the chat starts on the catalog).
@@ -193,6 +198,8 @@ export function createRunnerHarness(
             return picked ? defaults[picked.provider]?.reasoning : undefined;
         },
         choiceFor: (agent: string) => projectChoice(project, agent, models),
+        // CR-107: the default an app gives its agent, saved as `provider::model`, as the model of the runner.
+        modelFor: (saved: string) => runnerModelFor(saved, models),
         ...(resolveProjectModel ? {
             async resolveFor(projectId: string, agent: string) {
                 const row = await resolveProjectModel(projectId, agent);

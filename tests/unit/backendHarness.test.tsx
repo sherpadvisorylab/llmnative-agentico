@@ -8,7 +8,7 @@ import { BackendHarness, cachedHarnessModels } from '../../src/presentation/Back
 import { AgenticoSettingsProvider, useAgenticoSettings } from '../../src/presentation/AgenticoSettingsContext';
 import type { AgenticoHarness } from '../../src/domain/harness';
 import type { CloudChat } from '../../src/presentation/harnessContext';
-import { defaultHarnessModel, projectChoice, withReasoning } from '../../src/backend/runnerHarness';
+import { defaultHarnessModel, projectChoice, runnerModelFor, withReasoning } from '../../src/backend/runnerHarness';
 
 // CR-026: the harness of the runner of the namespace reads its models once per backend, however often the host
 // renders — with the strings of Agentico of the host too (a new object each render looped on /v1/models).
@@ -74,6 +74,13 @@ describe('the defaults of the subscriptions (CR-030)', () => {
         expect(projectChoice(project, 'gone', models)).toBeUndefined();
         expect(projectChoice(project, 'cloud', models)).toBeUndefined();
         expect(projectChoice(project, 'other', models)).toBeUndefined();
+    });
+
+    it('CR-107: a model saved as provider::model (the default of an app) as the runner names it, only one it runs now', () => {
+        const models = [{ value: 'runner:claude-code/opus', label: 'opus' }];
+        expect(runnerModelFor('claude-code::opus', models)).toBe('runner:claude-code/opus');
+        expect(runnerModelFor('claude-code::nope', models)).toBeUndefined();
+        expect(runnerModelFor('opus', models)).toBeUndefined();
     });
 
     it('how much it reasons: Claude Code by its effort, opencode by the variant (medium: its own default)', () => {

@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.119.3] - 2027-01-02
+
+### Fixed
+
+- CR-107: a chat with an agent whose project chose no model starts on the default the app gives it
+  (`SubagentManifest.defaults`), before the default of the runner: in the composer that starts it and in the executor
+  on the harness. Only a model the harness runs now (`AgenticoHarness.modelFor`, `appDefault`); the choice of the
+  project still wins.
+
 ## [0.119.2] - 2027-01-02
 
 ### Fixed

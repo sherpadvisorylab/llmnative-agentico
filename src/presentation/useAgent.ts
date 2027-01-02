@@ -19,6 +19,7 @@ import { parseAIModelRef, PromptUtils, useAIProviderRegistry } from '@llmnative/
 import { useAgenticoSettings } from './AgenticoSettingsContext';
 import { AgenticoProjectHarnessContext, useAgenticoHarness, useCloudChat } from './harnessContext';
 import { createHarnessExecutor } from '../domain/harness';
+import { findSubagentManifest } from '../domain/subagentRegistry';
 import { DEFAULT_EFFORT } from '../domain/projectModels';
 import type { AIAttachment, AIConversationTurn, AIModelDescriptor, AIProviderAdapter, AIToolResult } from '@llmnative/react';
 import { toolOutputError, type AgentDefinition, type AgentExecutorModel, type AgentExecutorPartOptions, type AgentExecutorStep, type AgentModelGroupBadge, type AgentTool, type LatestAttachmentsRef, type AgentRunOutcome } from '../domain/agentDefinition';
@@ -408,6 +409,8 @@ export function useAgent<TParams, TContext, TResult>(
             return (at >= 0 ? log.slice(0, at) : log).filter((entry) => entry.status !== 'running');
         },
         ...(options.agent ? { agent: options.agent } : {}),
+        // CR-107: the default the app gives this agent, when the project chose nothing.
+        ...(options.agent && findSubagentManifest(options.agent)?.defaults ? { defaults: findSubagentManifest(options.agent)!.defaults } : {}),
         // CR-065: the effort chosen for this chat first; then the one the person chose for their chats, before the
         // project's (the chat only).
         reasoning: () => chatReasoningRef.current ?? (options.agent === 'chat' ? settingsRef.current.reasoning : undefined),

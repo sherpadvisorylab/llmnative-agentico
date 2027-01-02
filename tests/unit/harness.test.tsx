@@ -451,3 +451,30 @@ describe('CR-085: a remote agent with the models of the runner', () => {
         expect(remoteTurns[0].reasoning).toBeUndefined();
     });
 });
+
+describe('CR-107: the default an app gives its agent', () => {
+    const models = [{ label: 'Claude Code · sonnet', value: 'runner:claude-code/sonnet', group: 'Your subscription' }, { label: 'Claude Code · opus', value: 'runner:claude-code/opus', group: 'Your subscription' }];
+    const modelFor = (saved: string) => (saved === 'claude-code::opus' ? 'runner:claude-code/opus' : undefined);
+
+    it('is one of the models of the harness, as is or saved as provider::model; not offered: only the effort', async () => {
+        const { appDefault } = await import('../../src/domain/harness');
+        const { harness } = fakeHarness();
+        const onRunner: AgenticoHarness = { ...harness, models: () => models, modelFor };
+        expect(appDefault(onRunner, { model: 'claude-code::opus', effort: 'high' })).toEqual({ model: 'runner:claude-code/opus', reasoning: 'high' });
+        expect(appDefault(onRunner, { model: 'runner:claude-code/sonnet' })).toEqual({ model: 'runner:claude-code/sonnet' });
+        expect(appDefault(onRunner, { model: 'openrouter::gone', effort: 'low' })).toEqual({ reasoning: 'low' });
+        expect(appDefault(onRunner, { model: 'openrouter::gone' })).toBeUndefined();
+        expect(appDefault(onRunner, undefined)).toBeUndefined();
+    });
+
+    it('the executor runs with it when the project chose nothing, before the default of the harness; the project wins', () => {
+        const { harness } = fakeHarness();
+        const onRunner: AgenticoHarness = { ...harness, models: () => models, modelFor, defaultModel: () => 'runner:claude-code/sonnet' };
+        const app = { model: 'claude-code::opus' };
+        const params = { goal: 'x' } as Params;
+        expect(createHarnessExecutor(definition(), onRunner, { labels, agent: 'project-chat', defaults: app }).defaultModel!(params)).toBe('runner:claude-code/opus');
+        const chosen: AgenticoHarness = { ...onRunner, choiceFor: () => ({ model: 'runner:claude-code/sonnet' }) };
+        expect(createHarnessExecutor(definition(), chosen, { labels, agent: 'project-chat', defaults: app }).defaultModel!(params)).toBe('runner:claude-code/sonnet');
+        expect(createHarnessExecutor(definition(), onRunner, { labels, agent: 'project-chat', defaults: { model: 'openrouter::gone' } }).defaultModel!(params)).toBe('runner:claude-code/sonnet');
+    });
+});
