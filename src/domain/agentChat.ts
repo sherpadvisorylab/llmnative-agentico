@@ -33,7 +33,8 @@ export type AgentChatSendBody = {
 export function agentChatFirstMessage(input: { skill?: string; topic: string; context?: string; files?: string[] }): string {
     const topic = input.topic.trim();
     return [
-        input.skill ? `Start with the skill \`${input.skill}\` on this topic: ${topic}` : topic,
+        // CR-106: without a topic (a chat the app opens by itself), the skill alone.
+        input.skill ? (topic ? `Start with the skill \`${input.skill}\` on this topic: ${topic}` : `Start with the skill \`${input.skill}\`.`) : topic,
         input.context?.trim() ?? '',
         input.files?.length ? `Files given: ${input.files.join(', ')} (in /work/attachments/).` : '',
     ].filter(Boolean).join('\n\n');

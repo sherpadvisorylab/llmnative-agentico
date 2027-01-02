@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.119.2] - 2027-01-02
+
+### Fixed
+
+- CR-106: an agent chat the app opens by itself (no message of the person) starts: a `start` without text runs the skill
+  of the agent with what the app prepares (`firstMessage`), instead of `400 text is required`. A chat that exists
+  already, or resumed on the runner, still needs a message. Without a topic the first message is
+  `Start with the skill \`<skill>\`.`.
+
 ## [0.119.1] - 2026-12-31
 
 ### Changed
