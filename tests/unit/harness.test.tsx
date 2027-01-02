@@ -476,5 +476,42 @@ describe('CR-107: the default an app gives its agent', () => {
         const chosen: AgenticoHarness = { ...onRunner, choiceFor: () => ({ model: 'runner:claude-code/sonnet' }) };
         expect(createHarnessExecutor(definition(), chosen, { labels, agent: 'project-chat', defaults: app }).defaultModel!(params)).toBe('runner:claude-code/sonnet');
         expect(createHarnessExecutor(definition(), onRunner, { labels, agent: 'project-chat', defaults: { model: 'openrouter::gone' } }).defaultModel!(params)).toBe('runner:claude-code/sonnet');
+        // As the project's choice, before the model the person used last (useAgent keeps that one after the project's).
+        const withApp = createHarnessExecutor(definition(), onRunner, { labels, agent: 'project-chat', defaults: { ...app, effort: 'high' } });
+        expect(withApp.projectModel!(params)).toBe('runner:claude-code/opus');
+        expect(withApp.projectReasoning!(params)).toBe('high');
+        expect(createHarnessExecutor(definition(), chosen, { labels, agent: 'project-chat', defaults: app }).projectModel!(params)).toBe('runner:claude-code/sonnet');
+    });
+});
+
+describe('CR-107: the default of the app before the model the person used last', () => {
+    it('a chat of an agent whose project chose nothing starts on the default of the app, not on the one remembered', async () => {
+        const { registerSubagents } = await import('../../src');
+        const { harness, turns } = fakeHarness();
+        const models = [...harness.models(), { label: 'Claude Code · opus', value: 'runner:claude-code/opus', group: 'Your subscription' }];
+        const onRunner: AgenticoHarness = {
+            ...harness,
+            models: () => models,
+            defaultModel: () => 'runner:claude-code/sonnet',
+            modelFor: (saved) => (saved === 'claude-code::claude-opus-5-6' ? 'runner:claude-code/opus' : undefined),
+        };
+        registerSubagents([{
+            id: 'project-chat', label: 'Jonny', icon: 'bot', description: 'The orchestrator.', commands: [],
+            definition: definition(), toParams: (input: Record<string, unknown>) => input,
+            defaults: { model: 'claude-code::claude-opus-5-6', effort: 'high' },
+        } as never]);
+        localStorage.clear();
+        localStorage.setItem('llmnative-cms.selectedAIModel', 'runner:claude-code/sonnet');
+        const wrapper = ({ children }: { children: React.ReactNode }) => (
+            <I18nProvider><AgenticoHarnessContext.Provider value={onRunner}>{children}</AgenticoHarnessContext.Provider></I18nProvider>
+        );
+        const { result } = renderHook(() => useAgent(definition(), { agent: 'project-chat' }), { wrapper });
+        let pending!: Promise<{ said: string } | null>;
+        act(() => { pending = result.current.run({ goal: 'the project' }, { openingMessage: 'What is open?' }); });
+        await waitFor(() => expect(turns).toHaveLength(1));
+        await act(async () => { await pending; });
+        expect(turns[0]).toMatchObject({ model: 'runner:claude-code/opus', reasoning: 'high' });
+        registerSubagents([]);
+        localStorage.clear();
     });
 });
