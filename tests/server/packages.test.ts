@@ -1916,7 +1916,12 @@ describe('CR-084: the agents of the sessions and their agent chats (runner 2.21.
         expect((await cms.call(cms.member, 'POST', '/agents/-/agent-chats/e5f6a7b8/messages', { text: 'Hi', start: { agent: 'designer', params: {} } })).status).toBe(403);
         expect(chats.calls.length).toBe(before);
         open = true;
-        expect((await cms.call(cms.member, 'POST', '/agents/-/agent-chats/e5f6a7b8/messages', { text: '', start: { agent: 'designer', params: {} } })).json).toEqual({ error: 'text is required' });
+        expect((await cms.call(cms.member, 'POST', '/agents/-/agent-chats/e5f6a7b8/messages', { text: '' })).json).toEqual({ error: 'text is required' });
+        // CR-106: a chat the app opens by itself, without text: its first message is the skill and what the app prepared.
+        expect((await cms.call(cms.member, 'POST', '/agents/-/agent-chats/c9d8e7f6/messages', { text: '', start: { agent: 'designer', project: 'shop', params: {} } })).status).toBe(200);
+        expect(chats.calls.filter((item) => item.op === 'send').at(-1)!.input).toMatchObject({ text: 'Start with the skill `design`.\n\nSpaces of the memory to read: acme/shop.' });
+        // Once it exists, an empty message is refused as before.
+        expect((await cms.call(cms.member, 'POST', '/agents/-/agent-chats/c9d8e7f6/messages', { text: '', start: { agent: 'designer', project: 'shop', params: {} } })).json).toEqual({ error: 'text is required' });
         expect((await cms.call(cms.member, 'POST', '/agents/-/agent-chats/e5f6a7b8/messages', { text: 'Hi' })).status).toBe(404);
         expect((await cms.call(cms.member, 'POST', '/agents/-/agent-chats/bad/messages', { text: 'Hi' })).status).toBe(404);
     });

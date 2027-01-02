@@ -151,7 +151,9 @@ export function readSendBody(raw: Record<string, unknown>): AgentChatSendBody | 
         const params = start.params && typeof start.params === 'object' && !Array.isArray(start.params) ? start.params as Record<string, unknown> : {};
         out.start = { agent: start.agent, ...(typeof start.project === 'string' && start.project ? { project: start.project.slice(0, 120) } : {}), params };
     }
-    if (!out.text.trim() && !out.answers) return 'text is required';
+    // CR-106: a start may come without text (a chat the app opens by itself): its first message is then the skill of
+    // the agent and what the app prepares; checked once they are known.
+    if (!out.text.trim() && !out.answers && !out.start) return 'text is required';
     return out;
 }
 
@@ -229,12 +231,17 @@ export async function agentChatRoute(request: Request, context: RouteContext, re
         if (given.start) {
             const prepared = hooks.prepare ? await hooks.prepare({ ...who, params: given.start.params, again: Boolean(known) }) : {};
             const { firstMessage, ...options } = prepared;
+            // CR-106: without text, a new chat starts only with something to say: the skill of the agent or what the app
+            // prepared; a chat that exists already needs the message of the person.
+            if (!text.trim() && !given.answers && (known || !(context.startSkillOf(agent) || firstMessage?.trim()))) return json(400, { error: 'text is required' });
             const started = await service.agentChats.start(info.namespace, { ...options, id, agent, ...(project ? { project } : {}) });
             // New on the runner: its first message runs the skill of the agent on the topic, with what the app adds.
             if (!started.resumed && !known) {
                 first = true;
                 text = agentChatFirstMessage({ skill: context.startSkillOf(agent), topic: given.text, context: firstMessage, files: given.attachments?.map((file) => file.name) });
             }
+            // Resumed on the runner (another browser started it): the message of the person only.
+            if (!text.trim() && !given.answers) return json(400, { error: 'text is required' });
         }
         // CR-094: who wrote it, from the session (never from the browser): its tools get it on the runner.
         const by = { id: info.user.id, ...(info.user.name ? { name: info.user.name } : {}) };

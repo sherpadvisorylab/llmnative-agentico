@@ -88,6 +88,8 @@ describe('CR-091: the executor of an agent chat', () => {
         expect(agentChatFirstMessage({ skill: 'bmad-product-brief', topic: ' A tool ', context: 'Memory: acme/shop.', files: ['a.md', 'b.txt'] }))
             .toBe('Start with the skill `bmad-product-brief` on this topic: A tool\n\nMemory: acme/shop.\n\nFiles given: a.md, b.txt (in /work/attachments/).');
         expect(agentChatFirstMessage({ topic: 'Hi' })).toBe('Hi');
+        // CR-106: a chat the app opens by itself has no topic: the skill alone.
+        expect(agentChatFirstMessage({ skill: 'grill', topic: ' ', context: 'Memory: acme/shop.' })).toBe('Start with the skill `grill`.\n\nMemory: acme/shop.');
     });
 
     it('the client reads its events one per line, without the pings; a refusal is an error with its code', async () => {
